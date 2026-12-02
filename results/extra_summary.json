@@ -1,0 +1,41 @@
+{
+ "persp": {
+  "n": 26,
+  "L0_success": 18,
+  "L1_success": 24,
+  "L1_fail": [
+   "ex_p16",
+   "ex_p23"
+  ]
+ },
+ "dewarp": {
+  "repo": {
+   "n": 15,
+   "quad_returned": 15,
+   "whole_page_by_eye": 4,
+   "whole_page_measurable": 4,
+   "median_bow_L1": 1.24,
+   "bow_L1_over_2": 1,
+   "L2_accepted": 1,
+   "median_bow_L2": 0.82,
+   "forced_applied": 4,
+   "forced_improved": 4,
+   "median_bow_forced": 0.36,
+   "learned_ref_median_bow": 0.78
+  },
+  "docunet": {
+   "n": 130,
+   "quad_returned": 130,
+   "whole_page_by_eye": 58,
+   "whole_page_measurable": 58,
+   "median_bow_L1": 0.85,
+   "bow_L1_over_2": 15,
+   "L2_accepted": 14,
+   "median_bow_L2": 0.59,
+   "forced_applied": 58,
+   "forced_improved": 57,
+   "median_bow_forced": 0.34,
+   "learned_ref_median_bow": null
+  }
+ }
+}

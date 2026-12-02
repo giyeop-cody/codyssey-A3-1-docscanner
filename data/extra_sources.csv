@@ -1,0 +1,57 @@
+id,set,repo,branch,path,license,note
+ex_p01,persp,andrewdcampbell/OpenCV-Document-Scanner,master,sample_images/cell_pic.jpg,none,
+ex_p02,persp,andrewdcampbell/OpenCV-Document-Scanner,master,sample_images/chart.JPG,none,
+ex_p03,persp,andrewdcampbell/OpenCV-Document-Scanner,master,sample_images/desk.JPG,none,
+ex_p04,persp,andrewdcampbell/OpenCV-Document-Scanner,master,sample_images/dollar_bill.JPG,none,
+ex_p05,persp,andrewdcampbell/OpenCV-Document-Scanner,master,sample_images/math_cheat_sheet.JPG,none,
+ex_p06,persp,andrewdcampbell/OpenCV-Document-Scanner,master,sample_images/notepad.JPG,none,
+ex_p07,persp,andrewdcampbell/OpenCV-Document-Scanner,master,sample_images/receipt.jpg,none,
+ex_p08,persp,andrewdcampbell/OpenCV-Document-Scanner,master,sample_images/tax.jpeg,none,
+ex_p09,persp,abhiwalia15/Document-Scanner-Using-OpenCV-Python,master,images/A.jpg,none,
+ex_p10,persp,abhiwalia15/Document-Scanner-Using-OpenCV-Python,master,images/b.jpg,none,
+ex_p11,persp,abhiwalia15/Document-Scanner-Using-OpenCV-Python,master,images/c.jpg,none,
+ex_p12,persp,abhiwalia15/Document-Scanner-Using-OpenCV-Python,master,images/page.jpg,none,
+ex_p13,persp,abhiwalia15/Document-Scanner-Using-OpenCV-Python,master,images/receipt.jpg,none,
+ex_p14,persp,abhiwalia15/Document-Scanner-Using-OpenCV-Python,master,images/morph.jpg,none,
+ex_p15,persp,sammdu/pyimgscan,master,test/1.png,MIT,
+ex_p16,persp,sammdu/pyimgscan,master,test/2.jpg,MIT,
+ex_p17,persp,sammdu/pyimgscan,master,test/3.jpg,MIT,
+ex_p18,persp,davide710/scanner,main,examples/test_images/book_cover.jpg,MIT,
+ex_p19,persp,davide710/scanner,main,examples/test_images/doc-2.png,MIT,
+ex_p20,persp,davide710/scanner,main,examples/test_images/ex_doc.jpg,MIT,
+ex_p21,persp,davide710/scanner,main,examples/test_images/prova1.jpeg,MIT,
+ex_p22,persp,davide710/scanner,main,examples/test_images/prova2.jpeg,MIT,
+ex_p23,persp,davide710/scanner,main,examples/test_images/prova3.jpeg,MIT,
+ex_p24,persp,davide710/scanner,main,examples/test_images/prova4.jpeg,MIT,
+ex_p25,persp,davide710/scanner,main,examples/test_images/prova5.jpeg,MIT,
+ex_p26,persp,davide710/scanner,main,examples/test_images/test1.png,MIT,
+ex_p27,persp,davide710/scanner,main,examples/test_images/test2.png,MIT,
+ex_p28,persp,AdityaPai2398/CamScanner-In-Python,master,test_img.jpg,Unlicense,
+ex_p29,persp,Spidy20/Document_Scanner_Python,master,test1.jpeg,MIT,
+ex_p30,persp,Spidy20/Document_Scanner_Python,master,test2.png,MIT,
+ex_p31,persp,ArashNasrEsfahani/Python-Document-Scanner-OpenCV,main,images/example.jpg,none,
+ex_p32,persp,nitishkd/Document-Scanner,master,notes.jpg,none,
+ex_d01,dewarp,mzucker/page_dewarp,master,example_input/boston_cooking_a.jpg,MIT,page_dewarp 예제
+ex_d02,dewarp,mzucker/page_dewarp,master,example_input/boston_cooking_b.jpg,MIT,page_dewarp 예제
+ex_d03,dewarp,mzucker/page_dewarp,master,example_input/linguistics_thesis_a.jpg,MIT,page_dewarp 예제
+ex_d04,dewarp,mzucker/page_dewarp,master,example_input/linguistics_thesis_b.jpg,MIT,page_dewarp 예제
+ex_d05,dewarp,lmmx/page-dewarp,master,example_input/finnish_cooking_a.jpg,MIT,page-dewarp 예제
+ex_d06,dewarp,cvlab-stonybrook/DewarpNet,master,eval/inp/1_1 copy.png,MIT,DocUNet 벤치마크 crop
+ex_d07,dewarp,cvlab-stonybrook/DewarpNet,master,eval/inp/4_2 copy.png,MIT,DocUNet 벤치마크 crop
+ex_d08,dewarp,cvlab-stonybrook/DewarpNet,master,eval/inp/13_2 copy.png,MIT,DocUNet 벤치마크 crop
+ex_d09,dewarp,cvlab-stonybrook/DewarpNet,master,eval/inp/14_2 copy.png,MIT,DocUNet 벤치마크 crop
+ex_d10,dewarp,fh2019ustc/DocTr,main,distorted/25.jpg,see repo,DocTr 예제
+ex_d11,dewarp,fh2019ustc/DocTr,main,distorted/48_2 copy.png,see repo,DocUNet 벤치마크 crop
+ex_d12,dewarp,fh2019ustc/DocTr,main,distorted/51_1 copy.png,see repo,DocUNet 벤치마크 crop
+ex_d13,dewarp,fh2019ustc/DocScanner,main,distorted/27_2 copy.png,see repo,DocUNet 벤치마크 crop
+ex_d14,dewarp,fh2019ustc/DocScanner,main,distorted/42_2 copy.png,see repo,DocUNet 벤치마크 crop
+ex_d15,dewarp,fh2019ustc/DocScanner,main,distorted/48_1 copy.png,see repo,DocUNet 벤치마크 crop
+ref_d06,ref,cvlab-stonybrook/DewarpNet,master,eval/uw/1_1 copy.png,MIT,DewarpNet 출력 (ex_d06)
+ref_d07,ref,cvlab-stonybrook/DewarpNet,master,eval/uw/4_2 copy.png,MIT,DewarpNet 출력 (ex_d07)
+ref_d08,ref,cvlab-stonybrook/DewarpNet,master,eval/uw/13_2 copy.png,MIT,DewarpNet 출력 (ex_d08)
+ref_d09,ref,cvlab-stonybrook/DewarpNet,master,eval/uw/14_2 copy.png,MIT,DewarpNet 출력 (ex_d09)
+ref_d10,ref,fh2019ustc/DocTr,main,geo_rec/25_geo.png,see repo,DocTr 출력 (ex_d10)
+ref_d11,ref,fh2019ustc/DocTr,main,geo_rec/48_2 copy_geo.png,see repo,DocTr 출력 (ex_d11)
+ref_d12,ref,fh2019ustc/DocTr,main,geo_rec/51_1 copy_geo.png,see repo,DocTr 출력 (ex_d12)
+ref_d13,ref,fh2019ustc/DocScanner,main,rectified/27_2 copy_rec.png,see repo,DocScanner 출력 (ex_d13)
+ref_d15,ref,fh2019ustc/DocScanner,main,rectified/48_1 copy_rec.png,see repo,DocScanner 출력 (ex_d15)
