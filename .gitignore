@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.DS_Store
+# 표준 테스트 이미지는 용량(48MB)과 배포 권한 때문에 올리지 않는다: python scripts/fetch_images.py
+data/images/
+output/app/
+output/webcam/

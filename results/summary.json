@@ -1,0 +1,129 @@
+{
+ "tau": 0.02,
+ "straight_thr": 2.0,
+ "by_condition": [
+  {
+   "condition": "단순 배경 + 정면",
+   "L0_success": 4,
+   "L0_fail": 1,
+   "L0_rate": 80.0,
+   "n": 5,
+   "L1_success": 5,
+   "L1_fail": 0,
+   "L1_rate": 100.0,
+   "L2_success": 5,
+   "L2_fail": 0,
+   "L2_rate": 100.0
+  },
+  {
+   "condition": "그림자",
+   "L0_success": 0,
+   "L0_fail": 5,
+   "L0_rate": 0.0,
+   "n": 5,
+   "L1_success": 1,
+   "L1_fail": 4,
+   "L1_rate": 20.0,
+   "L2_success": 1,
+   "L2_fail": 4,
+   "L2_rate": 20.0
+  },
+  {
+   "condition": "45도 이상 기울어짐",
+   "L0_success": 0,
+   "L0_fail": 5,
+   "L0_rate": 0.0,
+   "n": 5,
+   "L1_success": 2,
+   "L1_fail": 3,
+   "L1_rate": 40.0,
+   "L2_success": 2,
+   "L2_fail": 3,
+   "L2_rate": 40.0
+  },
+  {
+   "condition": "복잡한 배경",
+   "L0_success": 0,
+   "L0_fail": 5,
+   "L0_rate": 0.0,
+   "n": 5,
+   "L1_success": 1,
+   "L1_fail": 4,
+   "L1_rate": 20.0,
+   "L2_success": 1,
+   "L2_fail": 4,
+   "L2_rate": 20.0
+  },
+  {
+   "condition": "전체",
+   "L0_success": 4,
+   "L0_fail": 16,
+   "L0_rate": 20.0,
+   "n": 20,
+   "L1_success": 9,
+   "L1_fail": 11,
+   "L1_rate": 45.0,
+   "L2_success": 9,
+   "L2_fail": 11,
+   "L2_rate": 45.0
+  }
+ ],
+ "ablation": [
+  {
+   "step": "L0 기본 (검증 없음)",
+   "success": 4,
+   "n": 20,
+   "rate": 20.0,
+   "solved_ids": "05 11 12 19",
+   "new_params": 6
+  },
+  {
+   "step": "+ 사각형 검증·게이트",
+   "success": 5,
+   "n": 20,
+   "rate": 25.0,
+   "solved_ids": "05 06 11 12 19",
+   "new_params": 9
+  },
+  {
+   "step": "+ 평탄화 A/B 윤곽",
+   "success": 5,
+   "n": 20,
+   "rate": 25.0,
+   "solved_ids": "05 06 11 12 19",
+   "new_params": 4
+  },
+  {
+   "step": "+ 밝은 종이 마스크",
+   "success": 6,
+   "n": 20,
+   "rate": 30.0,
+   "solved_ids": "05 06 08 11 12 19",
+   "new_params": 5
+  },
+  {
+   "step": "+ Hough 직선 교점",
+   "success": 7,
+   "n": 20,
+   "rate": 35.0,
+   "solved_ids": "05 06 08 11 12 14 19",
+   "new_params": 5
+  },
+  {
+   "step": "+ LSD 선분 투표",
+   "success": 8,
+   "n": 20,
+   "rate": 40.0,
+   "solved_ids": "05 06 07 08 11 12 14 19",
+   "new_params": 4
+  },
+  {
+   "step": "+ 전체 프레임 폴백",
+   "success": 9,
+   "n": 20,
+   "rate": 45.0,
+   "solved_ids": "05 06 07 08 11 12 14 17 19",
+   "new_params": 3
+  }
+ ]
+}

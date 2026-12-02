@@ -1,0 +1,153 @@
+"""레벨형 파이프라인.
+
+싸고 확실한 방법부터 쓰고, 게이트(사각형 검증 + 외곽 직선 지지율)를 통과하면 그 자리에서 멈춘다.
+막히면 한 단계씩 보정을 올린다.
+
+Level 0: Gray, 블러, Canny, 윤곽선, approxPolyDP, 정렬, homography, 적응형 이진화 (검증 없음)
+Level 1: + 평탄화 2종, 폴백(마스크, Hough, minAreaRect, 전체 프레임), 사각형 검증
+Level 2: + 텍스트 라인 다항식 dewarp
+Level 3: (없음, 기록과 분석)
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import cv2
+import numpy as np
+
+from . import detect
+from .dewarp import dewarp, straightness
+from .geometry import order_points, polygon_area, validate_quad, warp
+from .preprocess import resize_max, scan_binarize, to_gray
+
+DEFAULTS = dict(blur_k=5, low=50, high=150)
+GATE_QUALITY = detect.GATE_QUALITY  # (지지율 + 색 대비)/2 게이트
+WORK_SIDE = 1000         # 검출은 긴 변 1000px 에서 수행
+
+
+@dataclass
+class ScanResult:
+    level: int
+    quad: np.ndarray | None          # 원본 좌표, 좌상-우상-우하-좌하
+    stage: str                       # 어느 규칙에서 멈췄는가
+    support: float = 0.0
+    valid: bool = False
+    reason: str = ""
+    warped: np.ndarray | None = None
+    scan: np.ndarray | None = None
+    dewarp_info: dict = field(default_factory=dict)
+    straight_before: dict = field(default_factory=dict)
+    straight_after: dict = field(default_factory=dict)
+    steps: dict = field(default_factory=dict)  # 시각화용 중간 산출물 (작업 좌표)
+    candidates: list = field(default_factory=list)
+
+
+def _paper_like_frame(small_bgr: np.ndarray, ring: float = 0.04, frac: float = 0.8) -> bool:
+    """화면 테두리가 대부분 '밝고 채도 낮은' 종이 색인가? (배경 없이 문서만 찍힌 경우)"""
+    h, w = small_bgr.shape[:2]
+    r = max(2, int(ring * min(h, w)))
+    hsv = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2HSV)
+    mask = np.zeros((h, w), bool)
+    mask[:r], mask[-r:], mask[:, :r], mask[:, -r:] = True, True, True, True
+    s, v = hsv[..., 1][mask], hsv[..., 2][mask]
+    return float(((s < 40) & (v > 170)).mean()) >= frac
+
+
+ALL_RULES = ("flatten", "mask", "hough", "lsd", "full_frame")
+
+
+def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int = 50, high: int = 150,
+                rules: tuple[str, ...] = ALL_RULES):
+    """작업 해상도에서 문서 사각형을 찾는다. (quad, stage, quality, valid, reason, steps, cands)
+
+    rules 로 Level 1 폴백을 하나씩 켜고 끌 수 있다 (규칙 누적 실험용).
+    """
+    q0, steps = detect.detect_level0(small_bgr, blur_k, low, high)
+    if level <= 0:
+        if q0 is None:
+            return None, "L0:none", 0.0, False, "no_4pt_contour", steps, []
+        ok, why = validate_quad(q0, small_bgr.shape)
+        return q0, "L0:contour", 0.0, ok, why, steps, []
+
+    scorer = detect.QuadScorer(small_bgr)
+    steps["ref_edges"] = scorer.ref
+    # Level 0 결과가 게이트를 통과하면 바로 멈춘다.
+    if q0 is not None:
+        c0 = scorer.evaluate(detect.Candidate(q0, "contour"))
+        if c0.valid and c0.quality >= GATE_QUALITY:
+            return q0, "L0:contour", c0.quality, True, "ok", steps, [c0]
+    cands, more = detect.level1_candidates(small_bgr, blur_k, low, high, scorer=scorer,
+                                           use_flatten="flatten" in rules, use_mask="mask" in rules,
+                                           use_hough="hough" in rules, use_lsd="lsd" in rules)
+    steps.update(more)
+    cands = detect.score_candidates(cands, scorer)
+    good = [c for c in cands if c.valid]
+    if good and good[0].quality >= GATE_QUALITY:
+        c = good[0]
+        return c.quad, f"L1:{c.method}", c.quality, True, "ok", steps, cands
+    if "full_frame" in rules and _paper_like_frame(small_bgr):
+        h, w = small_bgr.shape[:2]
+        fq = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float32)
+        return fq, "L1:full_frame", 0.0, True, "paper_fills_frame", steps, cands
+    if good:  # 게이트 미달이지만 그나마 나은 후보 (실패로 기록)
+        c = good[0]
+        return c.quad, f"L1:{c.method}(below_gate)", c.quality, False, "below_gate", steps, cands
+    return None, "L1:none", 0.0, False, "no_valid_candidate", steps, cands
+
+
+def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, high: int = 150,
+         aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES) -> ScanResult:
+    """이미지 한 장을 지정 레벨까지 처리한다."""
+    small, s = resize_max(image_bgr, WORK_SIDE)
+    quad_s, stage, sup, valid, reason, steps, cands = detect_quad(small, level, blur_k, low, high, rules)
+    res = ScanResult(level=level, quad=None, stage=stage, support=sup, valid=valid, reason=reason,
+                     steps=steps, candidates=cands)
+    if quad_s is None:
+        return res
+    quad = order_points(quad_s / s)
+    res.quad = quad
+    warped, _ = warp(image_bgr, quad, mode=aspect_mode)
+    # 출력이 너무 크면 줄인다 (긴 변 2000px)
+    wr, _ = resize_max(warped, 2000)
+    res.warped = wr
+    binary = scan_binarize(wr)
+    res.straight_before = straightness(binary)
+    if level >= 2:
+        sb = res.straight_before
+        if sb["residual"] is not None and sb["bow"] is not None and sb["bow"] > straight_thr:
+            dw, info = dewarp(wr)
+            if info.get("applied"):
+                b2 = scan_binarize(dw)
+                after = straightness(b2)
+                # 직선도가 나아졌을 때만 채택한다.
+                if after["bow"] is not None and after["bow"] < sb["bow"]:
+                    res.warped, binary = dw, b2
+                    info["accepted"] = True
+                else:
+                    info["accepted"] = False
+            res.dewarp_info = info
+        else:
+            res.dewarp_info = {"applied": False, "reason": "already_straight_or_unmeasurable"}
+    res.straight_after = straightness(binary)
+    res.scan = binary
+    return res
+
+
+def draw_quad(image_bgr: np.ndarray, quad, color=(0, 0, 255), thickness: int = 3) -> np.ndarray:
+    vis = image_bgr.copy()
+    if quad is not None:
+        q = np.round(np.asarray(quad)).astype(np.int32)
+        cv2.polylines(vis, [q], True, color, thickness, cv2.LINE_AA)
+        for i, (x, y) in enumerate(q):
+            cv2.circle(vis, (int(x), int(y)), thickness * 3, color, -1)
+            cv2.putText(vis, "TL TR BR BL".split()[i], (int(x) + 8, int(y) - 8),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6 * thickness / 2, color, max(1, thickness // 2))
+    return vis
+
+
+def area_ratio(quad, shape) -> float:
+    h, w = shape[:2]
+    return polygon_area(quad) / float(h * w)
+
+
+__all__ = ["scan", "detect_quad", "draw_quad", "ScanResult", "DEFAULTS", "to_gray", "area_ratio"]

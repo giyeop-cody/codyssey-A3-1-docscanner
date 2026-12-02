@@ -1,0 +1,409 @@
+"""문서 사각형 검출: Canny + 윤곽선 + approxPolyDP (Level 0) 와 폴백들 (Level 1)."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import cv2
+import numpy as np
+
+from .geometry import order_points, polygon_area, validate_quad
+from .preprocess import flatten_adaptive, flatten_divide, gaussian_blur, odd, to_gray
+
+
+@dataclass
+class Candidate:
+    quad: np.ndarray          # (4,2) float32, 작업 좌표, 정렬됨
+    method: str               # 어떤 규칙에서 나왔는가
+    valid: bool = False
+    reason: str = ""
+    support: float = 0.0      # 네 변이 엣지로 뒷받침되는 비율
+    contrast: float = 0.0     # 네 변의 안팎 색이 다른 비율
+    area_ratio: float = 0.0
+    score: float = 0.0
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def quality(self) -> float:
+        return 0.5 * (self.support + self.contrast)
+
+
+# ---------------------------------------------------------------------------
+# 2.3 Canny
+# ---------------------------------------------------------------------------
+def canny_edges(gray: np.ndarray, blur_k: int = 5, low: int = 50, high: int = 150,
+                dilate_iter: int = 1) -> tuple[np.ndarray, np.ndarray]:
+    """블러 -> Canny -> (작은 끊김을 잇기 위한) 3x3 팽창. (blurred, edges) 반환."""
+    blurred = gaussian_blur(gray, blur_k)
+    edges = cv2.Canny(blurred, int(low), int(max(high, low + 1)))
+    if dilate_iter > 0:
+        edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=dilate_iter)
+    return blurred, edges
+
+
+# ---------------------------------------------------------------------------
+# 2.4 윤곽선 + approxPolyDP
+# ---------------------------------------------------------------------------
+def contour_quads(edges: np.ndarray, min_area_ratio: float = 0.10, eps_ratio: float = 0.02,
+                  top_n: int = 10) -> list[np.ndarray]:
+    """면적 상위 contour 를 approxPolyDP 로 근사해 4점인 것만 면적 순으로 돌려준다."""
+    h, w = edges.shape[:2]
+    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    contours = sorted(contours, key=cv2.contourArea, reverse=True)[:top_n]
+    quads = []
+    for c in contours:
+        if cv2.contourArea(c) < min_area_ratio * h * w:
+            break
+        peri = cv2.arcLength(c, True)
+        approx = cv2.approxPolyDP(c, eps_ratio * peri, True)
+        if len(approx) == 4:
+            quads.append(order_points(approx.reshape(4, 2)))
+    return quads
+
+
+def detect_level0(image_bgr: np.ndarray, blur_k: int = 5, low: int = 50, high: int = 150,
+                  min_area_ratio: float = 0.10, eps_ratio: float = 0.02):
+    """미션 기본 파이프라인. 면적이 가장 큰 4점 근사를 그대로 채택한다(검증 없음).
+
+    반환: (quad 또는 None, 중간 산출물 dict)
+    """
+    gray = to_gray(image_bgr)
+    blurred, edges = canny_edges(gray, blur_k, low, high)
+    quads = contour_quads(edges, min_area_ratio, eps_ratio)
+    steps = {"gray": gray, "blurred": blurred, "edges": edges}
+    return (quads[0] if quads else None), steps
+
+
+# ---------------------------------------------------------------------------
+# 게이트 지표: 외곽 직선 지지율 + 변 안팎 색 대비
+# ---------------------------------------------------------------------------
+def reference_edges(gray: np.ndarray) -> np.ndarray:
+    """게이트용 참조 엣지 (평탄화/원본 각각 약한 블러 + 낮은 임계값 Canny 의 합)."""
+    flat = flatten_divide(gray)
+    e1 = cv2.Canny(cv2.GaussianBlur(flat, (5, 5), 0), 20, 60)
+    e2 = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 20, 60)
+    return cv2.bitwise_or(e1, e2)
+
+
+def _side_samples(a, b, step, t0=0.04, t1=0.96):
+    n = max(int(np.linalg.norm(b - a) / step), 2)
+    t = np.linspace(t0, t1, n)
+    return a[None] + t[:, None] * (b - a)[None]
+
+
+class QuadScorer:
+    """한 장의 이미지에 대해 사각형 후보를 평가한다 (거리 변환, Lab 변환을 한 번만 계산).
+
+    support : 네 변 위 샘플점 중 tol 픽셀 안에 엣지가 있는 비율.
+              배경 무늬(대리석, 나뭇결)와 그림자 경계도 엣지이므로 이것만으로는 부족하다.
+    contrast: 네 변을 사이에 두고 안쪽/바깥쪽 색이 다른 비율.
+              문서 경계는 '종이 | 배경'이라 안팎이 다르고, 문서 안쪽의 표 테두리는 '종이 | 종이'라 같다.
+              그림자 경계는 밝기만 다르므로 L 에 가중치 0.5 를 준다.
+    두 지표 모두 한 변만 크게 빗나가도 떨어지도록 (평균 + 최솟값)/2 를 쓴다.
+    화면 밖으로 나간 변은 판정 불가로 보고 중립값 0.5 를 준다.
+    """
+
+    def __init__(self, image_bgr: np.ndarray, ref_edges: np.ndarray | None = None):
+        self.h, self.w = image_bgr.shape[:2]
+        gray = to_gray(image_bgr)
+        self.ref = reference_edges(gray) if ref_edges is None else ref_edges
+        self.dist = cv2.distanceTransform(255 - self.ref, cv2.DIST_L2, 3)
+        self.lab = cv2.cvtColor(cv2.GaussianBlur(image_bgr, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+
+    def _inside(self, pts, m=2):
+        return (pts[:, 0] >= m) & (pts[:, 0] < self.w - m) & (pts[:, 1] >= m) & (pts[:, 1] < self.h - m)
+
+    @staticmethod
+    def _combine(per):
+        per = np.asarray(per)
+        return float(0.5 * per.mean() + 0.5 * per.min())
+
+    def support(self, quad, tol: float = 3.0, step: float = 3.0) -> float:
+        q = np.asarray(quad, dtype=np.float64)
+        per = []
+        for i in range(4):
+            pts = _side_samples(q[i], q[(i + 1) % 4], step)
+            ok = self._inside(pts)
+            if ok.sum() < 0.3 * len(pts):
+                per.append(0.5)
+                continue
+            p = np.round(pts[ok]).astype(int)
+            per.append(float((self.dist[p[:, 1], p[:, 0]] <= tol).mean()))
+        return self._combine(per)
+
+    def contrast(self, quad, off: float = 6.0, step: float = 4.0, thr: float = 8.0) -> float:
+        q = np.asarray(quad, dtype=np.float64)
+        c = q.mean(0)
+        per = []
+        for i in range(4):
+            a, b = q[i], q[(i + 1) % 4]
+            d = (b - a) / (np.linalg.norm(b - a) + 1e-9)
+            n = np.array([-d[1], d[0]])
+            if np.dot(c - a, n) < 0:
+                n = -n  # n 이 안쪽을 향하도록
+            pts = _side_samples(a, b, step, 0.05, 0.95)
+            pi, po = pts + off * n, pts - off * n
+            ok = self._inside(pi, 0) & self._inside(po, 0)
+            if ok.sum() < 0.3 * len(pts):
+                per.append(0.5)
+                continue
+            li = self.lab[pi[ok, 1].astype(int), pi[ok, 0].astype(int)]
+            lo = self.lab[po[ok, 1].astype(int), po[ok, 0].astype(int)]
+            dd = np.sqrt((0.5 * (li[:, 0] - lo[:, 0])) ** 2 + (li[:, 1] - lo[:, 1]) ** 2 + (li[:, 2] - lo[:, 2]) ** 2)
+            per.append(float((dd > thr).mean()))
+        return self._combine(per)
+
+    def evaluate(self, c: Candidate) -> Candidate:
+        c.valid, c.reason = validate_quad(c.quad, (self.h, self.w))
+        c.area_ratio = polygon_area(c.quad) / float(self.h * self.w)
+        if c.valid:
+            c.support = self.support(c.quad)
+            c.contrast = self.contrast(c.quad)
+        return c
+
+
+def edge_support(quad: np.ndarray, ref_edges: np.ndarray, tol: float = 3.0) -> float:
+    """(호환용) 단일 사각형의 외곽 직선 지지율."""
+    s = QuadScorer.__new__(QuadScorer)
+    s.h, s.w = ref_edges.shape[:2]
+    s.dist = cv2.distanceTransform(255 - ref_edges, cv2.DIST_L2, 3)
+    return QuadScorer.support(s, quad, tol)
+
+
+# ---------------------------------------------------------------------------
+# Level 1 폴백 1: 마스크 (밝은 종이 영역)
+# ---------------------------------------------------------------------------
+def quad_from_contour(c: np.ndarray) -> tuple[np.ndarray | None, str]:
+    """eps 를 키워가며 4점 근사를 찾고, 끝내 안 되면 볼록껍질의 minAreaRect 로 대신한다."""
+    hull = cv2.convexHull(c)
+    peri = cv2.arcLength(hull, True)
+    for eps in (0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.07, 0.1):
+        approx = cv2.approxPolyDP(hull, eps * peri, True)
+        if len(approx) == 4:
+            return order_points(approx.reshape(4, 2)), f"approx(eps={eps})"
+        if len(approx) < 4:
+            break
+    box = cv2.boxPoints(cv2.minAreaRect(hull))
+    return order_points(box), "minAreaRect"
+
+
+def mask_candidates(gray: np.ndarray, image_bgr: np.ndarray | None = None,
+                    min_area_ratio: float = 0.08) -> list[Candidate]:
+    """종이는 밝고 채도가 낮다는 가정으로 이진 마스크를 만들고 큰 덩어리를 사각형으로 근사한다."""
+    h, w = gray.shape[:2]
+    out: list[Candidate] = []
+    masks = {}
+    b = cv2.GaussianBlur(gray, (7, 7), 0)
+    _, m_otsu = cv2.threshold(b, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    masks["mask_otsu"] = m_otsu
+    if image_bgr is not None and image_bgr.ndim == 3:
+        hsv = cv2.cvtColor(cv2.GaussianBlur(image_bgr, (7, 7), 0), cv2.COLOR_BGR2HSV)
+        s, v = hsv[..., 1], hsv[..., 2]
+        v_t = max(90, int(np.percentile(v, 40)))
+        masks["mask_whiteness"] = (((s < 60) & (v > v_t)) * 255).astype(np.uint8)
+    k = odd(max(5, int(0.01 * max(h, w))))
+    ker = cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))
+    for name, m in masks.items():
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, ker)
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, ker, iterations=2)
+        contours, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for c in sorted(contours, key=cv2.contourArea, reverse=True)[:3]:
+            if cv2.contourArea(c) < min_area_ratio * h * w:
+                break
+            q, how = quad_from_contour(c)
+            if q is not None:
+                out.append(Candidate(q, f"{name}:{how}"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Level 1 폴백 2: Hough 직선 4개의 교점
+# ---------------------------------------------------------------------------
+def _line_h(rho: float, theta: float) -> np.ndarray:
+    """rho = x cos(theta) + y sin(theta)  ->  동차 직선 (cos, sin, -rho)."""
+    return np.array([np.cos(theta), np.sin(theta), -rho])
+
+
+def _intersect(l1: np.ndarray, l2: np.ndarray):
+    p = np.cross(l1, l2)  # 동차 좌표에서 두 직선의 외적 = 교점
+    if abs(p[2]) < 1e-9:
+        return None
+    return p[:2] / p[2]
+
+
+def _line_boundary_score(scorer: QuadScorer, rho: float, theta: float, off: float = 6.0) -> float:
+    """직선 위 '엣지가 있는' 점들 중 양옆 색이 다른 비율. 문서 안쪽 표 테두리를 걸러낸다."""
+    n = np.array([np.cos(theta), np.sin(theta)])
+    d = np.array([-n[1], n[0]])
+    p0 = n * rho
+    L = np.hypot(scorer.w, scorer.h)
+    t = np.arange(-L, L, 3.0)
+    pts = p0[None] + t[:, None] * d[None]
+    ok = scorer._inside(pts, int(off) + 1)
+    pts = pts[ok]
+    if len(pts) < 10:
+        return 0.0
+    pi = np.round(pts).astype(int)
+    on = scorer.dist[pi[:, 1], pi[:, 0]] <= 2.0
+    if on.sum() < 10:
+        return 0.0
+    pts = pts[on]
+    a = scorer.lab[(pts[:, 1] + off * n[1]).astype(int), (pts[:, 0] + off * n[0]).astype(int)]
+    b = scorer.lab[(pts[:, 1] - off * n[1]).astype(int), (pts[:, 0] - off * n[0]).astype(int)]
+    dd = np.sqrt((0.5 * (a[:, 0] - b[:, 0])) ** 2 + (a[:, 1] - b[:, 1]) ** 2 + (a[:, 2] - b[:, 2]) ** 2)
+    return float((dd > 8.0).mean())
+
+
+def _normalize_line(rho: float, theta: float) -> tuple[float, float]:
+    if rho < 0:
+        rho, theta = -rho, theta - np.pi
+    return float(rho), float(theta)
+
+
+def _dedupe_lines(lines, shape, weights=None, ang_tol=4.0, rho_tol=0.015):
+    """비슷한 직선을 하나로 합친다. weights 가 주어지면 같은 무리의 가중치를 더한다."""
+    h, w = shape[:2]
+    kept, kw = [], []
+    for idx, (rho, theta) in enumerate(lines):
+        wt = 1.0 if weights is None else weights[idx]
+        for j, (r2, t2) in enumerate(kept):
+            dt = abs((theta - t2 + np.pi / 2) % np.pi - np.pi / 2)
+            same_dir = abs(((theta - t2) + np.pi) % (2 * np.pi) - np.pi) < np.pi / 2
+            if dt < np.radians(ang_tol) and same_dir and abs(rho - r2) < rho_tol * max(h, w):
+                kw[j] += wt
+                break
+        else:
+            kept.append((rho, theta))
+            kw.append(wt)
+    return kept, kw
+
+
+def lines_to_quads(lines, shape, per_group: int = 8, tag: str = "lines") -> list[Candidate]:
+    """직선들을 방향 2-군집으로 나누고 각 군집에서 2개씩 골라 4교점 사각형을 만든다."""
+    h, w = shape[:2]
+    if len(lines) < 4:
+        return []
+    ang = np.array([t for _, t in lines])
+    vec = np.stack([np.cos(2 * ang), np.sin(2 * ang)], 1).astype(np.float32)
+    crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 1e-3)
+    cv2.setRNGSeed(0)
+    _, lab, _ = cv2.kmeans(vec, 2, None, crit, 3, cv2.KMEANS_PP_CENTERS)
+    lab = lab.ravel()
+    g0 = [lines[i] for i in range(len(lines)) if lab[i] == 0][:per_group]
+    g1 = [lines[i] for i in range(len(lines)) if lab[i] == 1][:per_group]
+    out = []
+    for i in range(len(g0)):
+        for j in range(i + 1, len(g0)):
+            for k in range(len(g1)):
+                for m in range(k + 1, len(g1)):
+                    L = [_line_h(*g0[i]), _line_h(*g1[k]), _line_h(*g0[j]), _line_h(*g1[m])]
+                    pts = [_intersect(L[a], L[(a + 1) % 4]) for a in range(4)]
+                    if any(p is None for p in pts):
+                        continue
+                    P = np.array(pts)
+                    if np.any(np.abs(P) > 2 * max(h, w)):
+                        continue
+                    out.append(Candidate(order_points(P), tag))
+    return out
+
+
+def hough_candidates(edges: np.ndarray, scorer: QuadScorer | None = None, max_lines: int = 24,
+                     per_group: int = 8, tag: str = "hough") -> list[Candidate]:
+    """표준 Hough 직선 -> 중복 제거 -> (경계 점수로 재정렬) -> 4교점 사각형."""
+    h, w = edges.shape[:2]
+    lines = cv2.HoughLines(edges, 1, np.pi / 180, int(0.10 * min(h, w)))
+    if lines is None or len(lines) < 4:
+        return []
+    raw = [_normalize_line(r, t) for r, t in lines[:, 0][:2000]]
+    kept, _ = _dedupe_lines(raw, edges.shape)
+    kept = kept[: max_lines * 3]
+    if scorer is not None:
+        sc = [_line_boundary_score(scorer, r, t) for r, t in kept]
+        order = np.argsort(sc)[::-1]
+        kept = [kept[i] for i in order if sc[i] >= 0.25]
+    return lines_to_quads(kept[:max_lines], edges.shape, per_group, tag)
+
+
+def segment_candidates(gray: np.ndarray, scorer: QuadScorer, max_lines: int = 20,
+                       per_group: int = 8, min_len_ratio: float = 0.05) -> list[Candidate]:
+    """LSD 선분 -> 같은 직선끼리 합쳐 길이 합을 투표로 삼음 -> (길이 x 경계 점수) 상위 직선 -> 4교점.
+
+    표준 Hough 는 배경 무늬(대리석, 나뭇결)가 많으면 수천 개의 직선을 내서 진짜 문서 변이 묻힌다.
+    선분 길이로 투표하면 '길고 곧은' 문서 변이 앞으로 나온다.
+    """
+    h, w = gray.shape[:2]
+    lsd = cv2.createLineSegmentDetector()
+    segs = []
+    for src in (cv2.GaussianBlur(gray, (3, 3), 0), cv2.GaussianBlur(flatten_divide(gray), (3, 3), 0)):
+        out = lsd.detect(src)[0]
+        if out is not None:
+            segs.append(out.reshape(-1, 4))
+    if not segs:
+        return []
+    segs = np.vstack(segs)
+    length = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
+    keep = length >= min_len_ratio * min(h, w)
+    segs, length = segs[keep], length[keep]
+    order = np.argsort(length)[::-1]
+    lines, wts = [], []
+    for i in order:
+        x1, y1, x2, y2 = segs[i]
+        n = np.array([-(y2 - y1), x2 - x1]) / length[i]
+        lines.append(_normalize_line(n[0] * x1 + n[1] * y1, np.arctan2(n[1], n[0])))
+        wts.append(length[i])
+    merged, votes = _dedupe_lines(lines, gray.shape, wts, ang_tol=3.0, rho_tol=0.012)
+    score = [v * (0.3 + _line_boundary_score(scorer, r, t)) for (r, t), v in zip(merged, votes)]
+    order = np.argsort(score)[::-1][:max_lines]
+    return lines_to_quads([merged[i] for i in order], gray.shape, per_group, "lsd")
+
+
+# ---------------------------------------------------------------------------
+# 후보 평가
+# ---------------------------------------------------------------------------
+GATE_QUALITY = 0.75   # (support + contrast)/2 의 게이트
+
+
+def score_candidates(cands: list[Candidate], scorer: QuadScorer, gate: float = GATE_QUALITY) -> list[Candidate]:
+    """규칙: 게이트를 넘은 후보 중 품질 + 0.25*면적 이 가장 큰 것을 문서로 본다.
+
+    - 문서 안쪽 표/인쇄 테두리는 엣지 지지율이 높지만 안팎 색 대비가 낮아 걸러진다.
+    - 같은 품질이면 큰 사각형을 고른다 (문서가 주인공이라는 가정).
+    """
+    for c in cands:
+        scorer.evaluate(c)
+        if not c.valid:
+            c.score = -1.0
+        elif c.quality >= gate:
+            c.score = 1.0 + c.quality + 0.25 * c.area_ratio
+        else:
+            c.score = c.quality
+    return sorted(cands, key=lambda c: c.score, reverse=True)
+
+
+def level1_candidates(image_bgr: np.ndarray, blur_k: int = 5, low: int = 50, high: int = 150,
+                      scorer: QuadScorer | None = None, use_flatten: bool = True,
+                      use_mask: bool = True, use_hough: bool = True, use_lsd: bool = True):
+    """Level 1 의 폴백 후보 전체를 만든다. (후보 리스트, 중간 산출물) 반환."""
+    gray = to_gray(image_bgr)
+    scorer = scorer or QuadScorer(image_bgr)
+    cands: list[Candidate] = []
+    steps = {}
+    _, e0 = canny_edges(gray, blur_k, low, high)
+    cands += [Candidate(q, "contour") for q in contour_quads(e0)]
+    if use_flatten:
+        flat = flatten_divide(gray)
+        steps["flat_divide"] = flat
+        _, e1 = canny_edges(flat, blur_k, low, high)
+        steps["edges_flat"] = e1
+        cands += [Candidate(q, "contour_flatA") for q in contour_quads(e1)]
+        fb = flatten_adaptive(gaussian_blur(gray, blur_k), block=odd(int(0.08 * max(gray.shape))), C=5)
+        steps["flat_adaptive"] = fb
+        cands += [Candidate(q, "contour_flatB") for q in contour_quads(255 - fb)]
+    if use_mask:
+        cands += mask_candidates(gray, image_bgr)
+    if use_hough:
+        # 저대비 경계(흰 종이 + 밝은 배경)는 기본 임계값 Canny 에서 끊기므로 민감한 참조 엣지를 쓴다.
+        cands += hough_candidates(scorer.ref, scorer, tag="hough")
+        cands += [Candidate(q, "contour_ref") for q in contour_quads(cv2.dilate(scorer.ref, np.ones((3, 3), np.uint8)))]
+    if use_lsd:
+        cands += segment_candidates(gray, scorer)
+    return cands, steps
