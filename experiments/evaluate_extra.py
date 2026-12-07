@@ -20,7 +20,7 @@ import cv2
 import numpy as np
 
 from common import DATA, FIGURES, RESULTS, setup_matplotlib
-from docscan.dewarp import dewarp, straightness
+from docscan.dewarp import dewarp_surface, straightness
 from docscan.metrics import TAU, corner_error
 from docscan.pipeline import detect_quad, scan
 from docscan.preprocess import resize_max, scan_binarize
@@ -105,7 +105,7 @@ def dewarp_set():
         if res.quad is not None:
             l1 = scan(img, level=1)
             b0, n0 = bow_of(l1.warped)
-            fixed, info = dewarp(l1.warped)  # 임계값과 상관없이 강제로 적용해 본 결과
+            fixed, info = dewarp_surface(l1.warped)  # 임계값과 상관없이 강제로 적용해 본 결과
             b1, n1 = bow_of(fixed) if info.get("applied") else (None, None)
             row.update({"n_lines": n0, "bow_L1": r(b0, 2), "bow_forced_dewarp": r(b1, 2),
                         "L2_triggered": bool(res.dewarp_info.get("applied")),
@@ -121,7 +121,16 @@ def dewarp_set():
         rows.append(row)
         print(row)
     keys = ["id", "source", "stage", "found", "sec", "n_lines", "bow_L1", "bow_forced_dewarp", "L2_triggered",
-            "L2_accepted", "bow_L2", "bow_learned_ref", "ref_lines"]
+            "L2_accepted", "bow_L2", "bow_learned_ref", "ref_lines", "measured_with"]
+    for x in rows:
+        x["measured_with"] = "current"
+    # DocUNet 원본이 없으면 (서버 인증서 만료 등으로 받지 못함) 이전 측정 행을 지우지 않고 남긴다.
+    old_csv = os.path.join(RESULTS, "extra_dewarp.csv")
+    if not any(src == "docunet" for _, _, src in items) and os.path.exists(old_csv):
+        for x in csv.DictReader(open(old_csv, encoding="utf-8")):
+            if x["source"] == "docunet":
+                x["measured_with"] = x.get("measured_with") or "previous_code"
+                rows.append(x)
     with open(os.path.join(RESULTS, "extra_dewarp.csv"), "w", newline="", encoding="utf-8") as fp:
         w = csv.DictWriter(fp, fieldnames=keys)
         w.writeheader()

@@ -4,8 +4,9 @@
 막히면 한 단계씩 보정을 올린다.
 
 Level 0: Gray, 블러, Canny, 윤곽선, approxPolyDP, 정렬, homography, 적응형 이진화 (검증 없음)
-Level 1: + 평탄화 2종, 폴백(마스크, Hough, minAreaRect, 전체 프레임), 사각형 검증
-Level 2: + 텍스트 라인 다항식 dewarp
+Level 1: + 평탄화 2종, 폴백(마스크, Hough, LSD, minAreaRect, 전체 프레임), 사각형 검증,
+         GrabCut 종이 영역 IoU 로 후보 재선택 + 변 재적합
+Level 2: + 텍스트 라인 2D 곡면 dewarp (차수는 라인 단위 교차검증)
 Level 3: (없음, 기록과 분석)
 """
 from __future__ import annotations
@@ -16,7 +17,7 @@ import cv2
 import numpy as np
 
 from . import detect
-from .dewarp import dewarp, straightness
+from .dewarp import dewarp_surface, straightness
 from .geometry import order_points, polygon_area, validate_quad, warp
 from .preprocess import resize_max, scan_binarize, to_gray
 
@@ -53,7 +54,7 @@ def _paper_like_frame(small_bgr: np.ndarray, ring: float = 0.04, frac: float = 0
     return float(((s < 40) & (v > 170)).mean()) >= frac
 
 
-ALL_RULES = ("flatten", "mask", "hough", "lsd", "full_frame")
+ALL_RULES = ("flatten", "mask", "hough", "lsd", "region", "full_frame")
 
 
 def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int = 50, high: int = 150,
@@ -81,17 +82,21 @@ def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int
                                            use_hough="hough" in rules, use_lsd="lsd" in rules)
     steps.update(more)
     cands = detect.score_candidates(cands, scorer)
+    if "region" in rules:
+        cands, pmask = detect.region_stage(small_bgr, cands, scorer)
+        if pmask is not None:
+            steps["paper_mask"] = pmask * 255
     good = [c for c in cands if c.valid]
-    if good and good[0].quality >= GATE_QUALITY:
+    if good and good[0].combined >= GATE_QUALITY:
         c = good[0]
-        return c.quad, f"L1:{c.method}", c.quality, True, "ok", steps, cands
+        return c.quad, f"L1:{c.method}", c.combined, True, "ok", steps, cands
     if "full_frame" in rules and _paper_like_frame(small_bgr):
         h, w = small_bgr.shape[:2]
         fq = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float32)
         return fq, "L1:full_frame", 0.0, True, "paper_fills_frame", steps, cands
     if good:  # 게이트 미달이지만 그나마 나은 후보 (실패로 기록)
         c = good[0]
-        return c.quad, f"L1:{c.method}(below_gate)", c.quality, False, "below_gate", steps, cands
+        return c.quad, f"L1:{c.method}(below_gate)", c.combined, False, "below_gate", steps, cands
     return None, "L1:none", 0.0, False, "no_valid_candidate", steps, cands
 
 
@@ -115,7 +120,7 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
     if level >= 2:
         sb = res.straight_before
         if sb["residual"] is not None and sb["bow"] is not None and sb["bow"] > straight_thr:
-            dw, info = dewarp(wr)
+            dw, info = dewarp_surface(wr)
             if info.get("applied"):
                 b2 = scan_binarize(dw)
                 after = straightness(b2)

@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 from common import (CONDITIONS, CONDITIONS_EN, FIGURES, OUTPUT, RESULTS, load_conditions, load_gt,
-                    load_image, setup_matplotlib)
+                    load_gt_fixed, load_image, setup_matplotlib)
 from docscan.metrics import TAU, corner_error
 from docscan.pipeline import ALL_RULES, scan
 from docscan.preprocess import resize_max
@@ -44,7 +44,8 @@ def judge(res, gt, shape):
     return e, same, True, "ok"
 
 
-def run_levels(conds, gt):
+def run_levels(conds, gt, gt_fixed=None):
+    gt_fixed = gt_fixed or gt
     rows = []
     for c in conds:
         key = c["id"]
@@ -54,6 +55,7 @@ def run_levels(conds, gt):
             res = scan(img, level=level)
             dt = time.time() - t0
             e, same, ok, why = judge(res, gt[key], img.shape)
+            ef, _, okf, _ = judge(res, gt_fixed[key], img.shape)
             sb, sa = res.straight_before or {}, res.straight_after or {}
             rows.append({
                 "id": key, "condition": c["condition"], "level": level, "stage": res.stage,
@@ -62,6 +64,7 @@ def run_levels(conds, gt):
                 "bow_before": sb.get("bow") and round(sb["bow"], 2), "bow_after": sa.get("bow") and round(sa["bow"], 2),
                 "n_lines": sa.get("n_lines"), "dewarp": json.dumps(res.dewarp_info, ensure_ascii=False) if res.dewarp_info else "",
                 "success": ok, "fail_type": why, "time_s": round(dt, 2),
+                "corner_error_fixed_gt": None if ef is None else round(ef, 4), "success_fixed_gt": okf,
             })
             print(f"{key} L{level} {res.stage:32s} e={'-' if e is None else f'{e:.3f}'} {why}")
             if level == 2:
@@ -122,14 +125,14 @@ def save_outputs(key, img, res, gt, e, ok):
         cv2.imwrite(os.path.join(OUTPUT, f"{key}_warped.jpg"), wp, [cv2.IMWRITE_JPEG_QUALITY, 85])
 
 
-def summarize(rows, conds):
+def summarize(rows, conds, key="success"):
     table = []
     for cond in CONDITIONS + ["전체"]:
         r = {"condition": cond}
         for level in (0, 1, 2):
             sel = [x for x in rows if x["level"] == level and (cond == "전체" or x["condition"] == cond)]
             n = len(sel)
-            s = sum(x["success"] for x in sel)
+            s = sum(x[key] for x in sel)
             r[f"L{level}_success"] = s
             r[f"L{level}_fail"] = n - s
             r[f"L{level}_rate"] = round(100 * s / n, 1)
@@ -152,22 +155,27 @@ ABLATION_STEPS = [
     ("+ 밝은 종이 마스크", ("flatten", "mask")),
     ("+ Hough 직선 교점", ("flatten", "mask", "hough")),
     ("+ LSD 선분 투표", ("flatten", "mask", "hough", "lsd")),
-    ("+ 전체 프레임 폴백", ALL_RULES),
+    ("+ 전체 프레임 폴백", ("flatten", "mask", "hough", "lsd", "full_frame")),
+    ("+ GrabCut 영역 재선택", ALL_RULES),
 ]
 
 
-def run_ablation(conds, gt):
+def run_ablation(conds, gt, gt_fixed=None):
+    gt_fixed = gt_fixed or gt
     out = []
     for name, rules in ABLATION_STEPS:
-        succ, n_params = [], 0
+        succ, succ_f = [], []
         for c in conds:
             img = load_image(c["id"])
             res = scan(img, level=0) if rules is None else scan(img, level=1, rules=rules)
             _, _, ok, _ = judge(res, gt[c["id"]], img.shape)
+            _, _, okf, _ = judge(res, gt_fixed[c["id"]], img.shape)
             succ.append(ok)
+            succ_f.append(okf)
         out.append({"step": name, "success": int(sum(succ)), "n": len(succ),
                     "rate": round(100 * sum(succ) / len(succ), 1),
-                    "solved_ids": " ".join(c["id"][-2:] for c, ok in zip(conds, succ) if ok)})
+                    "solved_ids": " ".join(c["id"][-2:] for c, ok in zip(conds, succ) if ok),
+                    "success_fixed_gt": int(sum(succ_f))})
         print("ablation", name, sum(succ))
     return out
 
@@ -181,6 +189,8 @@ NEW_PARAMS = {
     "+ Hough 직선 교점": 5,         # 투표 임계, 중복 각/거리, 경계점수 하한, 군집당 직선 수
     "+ LSD 선분 투표": 4,           # 최소 선분 길이, 병합 각/거리, 상위 직선 수
     "+ 전체 프레임 폴백": 3,        # 테두리 폭, 채도/밝기 기준, 비율
+    "+ GrabCut 영역 재선택": 9,     # 침식 비율, 반복 수, 색도 배율, 해상도 배율, 마스크 Hough 투표/중복 기준,
+                                    # 재적합 밴드, 재적합 후보 수, (품질, IoU) 결합 가중
 }
 
 
@@ -264,17 +274,20 @@ def plots(rows, table, ablation):
 def main():
     conds = load_conditions()
     gt = load_gt()
-    rows = run_levels(conds, gt)
+    gt_fixed = load_gt_fixed()
+    rows = run_levels(conds, gt, gt_fixed)
     save_gallery()
     write_csv(os.path.join(RESULTS, "levels.csv"), rows)
     table = summarize(rows, conds)
     write_csv(os.path.join(RESULTS, "summary_by_condition.csv"), table)
-    ablation = run_ablation(conds, gt)
+    table_fixed = summarize(rows, conds, key="success_fixed_gt")
+    ablation = run_ablation(conds, gt, gt_fixed)
     for a in ablation:
         a["new_params"] = NEW_PARAMS[a["step"]]
     write_csv(os.path.join(RESULTS, "ablation.csv"), ablation)
     plots(rows, table, ablation)
-    summary = {"tau": TAU, "straight_thr": STRAIGHT_THR, "by_condition": table, "ablation": ablation}
+    summary = {"tau": TAU, "straight_thr": STRAIGHT_THR, "by_condition": table,
+               "by_condition_fixed_gt": table_fixed, "ablation": ablation}
     with open(os.path.join(RESULTS, "summary.json"), "w", encoding="utf-8") as fp:
         json.dump(summary, fp, ensure_ascii=False, indent=1)
     for r in table:

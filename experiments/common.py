@@ -35,6 +35,18 @@ def load_gt() -> dict:
     return {k: v for k, v in g.items() if not k.startswith("_")}
 
 
+def load_gt_fixed() -> dict:
+    """공식 정답 + 라벨 오류 교정(data/gt_corrections.json) 을 덮어쓴 정답."""
+    g = load_gt()
+    path = os.path.join(DATA, "gt_corrections.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fp:
+            for k, v in json.load(fp).items():
+                if not k.startswith("_"):
+                    g[k] = v["corners"]
+    return g
+
+
 def load_image(key: str):
     path = os.path.join(IMAGES, f"{key}.png")
     img = cv2.imread(path)

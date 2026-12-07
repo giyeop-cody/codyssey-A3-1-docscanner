@@ -118,3 +118,58 @@ def test_corner_error_is_rotation_agnostic():
     gt = np.array([[0, 0], [100, 0], [100, 100], [0, 100]], float)
     e, same_order = corner_error(np.roll(gt, 1, axis=0), gt, (100, 100))
     assert e == 0 and same_order  # order_points 가 다시 정렬한다
+
+
+# ---------------------------------------------------------------- 영역 단계 / 곡면 dewarp
+def test_quads_from_mask_extrapolates_off_frame_corner():
+    from docscan.region import quads_from_mask
+    h, w = 400, 500
+    quad = np.array([[120, 60], [460, 90], [540, 430], [90, 360]], float)  # 우하 꼭짓점은 화면 밖
+    mask = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(mask, [np.round(quad).astype(np.int32)], 1)
+    qs = quads_from_mask(mask)
+    assert qs
+    err, _ = corner_error(qs[0], quad, (h, w))
+    assert err < 0.01
+
+
+def test_refit_sides_snaps_to_edge_points():
+    from docscan.region import refit_sides
+    true = np.array([[100, 100], [400, 110], [390, 380], [95, 370]], float)
+    pts = []
+    for i in range(4):
+        a, b = true[i], true[(i + 1) % 4]
+        t = np.linspace(0, 1, 200)[:, None]
+        pts.append(a + t * (b - a))
+    pts = np.vstack(pts)
+    rough = true + np.array([[4, -3], [-3, 4], [5, 2], [-4, -3]])
+    out = refit_sides(pts, rough)
+    assert np.abs(out - true).max() < 0.5
+
+
+def test_off_frame_side_does_not_cap_quality():
+    """화면 밖으로 나간 변은 결합에서 빠진다 (예전에는 0.5 를 넣어 품질 상한이 0.69 였다)."""
+    from docscan.detect import QuadScorer
+    assert QuadScorer._combine([1.0, 1.0, 1.0, None]) == 1.0
+    assert QuadScorer._combine([1.0, None, None, None]) == 0.0
+
+
+def test_surface_dewarp_recovers_synthetic_cylinder():
+    from docscan.dewarp import surface_dewarp_maps
+    h, w = 600, 800
+    rng = np.random.default_rng(0)
+    amp = 0.04 * h
+    lines = []
+    for y0 in np.arange(60, 560, 30):
+        xs = np.arange(60, 740, 8, dtype=float)
+        ys = y0 + amp * (1 - (2 * xs / w - 1) ** 2) * (0.6 + 0.8 * y0 / h) + rng.normal(0, 0.5, len(xs))
+        lines.append((xs, ys))
+    maps, info = surface_dewarp_maps((h, w), lines)
+    assert maps is not None
+    X, Y = maps
+    # 펴진 결과에서 각 라인이 지나는 원본 좌표를 따라가면 곡선 y(x) 가 나와야 한다: 같은 출력 행에서
+    # Y(x) - y_true(x) 가 x 에 따라 거의 일정해야 한다 (라인마다 상수 이동은 허용).
+    for y0 in (120, 300, 480):
+        row = int(round(y0 + amp * 0.5))
+        dy = Y[row, 60:740] - (amp * (1 - (2 * np.arange(60, 740) / w - 1) ** 2) * (0.6 + 0.8 * Y[row, 60:740] / h))
+        assert np.ptp(dy - np.median(dy)) < 2.0
