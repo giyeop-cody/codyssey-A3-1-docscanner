@@ -99,9 +99,8 @@ def main():
     rows = []
     panels = []
     for key in ("cv19_05", "cv19_11", "cv19_19", "cv19_12"):
-        flat = cv2.imread(os.path.join(OUTPUT, f"{key}_warped.jpg"))
-        if flat is None:
-            flat = scan(load_image(key), level=1).warped
+        # 평평한 원본: Level 1 출력을 그 자리에서 만든다 (output/ 의 파일은 Level 2 결과라 다른 실험과 함께 돌면 바뀐다)
+        flat = scan(load_image(key), level=1).warped
         flat, _ = resize_max(flat, 1200)
         h, w = flat.shape[:2]
         for amp_ratio, two in ((0.0, 0), (0.01, 0), (0.02, 0), (0.04, 0), (0.02, 1), (0.04, 1)):

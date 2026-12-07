@@ -50,7 +50,11 @@ def persp():
         row = {"id": key, "source": gt["_source"].get(key, "")}
         for level in (0, 1):
             t = time.perf_counter()
-            q, stage, qual, valid, reason, _, _ = detect_quad(small, level)
+            if level == 0:
+                q, stage, qual, valid, reason, _, _ = detect_quad(small, level)
+            else:  # Level 1 은 파이프라인 그대로 (원본 해상도 변 정밀화, 종이 전체로 넓히기 포함)
+                rs = scan(img, level=1)
+                q, stage = (None if rs.quad is None else rs.quad * s), rs.stage
             dt = time.perf_counter() - t
             e = None if q is None else corner_error(q, g, small.shape)[0]
             row[f"L{level}_err"] = r(e)

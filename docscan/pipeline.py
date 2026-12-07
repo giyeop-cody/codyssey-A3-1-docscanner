@@ -17,7 +17,8 @@ import cv2
 import numpy as np
 
 from . import detect
-from .dewarp import dewarp_surface, straightness
+from .refine import refine_quad_fullres
+from .dewarp import dewarp_surface, straightness, text_lines
 from .geometry import order_points, polygon_area, validate_quad, warp
 from .preprocess import resize_max, scan_binarize, to_gray
 
@@ -39,6 +40,9 @@ class ScanResult:
     dewarp_info: dict = field(default_factory=dict)
     straight_before: dict = field(default_factory=dict)
     straight_after: dict = field(default_factory=dict)
+    refine_info: dict = field(default_factory=dict)
+    boundary_info: dict = field(default_factory=dict)
+    expand_info: dict = field(default_factory=dict)
     steps: dict = field(default_factory=dict)  # 시각화용 중간 산출물 (작업 좌표)
     candidates: list = field(default_factory=list)
 
@@ -54,7 +58,7 @@ def _paper_like_frame(small_bgr: np.ndarray, ring: float = 0.04, frac: float = 0
     return float(((s < 40) & (v > 170)).mean()) >= frac
 
 
-ALL_RULES = ("flatten", "mask", "hough", "lsd", "region", "full_frame")
+ALL_RULES = ("flatten", "mask", "hough", "lsd", "region", "full_frame", "expand")
 
 
 def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int = 50, high: int = 150,
@@ -100,6 +104,33 @@ def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int
     return None, "L1:none", 0.0, False, "no_valid_candidate", steps, cands
 
 
+def _boundary_step(image_bgr, small, s, quad, mask_small, wr):
+    """Level 2 (1): 종이 외곽선 전체로 편다 (docscan.boundary). 마스크가 사각형과 맞지 않으면 건너뛴다."""
+    from .boundary import boundary_warp, upsample_mask
+    from .detect import _clipped_iou
+    from .region import grabcut_paper_mask
+    q_small = np.asarray(quad, np.float64) * s
+    if mask_small is None:
+        mask_small = grabcut_paper_mask(small, q_small)
+    if mask_small is None:
+        return wr, {"applied": False, "reason": "no_mask"}
+    m01 = (mask_small > 0).astype(np.uint8)
+    iou = _clipped_iou(q_small, m01)
+    if iou < BOUNDARY_MIN_IOU:
+        return wr, {"applied": False, "reason": "mask_disagrees", "iou": round(iou, 3)}
+    # 좌우 경계는 항상 쓴다 (텍스트 라인으로는 못 재는 가로 변위). 위아래 경계는 세로 변위를 텍스트 라인 곡면이
+    # 더 정확히 재므로, 라인이 모자라 곡면을 못 쓸 때(그림, 전단지)만 쓴다. (합성 실험: 13.3절)
+    n_lines = len(text_lines(scan_binarize(wr)))
+    sides = ("left", "right") if n_lines >= 4 else ("top", "bottom", "left", "right")
+    out, info = boundary_warp(image_bgr, quad, upsample_mask(m01, image_bgr.shape), (wr.shape[1], wr.shape[0]),
+                              sides=sides)
+    info.update(applied=True, iou=round(iou, 3), n_lines=n_lines, sides=list(sides))
+    return out, info
+
+
+BOUNDARY_MIN_IOU = 0.85
+
+
 def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, high: int = 150,
          aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES) -> ScanResult:
     """이미지 한 장을 지정 레벨까지 처리한다."""
@@ -109,11 +140,24 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
                      steps=steps, candidates=cands)
     if quad_s is None:
         return res
+    if level >= 1 and "expand" in rules:
+        # 고른 사각형이 종이 일부(표, 접힌 면 하나)면 종이 전체로 넓힌다 (docscan.region.expand_to_paper).
+        from .region import expand_to_paper
+        q2, bm, res.expand_info = expand_to_paper(small, quad_s)
+        if q2 is not None:
+            quad_s = q2
+            steps["paper_mask"] = (bm * 255).astype(np.uint8)
+            res.stage = stage + "+expand"
     quad = order_points(quad_s / s)
+    if level >= 1:
+        # 원본 해상도에서 변을 다시 맞춘다 (화면 밖 꼭짓점은 변 각도 오차에 민감하다).
+        quad, res.refine_info = refine_quad_fullres(image_bgr, quad)
     res.quad = quad
     warped, _ = warp(image_bgr, quad, mode=aspect_mode)
     # 출력이 너무 크면 줄인다 (긴 변 2000px)
     wr, _ = resize_max(warped, 2000)
+    if level >= 2:
+        wr, res.boundary_info = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
     res.warped = wr
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)

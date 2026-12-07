@@ -88,6 +88,32 @@
    "L0_fail": 5,
    "L0_rate": 0.0,
    "n": 5,
+   "L1_success": 4,
+   "L1_fail": 1,
+   "L1_rate": 80.0,
+   "L2_success": 4,
+   "L2_fail": 1,
+   "L2_rate": 80.0
+  },
+  {
+   "condition": "45도 이상 기울어짐",
+   "L0_success": 0,
+   "L0_fail": 5,
+   "L0_rate": 0.0,
+   "n": 5,
+   "L1_success": 4,
+   "L1_fail": 1,
+   "L1_rate": 80.0,
+   "L2_success": 5,
+   "L2_fail": 0,
+   "L2_rate": 100.0
+  },
+  {
+   "condition": "복잡한 배경",
+   "L0_success": 0,
+   "L0_fail": 5,
+   "L0_rate": 0.0,
+   "n": 5,
    "L1_success": 2,
    "L1_fail": 3,
    "L1_rate": 40.0,
@@ -96,43 +122,17 @@
    "L2_rate": 40.0
   },
   {
-   "condition": "45도 이상 기울어짐",
-   "L0_success": 0,
-   "L0_fail": 5,
-   "L0_rate": 0.0,
-   "n": 5,
-   "L1_success": 2,
-   "L1_fail": 3,
-   "L1_rate": 40.0,
-   "L2_success": 3,
-   "L2_fail": 2,
-   "L2_rate": 60.0
-  },
-  {
-   "condition": "복잡한 배경",
-   "L0_success": 0,
-   "L0_fail": 5,
-   "L0_rate": 0.0,
-   "n": 5,
-   "L1_success": 1,
-   "L1_fail": 4,
-   "L1_rate": 20.0,
-   "L2_success": 1,
-   "L2_fail": 4,
-   "L2_rate": 20.0
-  },
-  {
    "condition": "전체",
    "L0_success": 4,
    "L0_fail": 16,
    "L0_rate": 20.0,
    "n": 20,
-   "L1_success": 10,
-   "L1_fail": 10,
-   "L1_rate": 50.0,
-   "L2_success": 11,
-   "L2_fail": 9,
-   "L2_rate": 55.0
+   "L1_success": 15,
+   "L1_fail": 5,
+   "L1_rate": 75.0,
+   "L2_success": 16,
+   "L2_fail": 4,
+   "L2_rate": 80.0
   }
  ],
  "ablation": [
@@ -160,7 +160,7 @@
    "n": 20,
    "rate": 25.0,
    "solved_ids": "05 06 11 12 19",
-   "success_fixed_gt": 5,
+   "success_fixed_gt": 6,
    "new_params": 4
   },
   {
@@ -169,7 +169,7 @@
    "n": 20,
    "rate": 30.0,
    "solved_ids": "05 06 08 11 12 19",
-   "success_fixed_gt": 6,
+   "success_fixed_gt": 8,
    "new_params": 5
   },
   {
@@ -178,7 +178,7 @@
    "n": 20,
    "rate": 35.0,
    "solved_ids": "05 06 08 11 12 14 19",
-   "success_fixed_gt": 7,
+   "success_fixed_gt": 10,
    "new_params": 5
   },
   {
@@ -187,7 +187,7 @@
    "n": 20,
    "rate": 35.0,
    "solved_ids": "05 07 08 11 12 14 19",
-   "success_fixed_gt": 8,
+   "success_fixed_gt": 11,
    "new_params": 4
   },
   {
@@ -196,7 +196,7 @@
    "n": 20,
    "rate": 40.0,
    "solved_ids": "05 07 08 11 12 14 17 19",
-   "success_fixed_gt": 9,
+   "success_fixed_gt": 12,
    "new_params": 3
   },
   {
@@ -205,8 +205,17 @@
    "n": 20,
    "rate": 45.0,
    "solved_ids": "05 06 07 08 11 12 14 17 19",
-   "success_fixed_gt": 10,
+   "success_fixed_gt": 15,
    "new_params": 9
+  },
+  {
+   "step": "+ 종이 전체로 넓히기",
+   "success": 9,
+   "n": 20,
+   "rate": 45.0,
+   "solved_ids": "05 06 07 08 11 12 14 17 19",
+   "success_fixed_gt": 15,
+   "new_params": 6
   }
  ]
 }

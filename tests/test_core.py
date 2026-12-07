@@ -173,3 +173,59 @@ def test_surface_dewarp_recovers_synthetic_cylinder():
         row = int(round(y0 + amp * 0.5))
         dy = Y[row, 60:740] - (amp * (1 - (2 * np.arange(60, 740) / w - 1) ** 2) * (0.6 + 0.8 * Y[row, 60:740] / h))
         assert np.ptp(dy - np.median(dy)) < 2.0
+
+
+def test_boundary_maps_identity_for_straight_mask():
+    """마스크 경계가 사각형과 일치하면 경계 보정은 원근 변환과 같다 (변위 0)."""
+    from docscan.boundary import boundary_maps
+    from docscan.region import quad_mask
+    quad = np.array([[60, 40], [340, 50], [330, 260], [70, 250]], np.float64)
+    mask = quad_mask(quad, (300, 400))
+    mx, my, info = boundary_maps((300, 400), quad, mask, (200, 150))
+    H = cv2.getPerspectiveTransform(quad.astype(np.float32),
+                                    np.array([[0, 0], [199, 0], [199, 149], [0, 149]], np.float32))
+    p = cv2.perspectiveTransform(np.array([[[mx[75, 100], my[75, 100]]]], np.float32), H)[0, 0]
+    assert abs(p[0] - 100) < 1.5 and abs(p[1] - 75) < 1.5
+    assert info["max_offset"] <= 2.0
+
+
+def test_boundary_maps_follow_bent_edge():
+    """위 변이 아래로 휘어 있으면 출력 맨 윗줄은 휜 경계를 읽는다."""
+    from docscan.boundary import boundary_maps
+    h, w = 300, 400
+    mask = np.zeros((h, w), np.uint8)
+    xs = np.arange(w)
+    top = 60 + (12 * np.sin(np.pi * (xs - 50) / 300)).clip(0)  # 가운데가 12px 아래로
+    for x in range(50, 351):
+        mask[int(round(top[x])):251, x] = 1
+    quad = np.array([[50, 60], [350, 60], [350, 250], [50, 250]], np.float64)
+    mx, my, info = boundary_maps((h, w), quad, mask, (301, 191))
+    assert info["top"]["used"]
+    assert abs(my[0, 150] - top[200]) < 3  # 출력 가운데 열의 맨 윗줄 = 휜 경계
+
+
+def test_refine_quad_moves_side_to_edge():
+    from docscan.refine import refine_quad_fullres
+    img = np.full((400, 500, 3), 40, np.uint8)
+    true = np.array([[100, 80], [400, 90], [410, 330], [90, 320]], np.float64)
+    cv2.fillPoly(img, [true.astype(np.int32)], (230, 230, 230))
+    off = true + np.array([[3, 2], [-2, 3], [2, -3], [-3, -2]])
+    q, info = refine_quad_fullres(img, off)
+    assert info["refined"]
+    assert np.abs(q - true).max() < 1.5
+
+
+def test_expand_to_paper_grows_from_inner_rectangle():
+    """종이 안쪽 표 사각형에서 시작해도 배경 기준 마스크로 종이 전체로 넓힌다."""
+    from docscan.region import expand_to_paper
+    rng = np.random.default_rng(0)
+    # 나뭇결 같은 배경 (균일 잡음 배경은 실제 사진과 달리 GrabCut 이 배경 일부를 종이로 남긴다)
+    n = cv2.resize(rng.normal(0, 1, (60, 260)).astype(np.float32), (500, 400), interpolation=cv2.INTER_CUBIC)
+    img = (np.array([40, 70, 110])[None, None] * (1 + 0.35 * n[..., None])).clip(0, 255).astype(np.uint8)
+    paper = np.array([[80, 60], [420, 70], [410, 350], [90, 340]], np.int32)
+    cv2.fillPoly(img, [paper], (235, 235, 235))
+    table = np.array([[160, 140], [340, 145], [335, 270], [165, 265]], np.float64)
+    cv2.polylines(img, [table.astype(np.int32)], True, (20, 20, 20), 2)
+    q, m, info = expand_to_paper(img, table)
+    assert info["expanded"], info
+    assert np.abs(q - paper).max() < 8

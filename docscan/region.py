@@ -173,3 +173,116 @@ def refit_sides(pts: np.ndarray, quad, bands=(8.0, 4.0, 2.5), min_pts: int = 30,
     if c is None or not np.all(np.isfinite(c)):
         return None
     return order_points(c)
+
+
+def background_paper_mask(image_bgr: np.ndarray, ring: float = 0.03, iters: int = 5, scale: float = 0.5):
+    """반대 방향의 분할: 사진 테두리 띠를 '확실한 배경', 나머지를 '아마 종이'로 두고 GrabCut.
+
+    quad 에서 시작하는 grabcut_paper_mask 는 '고른 면과 닮은 것'만 종이로 본다. 그래서 색이 다른 면으로
+    접힌 전단지나, 표 바깥의 흰 여백은 배경이 된다. 이 마스크는 '배경과 다른 것은 모두 종이'로 보므로
+    여러 면을 하나로 잡는다. 종이가 사진 테두리에 걸리면 그 부분은 배경으로 시작하므로 작아질 수 있다.
+    """
+    H, W = image_bgr.shape[:2]
+    feat = shadow_invariant(image_bgr)
+    f = cv2.resize(feat, (int(W * scale), int(H * scale)), interpolation=cv2.INTER_AREA)
+    h, w = f.shape[:2]
+    r = max(3, int(ring * max(h, w)))
+    m = np.full((h, w), cv2.GC_PR_FGD, np.uint8)
+    m[:r, :] = cv2.GC_BGD
+    m[-r:, :] = cv2.GC_BGD
+    m[:, :r] = cv2.GC_BGD
+    m[:, -r:] = cv2.GC_BGD
+    # (테두리 색과 가까운 픽셀을 '아마 배경'으로 시작하는 변형도 시험했지만, 흰 배경 위 흰 종이(d04)나
+    #  종이 옆 노트(03)에서 더 나빠져 쓰지 않는다.)
+    bgm, fgm = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+    try:
+        cv2.grabCut(f, m, None, bgm, fgm, iters, cv2.GC_INIT_WITH_MASK)
+    except cv2.error:
+        return None
+    fg = ((m == cv2.GC_FGD) | (m == cv2.GC_PR_FGD)).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(fg, 8)
+    if n <= 1:
+        return None
+    big = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    fg = (lab == big).astype(np.uint8)
+    cs, _ = cv2.findContours(fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    out = np.zeros_like(fg)
+    cv2.drawContours(out, cs, -1, 1, -1)
+    return cv2.resize(out, (W, H), interpolation=cv2.INTER_NEAREST)
+
+
+def quad_from_outline(mask: np.ndarray):
+    """접힌 종이처럼 외곽이 사각형이 아닐 때: 볼록 껍질을 4점으로 줄인다 (eps 를 키워 가며)."""
+    cs, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cs:
+        return None
+    hull = cv2.convexHull(max(cs, key=cv2.contourArea))
+    peri = cv2.arcLength(hull, True)
+    for eps in np.linspace(0.01, 0.12, 23):
+        ap = cv2.approxPolyDP(hull, eps * peri, True)
+        if len(ap) == 4:
+            return order_points(ap.reshape(4, 2).astype(np.float64))
+        if len(ap) < 4:
+            break
+    return None
+
+
+def ring_contrast(image_bgr: np.ndarray, mask: np.ndarray, k: int = 9) -> float | None:
+    """마스크 경계 바로 안쪽 띠와 바깥 띠의 Lab 중앙값 차이 (ΔE). 진짜 종이 외곽이면 크다."""
+    lab = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
+    ker = np.ones((k, k), np.uint8)
+    m = (mask > 0).astype(np.uint8)
+    inner = (m > 0) & (cv2.erode(m, ker) == 0)
+    outer = (cv2.dilate(m, ker) > 0) & (m == 0)
+    fr = np.zeros(m.shape, bool)
+    fr[4:-4, 4:-4] = True
+    inner &= fr
+    outer &= fr
+    if inner.sum() < 50 or outer.sum() < 50:
+        return None
+    return float(np.linalg.norm(np.median(lab[inner], 0) - np.median(lab[outer], 0)))
+
+
+def expand_to_paper(image_bgr: np.ndarray, quad, min_growth: float = 1.2, min_cover: float = 0.9,
+                    max_frame: float = 0.9, min_iou: float = 0.85, min_ring_de: float = 8.0):
+    """고른 사각형이 종이의 일부(표, 접힌 면 하나)인지 보고, 그렇다면 종이 전체 사각형으로 넓힌다.
+
+    조건: 배경 기준 마스크가 (1) 고른 사각형의 min_cover 이상을 덮고, (2) 사각형보다 min_growth 배 이상 크고,
+    (3) 사진의 max_frame 미만이며, (4) 경계 안팎 색 차이가 min_ring_de 이상이고 (진짜 외곽),
+    (5) 마스크에서 뽑은 새 사각형이 마스크와 min_iou 이상 겹친다.
+    반환: (새 사각형 또는 None, 마스크, 정보)
+    """
+    h, w = image_bgr.shape[:2]
+    m = background_paper_mask(image_bgr)
+    if m is None:
+        return None, None, {"expanded": False, "reason": "no_mask"}
+    qm = quad_mask(quad, (h, w))
+    qa = float(qm.sum()) + 1e-9
+    ma = float(m.sum())
+    cover = float((qm & m).sum()) / qa
+    info = {"cover": round(cover, 3), "growth": round(ma / qa, 3), "frame": round(ma / (h * w), 3)}
+    if cover < min_cover or ma / qa < min_growth or ma / (h * w) > max_frame:
+        info.update(expanded=False, reason="not_part_of_bigger_paper")
+        return None, m, info
+    de = ring_contrast(image_bgr, m)
+    info["ring_de"] = None if de is None else round(de, 1)
+    if de is not None and de < min_ring_de:
+        # 마스크 경계 안팎 색이 같다: 종이 외곽이 아니라 그림자 후광이나 배경 얼룩까지 부푼 것 (예: 추가 p07)
+        info.update(expanded=False, reason="mask_boundary_not_paper_edge")
+        return None, m, info
+    cands = quads_from_mask(m)
+    q2 = quad_from_outline(m)
+    if q2 is not None:
+        cands.append(q2)
+    best, best_iou = None, 0.0
+    for q in cands:
+        qq = quad_mask(q, (h, w))
+        iou = float((qq & m).sum()) / (float((qq | m).sum()) + 1e-9)
+        if iou > best_iou:
+            best, best_iou = q, iou
+    info["iou"] = round(best_iou, 3)
+    if best is None or best_iou < min_iou:
+        info.update(expanded=False, reason="outline_not_quad_like")
+        return None, m, info
+    info["expanded"] = True
+    return order_points(best), m, info

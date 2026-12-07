@@ -156,7 +156,8 @@ ABLATION_STEPS = [
     ("+ Hough 직선 교점", ("flatten", "mask", "hough")),
     ("+ LSD 선분 투표", ("flatten", "mask", "hough", "lsd")),
     ("+ 전체 프레임 폴백", ("flatten", "mask", "hough", "lsd", "full_frame")),
-    ("+ GrabCut 영역 재선택", ALL_RULES),
+    ("+ GrabCut 영역 재선택", tuple(r for r in ALL_RULES if r != "expand")),
+    ("+ 종이 전체로 넓히기", ALL_RULES),
 ]
 
 
@@ -191,6 +192,7 @@ NEW_PARAMS = {
     "+ 전체 프레임 폴백": 3,        # 테두리 폭, 채도/밝기 기준, 비율
     "+ GrabCut 영역 재선택": 9,     # 침식 비율, 반복 수, 색도 배율, 해상도 배율, 마스크 Hough 투표/중복 기준,
                                     # 재적합 밴드, 재적합 후보 수, (품질, IoU) 결합 가중
+    "+ 종이 전체로 넓히기": 6,      # 테두리 띠, 덮음 비율, 성장 배율, 사진 비율 상한, 외곽 IoU, 경계 안팎 ΔE
 }
 
 
