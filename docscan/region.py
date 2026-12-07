@@ -5,8 +5,10 @@
 
 특징 공간 (GrabCut 입력 3채널)
   ch0 = 배경 나누기로 평탄화한 L   (그림자로 어두워진 종이를 다시 밝게)
-  ch1 = 4 * (a - 128) + 128         (그림자는 주로 밝기만 바꾸고 색도 a, b 는 덜 바꾼다)
-  ch2 = 4 * (b - 128) + 128
+  ch1 = g * (a - 128) + 128         (g = detect.REGION_GAINS, 기본 1)
+  ch2 = g * (b - 128) + 128
+처음에는 '그림자는 밝기만 바꾼다'고 보고 g = 4 로 증폭했지만, 실제 그림자는 하늘광 때문에 푸른 빛을 띠어
+그림자 속 종이의 색도도 바뀐다. 증폭하면 그 차이가 커져 그림자 속 종이가 배경이 됐다 (13).
 GrabCut 은 이 공간에서 전경/배경 색 분포(GMM 5개씩)를 추정하고 그래프 컷으로 경계를 정한다.
 """
 from __future__ import annotations
@@ -18,7 +20,7 @@ from .geometry import order_points, polygon_area
 from .preprocess import flatten_divide
 
 
-def shadow_invariant(image_bgr: np.ndarray, chroma_gain: float = 4.0) -> np.ndarray:
+def shadow_invariant(image_bgr: np.ndarray, chroma_gain: float = 1.0) -> np.ndarray:
     lab = cv2.cvtColor(cv2.GaussianBlur(image_bgr, (5, 5), 0), cv2.COLOR_BGR2LAB)
     flat = flatten_divide(lab[..., 0], 0.05)
     a = np.clip((lab[..., 1].astype(np.float32) - 128) * chroma_gain + 128, 0, 255).astype(np.uint8)
@@ -74,8 +76,9 @@ def grabcut_paper_mask(image_bgr: np.ndarray, init_quad, erode_ratio: float = 0.
 
 def _line_through(pts: np.ndarray) -> np.ndarray:
     mu = pts.mean(0)
-    _, _, vt = np.linalg.svd(pts - mu)
-    d = vt[0]
+    c = pts - mu
+    w, v = np.linalg.eigh(c.T @ c)  # 2x2 공분산의 주축 = 총최소제곱 직선 방향 (n x 2 SVD 와 같고 빠르다)
+    d = v[:, 1]
     n = np.array([-d[1], d[0]])
     return np.array([n[0], n[1], -n @ mu])
 
