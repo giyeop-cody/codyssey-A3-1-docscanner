@@ -215,9 +215,9 @@ def test_refine_quad_moves_side_to_edge():
     assert np.abs(q - true).max() < 1.5
 
 
-def test_expand_to_paper_grows_from_inner_rectangle():
-    """종이 안쪽 표 사각형에서 시작해도 배경 기준 마스크로 종이 전체로 넓힌다."""
-    from docscan.region import expand_to_paper
+def test_resolve_grows_from_inner_rectangle():
+    """종이 안쪽 표 사각형에서 시작해도 마스크 가설 선택으로 종이 전체로 넓힌다."""
+    from docscan.shape import resolve
     rng = np.random.default_rng(0)
     # 나뭇결 같은 배경 (균일 잡음 배경은 실제 사진과 달리 GrabCut 이 배경 일부를 종이로 남긴다)
     n = cv2.resize(rng.normal(0, 1, (60, 260)).astype(np.float32), (500, 400), interpolation=cv2.INTER_CUBIC)
@@ -226,6 +226,46 @@ def test_expand_to_paper_grows_from_inner_rectangle():
     cv2.fillPoly(img, [paper], (235, 235, 235))
     table = np.array([[160, 140], [340, 145], [335, 270], [165, 265]], np.float64)
     cv2.polylines(img, [table.astype(np.int32)], True, (20, 20, 20), 2)
-    q, m, info = expand_to_paper(img, table)
-    assert info["expanded"], info
+    q, m, info = resolve(img, table)
+    assert info["changed"], info
     assert np.abs(q - paper).max() < 8
+
+
+def _poly_mask(pts, shape=(400, 500)):
+    m = np.zeros(shape, np.uint8)
+    cv2.fillPoly(m, [np.int32(pts)], 1)
+    return m
+
+
+def test_outline_clipped_vs_folded():
+    """꼭짓점이 4개보다 많을 때: 남는 꼭짓점이 화면 테두리 위면 clipped, 화면 안 오목이면 concave."""
+    from docscan.shape import analyze_outline, quad_from_shape
+    # 사각형 종이가 화면 아래로 나감: 외곽 다각형은 5~6각형이지만 남는 꼭짓점은 모두 아래 테두리 위
+    true = np.array([[120, 60], [430, 90], [470, 520], [60, 480]], np.float64)
+    a = analyze_outline(_poly_mask(true))
+    assert a["type"] == "clipped" and "bottom" in a["touched"], a
+    q, _, iou, _ = quad_from_shape(_poly_mask(true), a)
+    assert iou > 0.97
+    assert np.abs(q[:2] - true[:2]).max() < 4          # 화면 안 꼭짓점은 그대로
+    # 아래 변은 통째로 화면 밖이라 알 수 없다: 좌우 변을 화면 아래 테두리까지 연장한 점이 꼭짓점
+    for p, (a0, b0) in zip(q[2:], [(true[1], true[2]), (true[0], true[3])]):
+        x_true = a0[0] + (b0[0] - a0[0]) * (399 - a0[1]) / (b0[1] - a0[1])
+        assert abs(p[1] - 399) < 1.5 and abs(p[0] - x_true) < 4
+    # 변이 보이는 경우: 화면 밖 꼭짓점을 두 변의 교점으로 외삽 (오른쪽 아래만 화면 밖)
+    true2 = np.array([[120, 60], [430, 90], [560, 440], [60, 360]], np.float64)
+    a = analyze_outline(_poly_mask(true2))
+    assert a["type"] == "clipped"
+    q, _, _, _ = quad_from_shape(_poly_mask(true2), a)
+    assert np.abs(q - true2).max() < 6
+    # 두 면으로 접힌 종이 (V 홈): 화면 안에 오목한 꼭짓점
+    folded = [[100, 60], [250, 110], [400, 60], [420, 340], [80, 340]]
+    a = analyze_outline(_poly_mask(folded))
+    assert a["type"] == "concave", a
+    q, _, iou, _ = quad_from_shape(_poly_mask(folded), a)
+    assert np.abs(q - np.array([[100, 60], [400, 60], [420, 340], [80, 340]])).max() < 5
+    # 모서리 하나가 접혀 잘림 (볼록 5각형)
+    dog = [[100, 100], [330, 100], [400, 160], [400, 330], [100, 330]]
+    a = analyze_outline(_poly_mask(dog))
+    assert a["type"] == "multi_corner", a
+    q, _, _, _ = quad_from_shape(_poly_mask(dog), a)
+    assert np.abs(q - np.array([[100, 100], [400, 100], [400, 330], [100, 330]])).max() < 5

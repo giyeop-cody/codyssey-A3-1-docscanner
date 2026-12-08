@@ -129,6 +129,7 @@ def _boundary_step(image_bgr, small, s, quad, mask_small, wr):
 
 
 BOUNDARY_MIN_IOU = 0.85
+BOUNDARY_BOW_SLACK = 0.05  # 처짐 측정 잡음 (같은 이미지 재측정 차이 수준)
 
 
 def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, high: int = 150,
@@ -141,9 +142,11 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
     if quad_s is None:
         return res
     if level >= 1 and "expand" in rules:
-        # 고른 사각형이 종이 일부(표, 접힌 면 하나)면 종이 전체로 넓힌다 (docscan.region.expand_to_paper).
-        from .region import expand_to_paper
-        q2, bm, res.expand_info = expand_to_paper(small, quad_s)
+        # 종이 마스크 가설 3개(사각형/배경/색) 중 하나를 고르고 외곽 유형(화면 밖, 접힘 등)을 판정한다.
+        # 고른 사각형이 종이 일부(표, 접힌 면 하나, 화면 밖으로 이어진 종이 안의 표)면 종이 전체로 바꾼다.
+        from .shape import resolve
+        pm = steps.get("paper_mask")
+        q2, bm, res.expand_info = resolve(small, quad_s, None if pm is None else (pm > 0).astype(np.uint8))
         if q2 is not None:
             quad_s = q2
             steps["paper_mask"] = (bm * 255).astype(np.uint8)
@@ -157,7 +160,18 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
     # 출력이 너무 크면 줄인다 (긴 변 2000px)
     wr, _ = resize_max(warped, 2000)
     if level >= 2:
-        wr, res.boundary_info = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
+        wb, binfo = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
+        if binfo.get("applied"):
+            # 텍스트 라인으로 잴 수 있으면 처짐이 커지지 않을 때만 채택한다 (d08, d14 에서 경계 보정이 처짐을 키웠다).
+            b0 = straightness(scan_binarize(wr))["bow"]
+            b1 = straightness(scan_binarize(wb))["bow"]
+            binfo.update(bow_before=b0, bow_after=b1)
+            if b0 is not None and b1 is not None and b1 > b0 + BOUNDARY_BOW_SLACK:
+                binfo["accepted"] = False
+            else:
+                binfo["accepted"] = True
+                wr = wb
+        res.boundary_info = binfo
     res.warped = wr
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)
