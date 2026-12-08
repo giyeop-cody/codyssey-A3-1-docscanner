@@ -118,3 +118,196 @@ def test_corner_error_is_rotation_agnostic():
     gt = np.array([[0, 0], [100, 0], [100, 100], [0, 100]], float)
     e, same_order = corner_error(np.roll(gt, 1, axis=0), gt, (100, 100))
     assert e == 0 and same_order  # order_points 가 다시 정렬한다
+
+
+# ---------------------------------------------------------------- 영역 단계 / 곡면 dewarp
+def test_quads_from_mask_extrapolates_off_frame_corner():
+    from docscan.region import quads_from_mask
+    h, w = 400, 500
+    quad = np.array([[120, 60], [460, 90], [540, 430], [90, 360]], float)  # 우하 꼭짓점은 화면 밖
+    mask = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(mask, [np.round(quad).astype(np.int32)], 1)
+    qs = quads_from_mask(mask)
+    assert qs
+    err, _ = corner_error(qs[0], quad, (h, w))
+    assert err < 0.01
+
+
+def test_refit_sides_snaps_to_edge_points():
+    from docscan.region import refit_sides
+    true = np.array([[100, 100], [400, 110], [390, 380], [95, 370]], float)
+    pts = []
+    for i in range(4):
+        a, b = true[i], true[(i + 1) % 4]
+        t = np.linspace(0, 1, 200)[:, None]
+        pts.append(a + t * (b - a))
+    pts = np.vstack(pts)
+    rough = true + np.array([[4, -3], [-3, 4], [5, 2], [-4, -3]])
+    out = refit_sides(pts, rough)
+    assert np.abs(out - true).max() < 0.5
+
+
+def test_off_frame_side_does_not_cap_quality():
+    """화면 밖으로 나간 변은 결합에서 빠진다 (예전에는 0.5 를 넣어 품질 상한이 0.69 였다)."""
+    from docscan.detect import QuadScorer
+    assert QuadScorer._combine([1.0, 1.0, 1.0, None]) == 1.0
+    assert QuadScorer._combine([1.0, None, None, None]) == 0.0
+
+
+def test_surface_dewarp_recovers_synthetic_cylinder():
+    from docscan.dewarp import surface_dewarp_maps
+    h, w = 600, 800
+    rng = np.random.default_rng(0)
+    amp = 0.04 * h
+    lines = []
+    for y0 in np.arange(60, 560, 30):
+        xs = np.arange(60, 740, 8, dtype=float)
+        ys = y0 + amp * (1 - (2 * xs / w - 1) ** 2) * (0.6 + 0.8 * y0 / h) + rng.normal(0, 0.5, len(xs))
+        lines.append((xs, ys))
+    maps, info = surface_dewarp_maps((h, w), lines)
+    assert maps is not None
+    X, Y = maps
+    # 펴진 결과에서 각 라인이 지나는 원본 좌표를 따라가면 곡선 y(x) 가 나와야 한다: 같은 출력 행에서
+    # Y(x) - y_true(x) 가 x 에 따라 거의 일정해야 한다 (라인마다 상수 이동은 허용).
+    for y0 in (120, 300, 480):
+        row = int(round(y0 + amp * 0.5))
+        dy = Y[row, 60:740] - (amp * (1 - (2 * np.arange(60, 740) / w - 1) ** 2) * (0.6 + 0.8 * Y[row, 60:740] / h))
+        assert np.ptp(dy - np.median(dy)) < 2.0
+
+
+def test_boundary_maps_identity_for_straight_mask():
+    """마스크 경계가 사각형과 일치하면 경계 보정은 원근 변환과 같다 (변위 0)."""
+    from docscan.boundary import boundary_maps
+    from docscan.region import quad_mask
+    quad = np.array([[60, 40], [340, 50], [330, 260], [70, 250]], np.float64)
+    mask = quad_mask(quad, (300, 400))
+    mx, my, info = boundary_maps((300, 400), quad, mask, (200, 150))
+    H = cv2.getPerspectiveTransform(quad.astype(np.float32),
+                                    np.array([[0, 0], [199, 0], [199, 149], [0, 149]], np.float32))
+    p = cv2.perspectiveTransform(np.array([[[mx[75, 100], my[75, 100]]]], np.float32), H)[0, 0]
+    assert abs(p[0] - 100) < 1.5 and abs(p[1] - 75) < 1.5
+    assert info["max_offset"] <= 2.0
+
+
+def test_boundary_maps_follow_bent_edge():
+    """위 변이 아래로 휘어 있으면 출력 맨 윗줄은 휜 경계를 읽는다."""
+    from docscan.boundary import boundary_maps
+    h, w = 300, 400
+    mask = np.zeros((h, w), np.uint8)
+    xs = np.arange(w)
+    top = 60 + (12 * np.sin(np.pi * (xs - 50) / 300)).clip(0)  # 가운데가 12px 아래로
+    for x in range(50, 351):
+        mask[int(round(top[x])):251, x] = 1
+    quad = np.array([[50, 60], [350, 60], [350, 250], [50, 250]], np.float64)
+    mx, my, info = boundary_maps((h, w), quad, mask, (301, 191))
+    assert info["top"]["used"]
+    assert abs(my[0, 150] - top[200]) < 3  # 출력 가운데 열의 맨 윗줄 = 휜 경계
+
+
+def test_refine_quad_moves_side_to_edge():
+    from docscan.refine import refine_quad_fullres
+    img = np.full((400, 500, 3), 40, np.uint8)
+    true = np.array([[100, 80], [400, 90], [410, 330], [90, 320]], np.float64)
+    cv2.fillPoly(img, [true.astype(np.int32)], (230, 230, 230))
+    off = true + np.array([[3, 2], [-2, 3], [2, -3], [-3, -2]])
+    q, info = refine_quad_fullres(img, off)
+    assert info["refined"]
+    assert np.abs(q - true).max() < 1.5
+
+
+def test_resolve_grows_from_inner_rectangle():
+    """종이 안쪽 표 사각형에서 시작해도 마스크 가설 선택으로 종이 전체로 넓힌다."""
+    from docscan.shape import resolve
+    rng = np.random.default_rng(0)
+    # 나뭇결 같은 배경 (균일 잡음 배경은 실제 사진과 달리 GrabCut 이 배경 일부를 종이로 남긴다)
+    n = cv2.resize(rng.normal(0, 1, (60, 260)).astype(np.float32), (500, 400), interpolation=cv2.INTER_CUBIC)
+    img = (np.array([40, 70, 110])[None, None] * (1 + 0.35 * n[..., None])).clip(0, 255).astype(np.uint8)
+    paper = np.array([[80, 60], [420, 70], [410, 350], [90, 340]], np.int32)
+    cv2.fillPoly(img, [paper], (235, 235, 235))
+    table = np.array([[160, 140], [340, 145], [335, 270], [165, 265]], np.float64)
+    cv2.polylines(img, [table.astype(np.int32)], True, (20, 20, 20), 2)
+    q, m, info = resolve(img, table)
+    assert info["changed"], info
+    assert np.abs(q - paper).max() < 8
+
+
+def _poly_mask(pts, shape=(400, 500)):
+    m = np.zeros(shape, np.uint8)
+    cv2.fillPoly(m, [np.int32(pts)], 1)
+    return m
+
+
+def test_outline_clipped_vs_folded():
+    """꼭짓점이 4개보다 많을 때: 남는 꼭짓점이 화면 테두리 위면 clipped, 화면 안 오목이면 concave."""
+    from docscan.shape import analyze_outline, quad_from_shape
+    # 사각형 종이가 화면 아래로 나감: 외곽 다각형은 5~6각형이지만 남는 꼭짓점은 모두 아래 테두리 위
+    true = np.array([[120, 60], [430, 90], [470, 520], [60, 480]], np.float64)
+    a = analyze_outline(_poly_mask(true))
+    assert a["type"] == "clipped" and "bottom" in a["touched"], a
+    q, _, iou, _ = quad_from_shape(_poly_mask(true), a)
+    assert iou > 0.97
+    assert np.abs(q[:2] - true[:2]).max() < 4          # 화면 안 꼭짓점은 그대로
+    # 아래 변은 통째로 화면 밖이라 알 수 없다: 좌우 변을 화면 아래 테두리까지 연장한 점이 꼭짓점
+    for p, (a0, b0) in zip(q[2:], [(true[1], true[2]), (true[0], true[3])]):
+        x_true = a0[0] + (b0[0] - a0[0]) * (399 - a0[1]) / (b0[1] - a0[1])
+        assert abs(p[1] - 399) < 1.5 and abs(p[0] - x_true) < 4
+    # 변이 보이는 경우: 화면 밖 꼭짓점을 두 변의 교점으로 외삽 (오른쪽 아래만 화면 밖)
+    true2 = np.array([[120, 60], [430, 90], [560, 440], [60, 360]], np.float64)
+    a = analyze_outline(_poly_mask(true2))
+    assert a["type"] == "clipped"
+    q, _, _, _ = quad_from_shape(_poly_mask(true2), a)
+    assert np.abs(q - true2).max() < 6
+    # 두 면으로 접힌 종이 (V 홈): 화면 안에 오목한 꼭짓점
+    folded = [[100, 60], [250, 110], [400, 60], [420, 340], [80, 340]]
+    a = analyze_outline(_poly_mask(folded))
+    assert a["type"] == "concave", a
+    q, _, iou, _ = quad_from_shape(_poly_mask(folded), a)
+    assert np.abs(q - np.array([[100, 60], [400, 60], [420, 340], [80, 340]])).max() < 5
+    # 모서리 하나가 접혀 잘림 (볼록 5각형)
+    dog = [[100, 100], [330, 100], [400, 160], [400, 330], [100, 330]]
+    a = analyze_outline(_poly_mask(dog))
+    assert a["type"] == "multi_corner", a
+    q, _, _, _ = quad_from_shape(_poly_mask(dog), a)
+    assert np.abs(q - np.array([[100, 100], [400, 100], [400, 330], [100, 330]])).max() < 5
+
+
+def test_notch_occluder_vs_shape():
+    """홈 안 색으로 원인을 가린다: 손(피부색) = occluder, 배경색 = shape (접힘·찢김)."""
+    from docscan.shape import analyze_outline, classify_notches, paper_reference
+    img = np.full((400, 500, 3), (60, 90, 120), np.uint8)              # 나무색 배경
+    paper = np.array([[80, 60], [420, 60], [420, 340], [80, 340]])
+    cv2.fillPoly(img, [paper], (235, 235, 235))
+    cv2.circle(img, (250, 340), 45, (150, 180, 230), -1)              # 아래 변을 가린 손가락 (피부색)
+    m = np.zeros((400, 500), np.uint8)
+    cv2.fillPoly(m, [paper], 1)
+    cv2.circle(m, (250, 340), 45, 0, -1)
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
+    d, _, _ = paper_reference(lab, paper)
+    a = analyze_outline(m)
+    kinds = [n["kind"] for n in classify_notches(lab, m, a["deep"], d)]
+    assert kinds and set(kinds) == {"occluder"}, kinds
+    # 같은 모양의 홈이지만 안이 배경색이면 종이 자체의 모양
+    img2 = np.full((400, 500, 3), (60, 90, 120), np.uint8)
+    cv2.fillPoly(img2, [paper], (235, 235, 235))
+    cv2.circle(img2, (250, 340), 45, (60, 90, 120), -1)
+    lab2 = cv2.cvtColor(img2, cv2.COLOR_BGR2LAB).astype(np.float32)
+    kinds2 = [n["kind"] for n in classify_notches(lab2, m, a["deep"], d)]
+    assert kinds2 and set(kinds2) == {"shape"}, kinds2
+
+
+def test_shrink_when_side_runs_onto_background_object():
+    """사각형 위쪽 변이 옆의 어두운 물체 위로 넘어가면 종이 색 마스크로 줄인다 (d06 같은 경우)."""
+    import cv2 as _cv2
+    from docscan.shape import shrink_check
+    rng = np.random.default_rng(1)
+    n = _cv2.resize(rng.normal(0, 1, (60, 260)).astype(np.float32), (500, 400), interpolation=_cv2.INTER_CUBIC)
+    img = (np.array([40, 70, 110])[None, None] * (1 + 0.3 * n[..., None])).clip(0, 255).astype(np.uint8)
+    cv2.fillPoly(img, [np.array([[0, 0], [500, 0], [500, 90], [0, 90]])], (60, 40, 30))   # 어두운 기기
+    paper = np.array([[80, 90], [420, 90], [420, 360], [80, 360]])
+    cv2.fillPoly(img, [paper], (235, 235, 235))
+    bad = np.array([[80, 40], [420, 40], [420, 360], [80, 360]], np.float64)               # 위로 50px 넘어감
+    lab = cv2.cvtColor(cv2.GaussianBlur(img, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+    from docscan.shape import color_paper_mask
+    q, info = shrink_check(img, lab, bad, color_paper_mask(img, bad))
+    assert q is not None, info
+    assert np.abs(q - paper).max() < 6, (q, info)

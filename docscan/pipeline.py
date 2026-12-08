@@ -4,8 +4,9 @@
 막히면 한 단계씩 보정을 올린다.
 
 Level 0: Gray, 블러, Canny, 윤곽선, approxPolyDP, 정렬, homography, 적응형 이진화 (검증 없음)
-Level 1: + 평탄화 2종, 폴백(마스크, Hough, minAreaRect, 전체 프레임), 사각형 검증
-Level 2: + 텍스트 라인 다항식 dewarp
+Level 1: + 평탄화 2종, 폴백(마스크, Hough, LSD, minAreaRect, 전체 프레임), 사각형 검증,
+         GrabCut 종이 영역 IoU 로 후보 재선택 + 변 재적합
+Level 2: + 텍스트 라인 2D 곡면 dewarp (차수는 라인 단위 교차검증)
 Level 3: (없음, 기록과 분석)
 """
 from __future__ import annotations
@@ -16,7 +17,8 @@ import cv2
 import numpy as np
 
 from . import detect
-from .dewarp import dewarp, straightness
+from .refine import refine_quad_fullres
+from .dewarp import dewarp_surface, straightness, text_lines
 from .geometry import order_points, polygon_area, validate_quad, warp
 from .preprocess import resize_max, scan_binarize, to_gray
 
@@ -38,6 +40,9 @@ class ScanResult:
     dewarp_info: dict = field(default_factory=dict)
     straight_before: dict = field(default_factory=dict)
     straight_after: dict = field(default_factory=dict)
+    refine_info: dict = field(default_factory=dict)
+    boundary_info: dict = field(default_factory=dict)
+    expand_info: dict = field(default_factory=dict)
     steps: dict = field(default_factory=dict)  # 시각화용 중간 산출물 (작업 좌표)
     candidates: list = field(default_factory=list)
 
@@ -53,7 +58,7 @@ def _paper_like_frame(small_bgr: np.ndarray, ring: float = 0.04, frac: float = 0
     return float(((s < 40) & (v > 170)).mean()) >= frac
 
 
-ALL_RULES = ("flatten", "mask", "hough", "lsd", "full_frame")
+ALL_RULES = ("flatten", "mask", "hough", "lsd", "region", "full_frame", "expand")
 
 
 def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int = 50, high: int = 150,
@@ -81,18 +86,50 @@ def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int
                                            use_hough="hough" in rules, use_lsd="lsd" in rules)
     steps.update(more)
     cands = detect.score_candidates(cands, scorer)
+    if "region" in rules:
+        cands, pmask = detect.region_stage(small_bgr, cands, scorer)
+        if pmask is not None:
+            steps["paper_mask"] = pmask * 255
     good = [c for c in cands if c.valid]
-    if good and good[0].quality >= GATE_QUALITY:
+    if good and good[0].combined >= GATE_QUALITY:
         c = good[0]
-        return c.quad, f"L1:{c.method}", c.quality, True, "ok", steps, cands
+        return c.quad, f"L1:{c.method}", c.combined, True, "ok", steps, cands
     if "full_frame" in rules and _paper_like_frame(small_bgr):
         h, w = small_bgr.shape[:2]
         fq = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float32)
         return fq, "L1:full_frame", 0.0, True, "paper_fills_frame", steps, cands
     if good:  # 게이트 미달이지만 그나마 나은 후보 (실패로 기록)
         c = good[0]
-        return c.quad, f"L1:{c.method}(below_gate)", c.quality, False, "below_gate", steps, cands
+        return c.quad, f"L1:{c.method}(below_gate)", c.combined, False, "below_gate", steps, cands
     return None, "L1:none", 0.0, False, "no_valid_candidate", steps, cands
+
+
+def _boundary_step(image_bgr, small, s, quad, mask_small, wr):
+    """Level 2 (1): 종이 외곽선 전체로 편다 (docscan.boundary). 마스크가 사각형과 맞지 않으면 건너뛴다."""
+    from .boundary import boundary_warp, upsample_mask
+    from .detect import _clipped_iou
+    from .region import grabcut_paper_mask
+    q_small = np.asarray(quad, np.float64) * s
+    if mask_small is None:
+        mask_small = grabcut_paper_mask(small, q_small)
+    if mask_small is None:
+        return wr, {"applied": False, "reason": "no_mask"}
+    m01 = (mask_small > 0).astype(np.uint8)
+    iou = _clipped_iou(q_small, m01)
+    if iou < BOUNDARY_MIN_IOU:
+        return wr, {"applied": False, "reason": "mask_disagrees", "iou": round(iou, 3)}
+    # 좌우 경계는 항상 쓴다 (텍스트 라인으로는 못 재는 가로 변위). 위아래 경계는 세로 변위를 텍스트 라인 곡면이
+    # 더 정확히 재므로, 라인이 모자라 곡면을 못 쓸 때(그림, 전단지)만 쓴다. (합성 실험: 13.3절)
+    n_lines = len(text_lines(scan_binarize(wr)))
+    sides = ("left", "right") if n_lines >= 4 else ("top", "bottom", "left", "right")
+    out, info = boundary_warp(image_bgr, quad, upsample_mask(m01, image_bgr.shape), (wr.shape[1], wr.shape[0]),
+                              sides=sides)
+    info.update(applied=True, iou=round(iou, 3), n_lines=n_lines, sides=list(sides))
+    return out, info
+
+
+BOUNDARY_MIN_IOU = 0.85
+BOUNDARY_BOW_SLACK = 0.05  # 처짐 측정 잡음 (같은 이미지 재측정 차이 수준)
 
 
 def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, high: int = 150,
@@ -104,18 +141,44 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
                      steps=steps, candidates=cands)
     if quad_s is None:
         return res
+    if level >= 1 and "expand" in rules:
+        # 종이 마스크 가설 3개(사각형/배경/색) 중 하나를 고르고 외곽 유형(화면 밖, 접힘 등)을 판정한다.
+        # 고른 사각형이 종이 일부(표, 접힌 면 하나, 화면 밖으로 이어진 종이 안의 표)면 종이 전체로 바꾼다.
+        from .shape import resolve
+        pm = steps.get("paper_mask")
+        q2, bm, res.expand_info = resolve(small, quad_s, None if pm is None else (pm > 0).astype(np.uint8))
+        if q2 is not None:
+            quad_s = q2
+            steps["paper_mask"] = (bm * 255).astype(np.uint8)
+            res.stage = stage + "+expand"
     quad = order_points(quad_s / s)
+    if level >= 1:
+        # 원본 해상도에서 변을 다시 맞춘다 (화면 밖 꼭짓점은 변 각도 오차에 민감하다).
+        quad, res.refine_info = refine_quad_fullres(image_bgr, quad)
     res.quad = quad
     warped, _ = warp(image_bgr, quad, mode=aspect_mode)
     # 출력이 너무 크면 줄인다 (긴 변 2000px)
     wr, _ = resize_max(warped, 2000)
+    if level >= 2:
+        wb, binfo = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
+        if binfo.get("applied"):
+            # 텍스트 라인으로 잴 수 있으면 처짐이 커지지 않을 때만 채택한다 (d08, d14 에서 경계 보정이 처짐을 키웠다).
+            b0 = straightness(scan_binarize(wr))["bow"]
+            b1 = straightness(scan_binarize(wb))["bow"]
+            binfo.update(bow_before=b0, bow_after=b1)
+            if b0 is not None and b1 is not None and b1 > b0 + BOUNDARY_BOW_SLACK:
+                binfo["accepted"] = False
+            else:
+                binfo["accepted"] = True
+                wr = wb
+        res.boundary_info = binfo
     res.warped = wr
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)
     if level >= 2:
         sb = res.straight_before
         if sb["residual"] is not None and sb["bow"] is not None and sb["bow"] > straight_thr:
-            dw, info = dewarp(wr)
+            dw, info = dewarp_surface(wr)
             if info.get("applied"):
                 b2 = scan_binarize(dw)
                 after = straightness(b2)

@@ -19,12 +19,20 @@ class Candidate:
     support: float = 0.0      # 네 변이 엣지로 뒷받침되는 비율
     contrast: float = 0.0     # 네 변의 안팎 색이 다른 비율
     area_ratio: float = 0.0
+    region: float | None = None   # GrabCut 종이 마스크와의 IoU (영역 단계에서만)
     score: float = 0.0
     extra: dict = field(default_factory=dict)
 
     @property
     def quality(self) -> float:
         return 0.5 * (self.support + self.contrast)
+
+    @property
+    def combined(self) -> float:
+        """영역 단계 이후의 판정값: 경계 증거(품질)와 영역 증거(IoU)의 평균."""
+        if self.region is None:
+            return self.quality
+        return 0.5 * self.quality + 0.5 * self.region
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +107,9 @@ class QuadScorer:
               문서 경계는 '종이 | 배경'이라 안팎이 다르고, 문서 안쪽의 표 테두리는 '종이 | 종이'라 같다.
               그림자 경계는 밝기만 다르므로 L 에 가중치 0.5 를 준다.
     두 지표 모두 한 변만 크게 빗나가도 떨어지도록 (평균 + 최솟값)/2 를 쓴다.
-    화면 밖으로 나간 변은 판정 불가로 보고 중립값 0.5 를 준다.
+    화면 밖으로 나간 변은 판정 불가로 보고 결합에서 뺀다. (예전에는 중립값 0.5 를 넣었는데,
+    (평균+최솟값)/2 결합 때문에 한 변이 화면 밖인 문서는 품질 상한이 0.69 가 되어
+    게이트 0.75 를 원리적으로 통과할 수 없었다.) 판정 가능한 변이 2개 미만이면 0.
     """
 
     def __init__(self, image_bgr: np.ndarray, ref_edges: np.ndarray | None = None):
@@ -114,7 +124,9 @@ class QuadScorer:
 
     @staticmethod
     def _combine(per):
-        per = np.asarray(per)
+        per = np.asarray([p for p in per if p is not None], dtype=np.float64)
+        if len(per) < 2:
+            return 0.0
         return float(0.5 * per.mean() + 0.5 * per.min())
 
     def support(self, quad, tol: float = 3.0, step: float = 3.0) -> float:
@@ -124,7 +136,7 @@ class QuadScorer:
             pts = _side_samples(q[i], q[(i + 1) % 4], step)
             ok = self._inside(pts)
             if ok.sum() < 0.3 * len(pts):
-                per.append(0.5)
+                per.append(None)
                 continue
             p = np.round(pts[ok]).astype(int)
             per.append(float((self.dist[p[:, 1], p[:, 0]] <= tol).mean()))
@@ -144,7 +156,7 @@ class QuadScorer:
             pi, po = pts + off * n, pts - off * n
             ok = self._inside(pi, 0) & self._inside(po, 0)
             if ok.sum() < 0.3 * len(pts):
-                per.append(0.5)
+                per.append(None)
                 continue
             li = self.lab[pi[ok, 1].astype(int), pi[ok, 0].astype(int)]
             lo = self.lab[po[ok, 1].astype(int), po[ok, 0].astype(int)]
@@ -407,3 +419,95 @@ def level1_candidates(image_bgr: np.ndarray, blur_k: int = 5, low: int = 50, hig
     if use_lsd:
         cands += segment_candidates(gray, scorer)
     return cands, steps
+
+
+# ---------------------------------------------------------------------------
+# Level 1 영역 단계: GrabCut 종이 마스크 + 마스크 사각형 + 변 재적합 + 영역 IoU
+# ---------------------------------------------------------------------------
+def _clipped_iou(quad, mask: np.ndarray) -> float:
+    from .region import quad_mask
+    qm = quad_mask(quad, mask.shape)
+    inter = float((qm & mask).sum())
+    return inter / (float((qm | mask).sum()) + 1e-9)
+
+
+# 색도 증폭 1 (증폭 안 함): 그림자는 푸른 빛(하늘광)을 띠어 a, b 도 바꾼다. 4배 증폭하면 그림자 속 종이가 배경으로 분류됐다 (13).
+# 반복 3회: 첫 시작 사각형이 그림자 경계를 변으로 잡았어도, 다시 고른 사각형에서 GrabCut 을 다시 돌리면 그림자 속 종이까지 넓어진다.
+REGION_GAINS = (1.0,)
+REGION_ROUNDS = 3
+
+
+def _rank_with_mask(cands: list[Candidate], mask: np.ndarray) -> list[Candidate]:
+    """combined = (품질 + IoU)/2 로 줄 세운다. IoU <= 1 이므로 (품질 + 1)/2 가 현재 1위보다 낮은 후보는
+    IoU 를 재지 않아도 1위가 될 수 없다: 품질 순으로 재다가 그 지점에서 멈춘다 (순위 1위는 정확, 나머지는 품질 기준)."""
+    valid = sorted((c for c in cands if c.valid), key=lambda c: c.quality, reverse=True)
+    best = -1.0
+    for c in valid:
+        if (c.quality + 1.0) / 2 < best:
+            c.region = None
+            c.score = c.quality / 2  # IoU 미측정: 상한보다 낮은 값으로 둔다
+            continue
+        c.region = _clipped_iou(c.quad, mask)
+        c.score = c.combined
+        best = max(best, c.score)
+    for c in cands:
+        if not c.valid:
+            c.score = -1.0
+    return sorted(cands, key=lambda c: c.score, reverse=True)
+
+
+def region_stage(image_bgr: np.ndarray, cands: list[Candidate], scorer: QuadScorer,
+                 top_k: int = 8, gains=None, rounds=None) -> tuple[list[Candidate], np.ndarray | None]:
+    """경계 증거만으로 고른 1위 후보에서 출발해 GrabCut 으로 '종이 영역'을 다시 추정하고,
+
+    1) 마스크 외곽선에 맞춘 사각형을 새 후보로 더하고,
+    2) 상위 후보들의 각 변을 참조 엣지에 다시 맞춘 (재적합) 버전을 더하고,
+    3) 모든 후보에 마스크 IoU (region) 를 매겨 combined = (품질 + IoU)/2 로 다시 줄 세운다.
+
+    '가장 큰 사각형' 규칙 대신 '종이 영역과 가장 잘 겹치는 사각형'을 고르게 된다.
+    (03, 추가 p16: 종이 + 노트 + 노트북을 엮은 큰 사각형은 IoU 가 낮다.)
+    """
+    from .region import grabcut_paper_mask, quads_from_mask, refit_sides, shadow_invariant
+
+    gains = REGION_GAINS if gains is None else gains
+    rounds = REGION_ROUNDS if rounds is None else rounds
+    good = [c for c in cands if c.valid]
+    if not good:
+        return cands, None
+    ys, xs = np.nonzero(scorer.ref)
+    pts = np.stack([xs, ys], 1).astype(np.float64)
+    feats = {g: shadow_invariant(image_bgr, g) for g in gains}
+    allc = list(cands)
+    init = good[0].quad
+    best_mask = None
+    for _ in range(rounds):
+        masks = [m for m in (grabcut_paper_mask(image_bgr, init, feat=feats[g]) for g in gains) if m is not None]
+        if not masks:
+            break
+        new = [Candidate(q, "grabcut") for m in masks for q in quads_from_mask(m)]
+        seen = [c for c in allc if c.valid][:top_k] + new
+        for c in seen:
+            r = refit_sides(pts, c.quad)
+            if r is not None:
+                new.append(Candidate(r, c.method + "+refit"))
+        for c in new:
+            scorer.evaluate(c)
+        allc = allc + new
+        # 마스크가 여럿이면 1위 후보의 combined 가 가장 높은 마스크를 쓴다.
+        best_s = -2.0
+        for m in masks:
+            top = _rank_with_mask(allc, m)[0]
+            if top.score > best_s:
+                best_s, best_mask = top.score, m
+        ranked = _rank_with_mask(allc, best_mask)
+        if _clipped_iou(init, _quad_fill(ranked[0].quad, best_mask.shape)) > 0.95:
+            break
+        init = ranked[0].quad
+    if best_mask is None:
+        return cands, None
+    return _rank_with_mask(allc, best_mask), best_mask
+
+
+def _quad_fill(quad, shape) -> np.ndarray:
+    from .region import quad_mask
+    return quad_mask(quad, shape)

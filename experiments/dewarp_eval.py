@@ -17,7 +17,8 @@ import cv2
 import numpy as np
 
 from common import FIGURES, OUTPUT, RESULTS, load_image
-from docscan.dewarp import dewarp, straightness, text_lines
+from docscan.dewarp import (displacement_field, dewarp_surface, straightness, surface_dewarp_maps,
+                            text_lines)
 from docscan.pipeline import scan
 from docscan.preprocess import resize_max, scan_binarize
 
@@ -41,28 +42,99 @@ def bow(img):
     return straightness(scan_binarize(img))
 
 
+def synthetic_fields(h, w, amp, two_way):
+    """cylinder_warp 와 같은 변위 (정답). curved(u, v) = flat(u + dx(u, v), v - dy(u, v))"""
+    def dy(U, V):
+        return amp * (1 - (2 * U / w - 1) ** 2) * (0.6 + 0.8 * V / h)
+
+    def dx(U, V):
+        xn = 2 * U / w - 1
+        return two_way * np.sin(np.pi * V / h) * xn * (1 - xn ** 2) * 2.6
+    return dy, dx
+
+
+def flow_error(X, Y, dy, dx, h, w):
+    """정답 변위로 잰 잔여 오차 (높이 1000 기준 px). bow 와 달리 자기 채점이 아니다.
+
+    out(u, v) = curved(X, Y) = flat(X + dx(X, Y), Y - dy(X, Y)) 가 flat(u, v) 와 같아야 한다.
+    라인마다 어느 높이로 펼지는 정할 수 없으므로 세로 잔차는 행마다 중앙값을 빼고 (곧기만 본다),
+    가로 잔차는 열마다 중앙값을 뺀다. 가장자리 3% 는 제외.
+    """
+    u, v = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
+    ry = Y - dy(X, Y) - v
+    ry -= np.median(ry, axis=1, keepdims=True)
+    rx = X + dx(X, Y) - u
+    rx -= np.median(rx, axis=0, keepdims=True)
+    m = np.zeros((h, w), bool)
+    m[int(.03 * h):int(.97 * h), int(.03 * w):int(.97 * w)] = True
+    s = 1000.0 / h
+    return (float(np.abs(ry[m]).mean() * s), float(np.percentile(np.abs(ry[m]), 95) * s),
+            float(np.abs(rx[m]).mean() * s))
+
+
+def maps_lines(img):
+    """예전 방식 (라인별 2차식 + 라인 사이 선형 보간) 의 remap 좌표."""
+    h, w = img.shape[:2]
+    lines = text_lines(scan_binarize(img))
+    u, v = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
+    if len(lines) < 4:
+        return u, v
+    d = displacement_field(img.shape, lines, smooth=max(h, w) / 150)
+    return u, v + d
+
+
+def maps_surface(img):
+    h, w = img.shape[:2]
+    lines = text_lines(scan_binarize(img))
+    u, v = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
+    if len(lines) < 4:
+        return u, v, {}
+    maps, info = surface_dewarp_maps(img.shape, lines)
+    if maps is None:
+        return u, v, {}
+    return maps[0].astype(np.float64), maps[1].astype(np.float64), info
+
+
 def main():
     rows = []
     panels = []
     for key in ("cv19_05", "cv19_11", "cv19_19", "cv19_12"):
-        flat = cv2.imread(os.path.join(OUTPUT, f"{key}_warped.jpg"))
-        if flat is None:
-            flat = scan(load_image(key), level=1).warped
+        # 평평한 원본: Level 1 출력을 그 자리에서 만든다 (output/ 의 파일은 Level 2 결과라 다른 실험과 함께 돌면 바뀐다)
+        flat = scan(load_image(key), level=1).warped
         flat, _ = resize_max(flat, 1200)
-        h = flat.shape[0]
+        h, w = flat.shape[:2]
         for amp_ratio, two in ((0.0, 0), (0.01, 0), (0.02, 0), (0.04, 0), (0.02, 1), (0.04, 1)):
             amp = amp_ratio * h
             curved = cylinder_warp(flat, amp, two_way=amp if two else 0.0)
+            dy, dx = synthetic_fields(h, w, amp, amp if two else 0.0)
             b0 = bow(curved)
-            fixed, info = dewarp(curved)
-            b1 = bow(fixed)
-            rows.append({"id": key, "amp_ratio": amp_ratio, "two_way": bool(two), "n_lines": b0["n_lines"],
-                         "bow_before": None if b0["bow"] is None else round(b0["bow"], 2),
-                         "bow_after": None if b1["bow"] is None else round(b1["bow"], 2),
-                         "applied": info.get("applied", False)})
-            print(rows[-1])
+            row = {"id": key, "amp_ratio": amp_ratio, "two_way": bool(two), "n_lines": b0["n_lines"],
+                   "bow_before": None if b0["bow"] is None else round(b0["bow"], 2)}
+            u, v = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
+            e0 = flow_error(u, v, dy, dx, h, w)
+            row.update(err_y_none=round(e0[0], 2), p95_y_none=round(e0[1], 2), err_x_none=round(e0[2], 2))
+            outs = {}
+            for name in ("lines", "surface"):
+                if name == "lines":
+                    X, Y = maps_lines(curved)
+                    model = ""
+                else:
+                    X, Y, info = maps_surface(curved)
+                    model = info.get("model", "")
+                fixed = cv2.remap(curved, X.astype(np.float32), Y.astype(np.float32), cv2.INTER_LINEAR,
+                                  borderMode=cv2.BORDER_REPLICATE)
+                b1 = bow(fixed)
+                e = flow_error(X, Y, dy, dx, h, w)
+                row.update({f"bow_{name}": None if b1["bow"] is None else round(b1["bow"], 2),
+                            f"err_y_{name}": round(e[0], 2), f"p95_y_{name}": round(e[1], 2),
+                            f"err_x_{name}": round(e[2], 2)})
+                if name == "surface":
+                    row["surface_model"] = str(model)
+                outs[name] = (fixed, b1)
+            rows.append(row)
+            print(row)
             if key == "cv19_05" and amp_ratio in (0.04,):
-                panels.append((f"{'two-way' if two else 'cylinder'} amp={amp_ratio}", curved, fixed, b0, b1))
+                panels.append((f"{'two-way' if two else 'cylinder'} amp={amp_ratio}", curved, outs, b0))
 
     # 실제 구겨짐 (Level 1 결과 위에 dewarp)
     crumpled = []
@@ -70,17 +142,22 @@ def main():
         res = scan(load_image(key), level=1)
         w0, _ = resize_max(res.warped, 1200)
         b0 = bow(w0)
-        fixed, info = dewarp(w0)
+        fixed, info = dewarp_surface(w0)
         b1 = bow(fixed)
         rows.append({"id": key, "amp_ratio": "real_crumple", "two_way": True, "n_lines": b0["n_lines"],
                      "bow_before": None if b0["bow"] is None else round(b0["bow"], 2),
-                     "bow_after": None if b1["bow"] is None else round(b1["bow"], 2),
-                     "applied": info.get("applied", False)})
+                     "bow_surface": None if b1["bow"] is None else round(b1["bow"], 2),
+                     "surface_model": str(info.get("model", info.get("reason", "")))})
         print(rows[-1], json.dumps(info))
         crumpled.append((key, w0, fixed, b0, b1))
 
+    fields = []
+    for r in rows:
+        for k in r:
+            if k not in fields:
+                fields.append(k)
     with open(os.path.join(RESULTS, "dewarp_eval.csv"), "w", newline="", encoding="utf-8") as fp:
-        wr = csv.DictWriter(fp, fieldnames=list(rows[0].keys()))
+        wr = csv.DictWriter(fp, fieldnames=fields)
         wr.writeheader()
         wr.writerows(rows)
 
@@ -103,14 +180,15 @@ def main():
         return "n/a" if b["bow"] is None else f"{b['bow']:.1f}"
 
     tiles = []
-    for name, curved, fixed, b0, b1 in panels:
+    for name, curved, outs, b0 in panels:
         tiles.append(tile(lines_overlay(curved), f"{name} bow={fmt(b0)}"))
-        tiles.append(tile(lines_overlay(fixed), f"dewarped bow={fmt(b1)}"))
+        for m, (fixed, b1) in outs.items():
+            tiles.append(tile(lines_overlay(fixed), f"{m} bow={fmt(b1)}"))
     cv2.imwrite(os.path.join(FIGURES, "dewarp_synthetic.jpg"), np.hstack(tiles), [cv2.IMWRITE_JPEG_QUALITY, 85])
     tiles = []
     for key, w0, fixed, b0, b1 in crumpled:
         tiles.append(tile(lines_overlay(w0), f"{key[-2:]} L1 bow={fmt(b0)}"))
-        tiles.append(tile(lines_overlay(fixed), f"{key[-2:]} +dewarp bow={fmt(b1)}"))
+        tiles.append(tile(lines_overlay(fixed), f"{key[-2:]} +surface dewarp bow={fmt(b1)}"))
     cv2.imwrite(os.path.join(FIGURES, "dewarp_crumpled.jpg"), np.hstack(tiles), [cv2.IMWRITE_JPEG_QUALITY, 85])
 
 

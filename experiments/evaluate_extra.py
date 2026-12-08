@@ -20,7 +20,7 @@ import cv2
 import numpy as np
 
 from common import DATA, FIGURES, RESULTS, setup_matplotlib
-from docscan.dewarp import dewarp, straightness
+from docscan.dewarp import dewarp_surface, straightness
 from docscan.metrics import TAU, corner_error
 from docscan.pipeline import detect_quad, scan
 from docscan.preprocess import resize_max, scan_binarize
@@ -40,6 +40,8 @@ def r(x, n=3):
 # ---------------------------------------------------------------- A) 원근
 def persp():
     gt = json.load(open(os.path.join(DATA, "extra_gt_corners.json"), encoding="utf-8"))
+    fix_path = os.path.join(DATA, "extra_gt_corrections.json")  # (6차) 확대 검수로 찾은 라벨 오류 교정
+    fix = json.load(open(fix_path, encoding="utf-8")) if os.path.exists(fix_path) else {}
     rows, tiles = [], []
     for key in sorted(k for k in gt if not k.startswith("_")):
         if gt[key] is None:
@@ -50,7 +52,11 @@ def persp():
         row = {"id": key, "source": gt["_source"].get(key, "")}
         for level in (0, 1):
             t = time.perf_counter()
-            q, stage, qual, valid, reason, _, _ = detect_quad(small, level)
+            if level == 0:
+                q, stage, qual, valid, reason, _, _ = detect_quad(small, level)
+            else:  # Level 1 은 파이프라인 그대로 (원본 해상도 변 정밀화, 종이 전체로 넓히기 포함)
+                rs = scan(img, level=1)
+                q, stage = (None if rs.quad is None else rs.quad * s), rs.stage
             dt = time.perf_counter() - t
             e = None if q is None else corner_error(q, g, small.shape)[0]
             row[f"L{level}_err"] = r(e)
@@ -59,6 +65,10 @@ def persp():
             row[f"L{level}_sec"] = round(dt, 2)
             if level == 1:
                 q1, e1, stage1 = q, e, stage
+                gf = np.array(fix[key]["corners"]) * s if key in fix else g
+                ef = None if q is None else corner_error(q, gf, small.shape)[0]
+                row["L1_err_fixed_gt"] = r(ef)
+                row["L1_ok_fixed_gt"] = ef is not None and ef <= TAU
         rows.append(row)
         print(row)
         v = small.copy()
@@ -82,7 +92,8 @@ def persp():
     cv2.imwrite(os.path.join(FIGURES, "extra_gallery_persp.jpg"), sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])
     n = len(rows)
     return {"n": n, "L0_success": sum(x["L0_ok"] for x in rows), "L1_success": sum(x["L1_ok"] for x in rows),
-            "L1_fail": [x["id"] for x in rows if not x["L1_ok"]]}
+            "L1_fail": [x["id"] for x in rows if not x["L1_ok"]],
+            "L1_success_fixed_gt": sum(x["L1_ok_fixed_gt"] for x in rows)}
 
 
 # ---------------------------------------------------------------- B) 곡률
@@ -105,11 +116,13 @@ def dewarp_set():
         if res.quad is not None:
             l1 = scan(img, level=1)
             b0, n0 = bow_of(l1.warped)
-            fixed, info = dewarp(l1.warped)  # 임계값과 상관없이 강제로 적용해 본 결과
+            fixed, info = dewarp_surface(l1.warped)  # 임계값과 상관없이 강제로 적용해 본 결과
             b1, n1 = bow_of(fixed) if info.get("applied") else (None, None)
             row.update({"n_lines": n0, "bow_L1": r(b0, 2), "bow_forced_dewarp": r(b1, 2),
                         "L2_triggered": bool(res.dewarp_info.get("applied")),
                         "L2_accepted": bool(res.dewarp_info.get("accepted")),
+                        "boundary": ("accepted" if res.boundary_info.get("accepted") else
+                                     "rejected" if res.boundary_info.get("applied") else "skipped"),
                         "bow_L2": r(res.straight_after.get("bow"), 2)})
             if src == "repo":
                 examples[key] = (img, l1.warped, fixed if info.get("applied") else None, res.quad)
@@ -121,7 +134,16 @@ def dewarp_set():
         rows.append(row)
         print(row)
     keys = ["id", "source", "stage", "found", "sec", "n_lines", "bow_L1", "bow_forced_dewarp", "L2_triggered",
-            "L2_accepted", "bow_L2", "bow_learned_ref", "ref_lines"]
+            "L2_accepted", "boundary", "bow_L2", "bow_learned_ref", "ref_lines", "measured_with"]
+    for x in rows:
+        x["measured_with"] = "current"
+    # DocUNet 원본이 없으면 (서버 인증서 만료 등으로 받지 못함) 이전 측정 행을 지우지 않고 남긴다.
+    old_csv = os.path.join(RESULTS, "extra_dewarp.csv")
+    if not any(src == "docunet" for _, _, src in items) and os.path.exists(old_csv):
+        for x in csv.DictReader(open(old_csv, encoding="utf-8")):
+            if x["source"] == "docunet":
+                x["measured_with"] = x.get("measured_with") or "previous_code"
+                rows.append(x)
     with open(os.path.join(RESULTS, "extra_dewarp.csv"), "w", newline="", encoding="utf-8") as fp:
         w = csv.DictWriter(fp, fieldnames=keys)
         w.writeheader()
@@ -211,7 +233,8 @@ def summary_from_csv():
     pr = list(csv.DictReader(open(os.path.join(RESULTS, "extra_persp.csv"), encoding="utf-8")))
     persp_s = {"n": len(pr), "L0_success": sum(x["L0_ok"] == "True" for x in pr),
                "L1_success": sum(x["L1_ok"] == "True" for x in pr),
-               "L1_fail": [x["id"] for x in pr if x["L1_ok"] != "True"]}
+               "L1_fail": [x["id"] for x in pr if x["L1_ok"] != "True"],
+               "L1_success_fixed_gt": sum(x.get("L1_ok_fixed_gt") == "True" for x in pr)}
     judge = {x["id"]: x["whole_page"] == "1" for x in
              csv.DictReader(open(os.path.join(DATA, "extra_dewarp_judgement.csv"), encoding="utf-8"))}
     dr = list(csv.DictReader(open(os.path.join(RESULTS, "extra_dewarp.csv"), encoding="utf-8")))
