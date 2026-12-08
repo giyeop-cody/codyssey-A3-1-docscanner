@@ -61,6 +61,14 @@ def make_field(h, w, box, kind, rng):
         modes.append((rng.uniform(0.2, 0.7), rng.uniform(0.2, 0.7), rng.uniform(0, 2 * np.pi),
                       rng.uniform(0, 2 * np.pi), rng.normal(0, 1), rng.normal(0, 1)))
     creases = []
+    if kind == "fold":
+        # (6차) 접힌 종이: 페이지를 가로지르는 곧은 접힘선 1~2개 (가로 또는 세로 ±10도), 굽힘은 약하게
+        amp *= 0.3
+        for _ in range(rng.integers(1, 3)):
+            ang = rng.choice([0.0, np.pi / 2]) + np.radians(rng.uniform(-10, 10))
+            n = np.array([np.cos(ang), np.sin(ang)])
+            c = np.array([x0 + pw * rng.uniform(0.3, 0.7), y0 + ph * rng.uniform(0.3, 0.7)])
+            creases.append((n, c, rng.uniform(0.03, 0.06) * rng.choice([-1, 1])))
     if kind == "crumple":
         for _ in range(rng.integers(3, 5)):
             ang = rng.uniform(0, np.pi)
@@ -182,6 +190,11 @@ def run_case(flat, kind, seed):
         wx = cv2.remap(img, Xx, Yx, cv2.INTER_LINEAR)
         Xxs, Yxs, _ = compose_surface(wx, Xx, Yx)
         out["boundary_x+surface"] = (Xxs, Yxs)
+        # (6차) 꺾인 직선 모델(접힘선마다 따로 펴기)을 켠 비교군. 채택하지 않아 기본은 다항식만 쓴다.
+        Xp, Yp, _ = boundary_maps(img.shape, quad, mask_full, (W, H), sides=("left", "right"), allow_hinge=True)
+        wp = cv2.remap(img, Xp, Yp, cv2.INTER_LINEAR)
+        Xps, Yps, _ = compose_surface(wp, Xp, Yp)
+        out["boundary_x_hinge+surface"] = (Xps, Yps)
     res = {k: errors(X, Y, d, box) for k, (X, Y) in out.items()}
     imgs = {k: cv2.remap(img, X, Y, cv2.INTER_LINEAR) for k, (X, Y) in out.items()}
     return img, quad, res, imgs, binfo
@@ -193,7 +206,7 @@ def main():
         # 평평한 원본: Level 1 출력을 그 자리에서 만든다 (output/ 의 파일은 Level 2 결과라 다른 실험과 함께 돌면 바뀐다)
         flat = scan(load_image(key), level=1).warped
         flat, _ = resize_max(flat, 1000)
-        for kind in ("bend", "crumple"):
+        for kind in ("bend", "crumple", "fold"):
             for seed in range(3):
                 img, quad, res, imgs, binfo = run_case(flat, kind, seed + 100 * KEYS.index(key))
                 row = {"id": key, "kind": kind, "seed": seed}
@@ -219,11 +232,12 @@ def main():
         panel = [cv2.copyMakeBorder(p, 0, 0, 0, W - p.shape[1], cv2.BORDER_CONSTANT, value=(255, 255, 255)) for p in panel]
         cv2.imwrite(os.path.join(FIGURES, "boundary_synthetic.jpg"), np.vstack(panel), [cv2.IMWRITE_JPEG_QUALITY, 85])
     # 요약
-    for kind in ("bend", "crumple"):
+    for kind in ("bend", "crumple", "fold"):
         rs = [r for r in rows if r["kind"] == kind]
         print(kind, {m: {k: round(float(np.mean([r[f"{k}_{m}"] for r in rs if f"{k}_{m}" in r])), 2)
                          for k in ("err_y", "err_x", "abs", "abs_edge")}
-                     for m in ("homography", "surface", "boundary", "boundary+surface", "boundary_x+surface")})
+                     for m in ("homography", "surface", "boundary", "boundary+surface", "boundary_x+surface",
+                               "boundary_x_hinge+surface")})
 
 
 if __name__ == "__main__":

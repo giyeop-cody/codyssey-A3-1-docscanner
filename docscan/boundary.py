@@ -22,8 +22,52 @@ import cv2
 import numpy as np
 
 
-def _poly_cv_fit(t: np.ndarray, y: np.ndarray, max_deg: int = 8, folds: int = 5, trim: float = 3.0):
-    """블록 교차검증으로 차수를 고른 강건 다항식. (계수, 차수, inlier) 반환."""
+KNOT_GRID = np.linspace(0.1, 0.9, 17)
+HINGE_GAIN = 0.97   # 꺾인 직선은 다항식 최선보다 교차검증 오차가 3% 이상 작을 때만 쓴다
+# (6차) 꺾인 직선(접힘선마다 따로 펴기)은 합성 접힘·구김과 실제 접힌 사진(d08, d09, d11)에서 다항식보다 나아지지 않아
+#       기본은 끈다 (allow_hinge=False). README 15.4절.
+
+
+def _hinge_basis(t: np.ndarray, knots) -> np.ndarray:
+    cols = [np.ones_like(t), t] + [np.maximum(0.0, t - k) for k in knots]
+    return np.stack(cols, 1)
+
+
+def _hinge_fit(t: np.ndarray, y: np.ndarray, n_knots: int):
+    """절점 n_knots 개의 꺾인 직선 (연속). 절점 위치는 격자에서 제곱오차 최소로 고른다."""
+    best = (np.inf, None, None)
+    grid = KNOT_GRID[(KNOT_GRID > t.min() + 0.05) & (KNOT_GRID < t.max() - 0.05)]
+    combos = [(k,) for k in grid] if n_knots == 1 else \
+        [(a, b) for i, a in enumerate(grid) for b in grid[i + 2:]]
+    for ks in combos:
+        A = _hinge_basis(t, ks)
+        coef, *_ = np.linalg.lstsq(A, y, rcond=None)
+        e = float(np.sum((A @ coef - y) ** 2))
+        if e < best[0]:
+            best = (e, ks, coef)
+    return best[1], best[2]
+
+
+class Curve:
+    """δ(t) 모델: 다항식 또는 꺾인 직선. __call__ 로 평가."""
+
+    def __init__(self, kind: str, coef, knots=()):
+        self.kind, self.coef, self.knots = kind, np.asarray(coef, float), tuple(knots)
+
+    def __call__(self, t):
+        t = np.asarray(t, float)
+        if self.kind == "poly":
+            return np.polyval(self.coef, t)
+        return _hinge_basis(t, self.knots) @ self.coef
+
+
+def _poly_cv_fit(t: np.ndarray, y: np.ndarray, max_deg: int = 8, folds: int = 5, trim: float = 3.0,
+                 allow_hinge: bool = True):
+    """블록 교차검증으로 모델을 고른 강건 곡선. (Curve, 이름, inlier) 반환.
+
+    후보: 다항식 0~8차 (3% 이상 나아질 때만 차수를 올림), 그리고 (6차) 절점 1~2개의 꺾인 직선.
+    접힌 종이의 가장자리는 접힘선에서 꺾이므로 꺾인 직선이 다항식보다 잘 맞는다. 반대편 변도 같은 곳에서 꺾이면
+    Coons 패치가 두 꺾인 점을 직선으로 이어, 접힘선 양쪽 면을 따로 펴는 것과 같은 효과가 난다."""
     n = len(t)
     keep = np.ones(n, bool)
 
@@ -39,7 +83,7 @@ def _poly_cv_fit(t: np.ndarray, y: np.ndarray, max_deg: int = 8, folds: int = 5,
         keep = np.abs(r - np.median(r[keep])) <= trim * s + 1.0
     tk, yk = t[keep], y[keep]
     if len(tk) < 8:
-        return np.array([float(np.median(y))]), 0, keep
+        return Curve("poly", [float(np.median(y))]), "poly0", keep
     blocks = np.array_split(np.arange(len(tk)), folds)
     best, best_d = np.inf, 0
     for d in range(0, max_deg + 1):
@@ -54,8 +98,25 @@ def _poly_cv_fit(t: np.ndarray, y: np.ndarray, max_deg: int = 8, folds: int = 5,
         e = float(np.mean(err))
         if e < best * 0.97:  # 3% 이상 나아질 때만 차수를 올린다 (과적합 억제)
             best, best_d = e, d
-    c = fit(tk, yk, best_d)
-    return c, best_d, keep
+    model, name = Curve("poly", fit(tk, yk, best_d)), f"poly{best_d}"
+    if allow_hinge and len(tk) >= 30:
+        for nk in (1, 2):
+            err = []
+            for b in blocks:
+                tr = np.ones(len(tk), bool)
+                tr[b] = False
+                ks, coef = _hinge_fit(tk[tr], yk[tr], nk)
+                if ks is None:
+                    err = None
+                    break
+                err.append(np.median(np.abs(yk[b] - _hinge_basis(tk[b], ks) @ coef)))
+            if err is None:
+                continue
+            e = float(np.mean(err))
+            if e < best * HINGE_GAIN:
+                ks, coef = _hinge_fit(tk, yk, nk)
+                best, model, name = e, Curve("hinge", coef, ks), f"hinge{nk}"
+    return model, name, keep
 
 
 def _side_offsets(M: np.ndarray, V: np.ndarray, pad: int, length: int, axis: str, which: str):
@@ -99,7 +160,8 @@ def _side_offsets(M: np.ndarray, V: np.ndarray, pad: int, length: int, axis: str
 
 
 def boundary_maps(image_shape, quad, mask_full: np.ndarray, size, pad_ratio: float = 0.06,
-                  max_ratio: float = 0.06, min_valid: float = 0.3, sides=("top", "bottom", "left", "right")):
+                  max_ratio: float = 0.06, min_valid: float = 0.3, sides=("top", "bottom", "left", "right"),
+                  allow_hinge: bool = False):
     """출력 (W, H) 의 각 픽셀이 원본 어디를 읽어야 하는지 (map_x, map_y) 와 정보.
 
     mask_full: 원본 해상도 종이 마스크 (0/1).
@@ -138,14 +200,15 @@ def boundary_maps(image_shape, quad, mask_full: np.ndarray, size, pad_ratio: flo
             curves[which] = np.zeros(length)
             info[which] = {"used": False, "reason": "mask_disagrees", "median": round(float(np.median(d[ok])), 1)}
             continue
-        c, deg, keep = _poly_cv_fit(t[ok], d[ok])
+        model, name, keep = _poly_cv_fit(t[ok], d[ok], allow_hinge=allow_hinge)
         tt = np.linspace(0, 1, length)
         tmin, tmax = t[ok][keep].min(), t[ok][keep].max()
-        # 관측 구간 밖(화면 밖, 잘린 모서리)은 다항식을 외삽하지 않고 끝값을 유지한다.
-        curve = np.polyval(c, np.clip(tt, tmin, tmax))
+        # 관측 구간 밖(화면 밖, 잘린 모서리)은 곡선을 외삽하지 않고 끝값을 유지한다.
+        curve = model(np.clip(tt, tmin, tmax))
         curves[which] = np.clip(curve, -cap, cap)
-        info[which] = {"used": True, "deg": int(deg), "valid": round(float(ok.mean()), 2),
-                       "inlier": round(float(keep.mean()), 2), "max_abs": round(float(np.abs(curve).max()), 1)}
+        info[which] = {"used": True, "deg": name, "valid": round(float(ok.mean()), 2),
+                       "inlier": round(float(keep.mean()), 2), "max_abs": round(float(np.abs(curve).max()), 1),
+                       "knots": [round(float(k), 2) for k in model.knots]}
 
     u, v = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
     a = u / max(W - 1, 1)
@@ -162,6 +225,15 @@ def boundary_maps(image_shape, quad, mask_full: np.ndarray, size, pad_ratio: flo
     mx = ((Hinv[0, 0] * xs + Hinv[0, 1] * ys + Hinv[0, 2]) / den).astype(np.float32)
     my = ((Hinv[1, 0] * xs + Hinv[1, 1] * ys + Hinv[1, 2]) / den).astype(np.float32)
     info["max_offset"] = round(float(max(np.abs(c).max() for c in curves.values())), 1)
+    # 접힘선 후보: 반대편 두 변이 비슷한 위치(10% 이내)에서 꺾였다
+    folds = []
+    for a_, b_, axis in (("left", "right", "horizontal"), ("top", "bottom", "vertical")):
+        ka, kb = info.get(a_, {}).get("knots", []), info.get(b_, {}).get("knots", [])
+        for x in ka:
+            for y in kb:
+                if abs(x - y) < 0.1:
+                    folds.append({"axis": axis, "at": [x, y]})
+    info["folds"] = folds
     return mx, my, info
 
 
@@ -172,8 +244,8 @@ def upsample_mask(mask_small: np.ndarray, shape) -> np.ndarray:
 
 
 def boundary_warp(image_bgr: np.ndarray, quad, mask_full: np.ndarray, size, interp=cv2.INTER_LINEAR,
-                  sides=("top", "bottom", "left", "right")):
-    mx, my, info = boundary_maps(image_bgr.shape, quad, mask_full, size, sides=sides)
+                  sides=("top", "bottom", "left", "right"), allow_hinge: bool = False):
+    mx, my, info = boundary_maps(image_bgr.shape, quad, mask_full, size, sides=sides, allow_hinge=allow_hinge)
     # 사진 밖을 읽는 곳(화면 밖으로 나간 종이)은 흰색으로 채운다 (가장자리 반복은 줄무늬를 만든다).
     out = cv2.remap(image_bgr, mx, my, interp, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
     return out, info

@@ -35,6 +35,11 @@ MIN_QUAD_IOU = 0.85       # 새 사각형과 (홈을 메운) 마스크의 IoU �
 DEEP_DEFECT = 0.025       # 오목한 홈 깊이 / 대각선 이 이상이면 concave
 MIN_RING_PAPER = 0.25     # 넓힌 부분(가설 - 고른 사각형) 중 종이 색 픽셀 비율 하한
 LEAK_SOLIDITY = 0.88      # 고른 사각형이 닿지 않던 화면 테두리에 새로 닿으면서 이보다 울퉁불퉁하면 '배경으로 샌 것'
+SHRINK_MIN_EXCESS = 0.03  # (6차) 사각형 안 '종이 색이 아닌 덩어리'가 사각형의 이 비율 이상이고
+SHRINK_MAX_DE = 6.0       #        그 색이 사각형 바로 바깥 배경과 이만큼 가까우면 -> 변이 배경으로 넘어갔다
+SHRINK_MAX_OUT = 0.01     #        줄인 사각형은 원래 사각형 밖으로 이 비율 이상 나가면 안 된다
+NOTCH_BG_DE = 12.0        # (6차) 홈 안 색이 바깥 배경과 이만큼 가까우면 '종이 모양의 홈'(접힘·찢김)
+NOTCH_PAPER_D = 15.0      #        종이 색과 이만큼 가까우면 '마스크가 놓친 종이'(그림자, 주름)
 
 
 # ------------------------------------------------------------------ 가설
@@ -267,6 +272,49 @@ def _clip_iou(quad, mask) -> float:
     return float((qm & mask).sum()) / (float((qm | mask).sum()) + 1e-9)
 
 
+def classify_notches(lab: np.ndarray, mask: np.ndarray, deep, dref, k: int = 9) -> list[dict]:
+    """외곽선의 깊은 홈마다 '홈 안이 무엇인가'로 원인을 가린다 (꼭짓점이 많은 이유 2: 화면 안).
+    - occluder: 홈 안 색이 바깥 배경과도 종이와도 다르다 -> 손이나 물체가 종이를 가렸다 (아모달 완성 대상)
+    - shape   : 홈 안 색이 바로 바깥 배경과 같다         -> 종이 자체가 그 모양 (접힘, 찢김, 말림)
+    - paper   : 홈 안 색이 종이 색이다                   -> 마스크가 종이를 놓쳤다 (그림자, 주름)
+    어느 경우든 사각형은 볼록 껍질 위 직선으로 만든다(가려지거나 접힌 변을 직선으로 이어 붙임). 판정은 기록용이다."""
+    if not deep:
+        return []
+    c = _contour(mask)
+    hull = cv2.convexHull(c.reshape(-1, 1, 2).astype(np.int32))
+    hm = np.zeros_like(mask)
+    cv2.fillPoly(hm, [hull.reshape(-1, 2)], 1)
+    notch = ((hm > 0) & (mask == 0)).astype(np.uint8)
+    n, lab_cc = cv2.connectedComponents(notch, 8)
+    ker = np.ones((k, k), np.uint8)
+    outer = (cv2.dilate(hm, ker) > 0) & (hm == 0)  # 껍질 바로 바깥 = 배경 표본
+    bg = np.median(lab[outer], 0) if outer.sum() > 50 else None
+    res = []
+    for x, y, depth in deep:
+        # 홈의 가장 깊은 점 근처 홈 성분
+        y0, x0 = int(np.clip(y, 0, mask.shape[0] - 1)), int(np.clip(x, 0, mask.shape[1] - 1))
+        win = lab_cc[max(0, y0 - k):y0 + k + 1, max(0, x0 - k):x0 + k + 1]
+        ids = win[win > 0]
+        if len(ids) == 0:
+            res.append({"at": [x, y], "depth": depth, "kind": "unknown"})
+            continue
+        comp = lab_cc == np.bincount(ids).argmax()
+        inner = comp & (cv2.erode(comp.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
+        px = lab[inner if inner.sum() > 20 else comp]
+        med = np.median(px, 0)
+        d_bg = float(np.linalg.norm(med - bg)) if bg is not None else 1e9
+        d_paper = float(np.median(dref[comp])) if dref is not None else 1e9
+        if d_paper < NOTCH_PAPER_D:
+            kind = "paper"
+        elif d_bg < NOTCH_BG_DE:
+            kind = "shape"
+        else:
+            kind = "occluder"
+        res.append({"at": [x, y], "depth": depth, "kind": kind, "d_bg": round(d_bg, 1), "d_paper": round(d_paper, 1),
+                    "area": int(comp.sum())})
+    return res
+
+
 def quad_from_shape(mask: np.ndarray, info: dict, max_lines: int = 7):
     """외곽선의 긴 직선 구간(+닿은 화면 테두리)에서 4변을 골라 사각형을 만든다.
     오목한 외곽(접힘, 가림)은 볼록 껍질로 홈을 메운 뒤 고른다. 반환: (사각형, 쓴 마스크, IoU, 화면 테두리 변 이름들)"""
@@ -320,6 +368,49 @@ def quad_from_shape(mask: np.ndarray, info: dict, max_lines: int = 7):
         if r is not None and _clip_iou(r, target) >= _clip_iou(best, target) - 0.005:
             best = r
     return order_points(best), target, _clip_iou(best, target), best_fr
+
+
+def shrink_check(image_bgr: np.ndarray, lab: np.ndarray, quad, cmask: np.ndarray | None):
+    """넓히기의 반대: 사각형 한쪽 변이 배경 물체까지 넘어간 경우 (d06: 위쪽 변이 옆 기기의 모서리를 탐).
+    사각형 안에서 종이 색 마스크가 덮지 않는 가장 큰 덩어리가 (1) 충분히 크고 (2) 사각형 바로 바깥 배경과 같은 색이면,
+    (종이 색 마스크 ∩ 사각형) 으로 사각형을 다시 만든다. 그림이나 색 면(d08, 원근 p18)은 바깥 배경과 색이 달라 걸리지 않는다."""
+    if cmask is None:
+        return None, {"reason": "no_color_mask"}
+    h, w = cmask.shape
+    qm = quad_mask(quad, (h, w))
+    ex = ((qm > 0) & (cmask == 0)).astype(np.uint8)
+    ex = cv2.morphologyEx(ex, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    n, cc, st, _ = cv2.connectedComponentsWithStats(ex, 8)
+    if n <= 1:
+        return None, {"reason": "no_excess"}
+    i = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+    comp = cc == i
+    frac = float(comp.sum()) / float(qm.sum())
+    outside = (cv2.dilate(qm, np.ones((15, 15), np.uint8)) > 0) & (qm == 0)
+    near = outside & (cv2.dilate(comp.astype(np.uint8), np.ones((31, 31), np.uint8)) > 0)
+    info = {"excess": round(frac, 3)}
+    if frac < SHRINK_MIN_EXCESS or near.sum() < 30:
+        info["reason"] = "excess_small"
+        return None, info
+    de = float(np.linalg.norm(np.median(lab[comp], 0) - np.median(lab[near], 0)))
+    info["excess_de_to_outside"] = round(de, 1)
+    if de > SHRINK_MAX_DE:
+        info["reason"] = "excess_is_content"   # 종이 위 그림·색 면
+        return None, info
+    m = (cmask & qm).astype(np.uint8)
+    a = analyze_outline(m)
+    q2, target, iou, _ = quad_from_shape(m, a)
+    if q2 is None or iou < MIN_QUAD_IOU:
+        info["reason"] = "outline_not_quad_like"
+        return None, info
+    q2m = quad_mask(q2, (h, w))
+    out = float((q2m & (qm == 0)).sum()) / (float(q2m.sum()) + 1e-9)
+    info.update(quad_iou=round(iou, 3), out_of_quad=round(out, 3))
+    if out > SHRINK_MAX_OUT:
+        info["reason"] = "not_a_shrink"        # 줄이기는 원래 사각형 안에서만 (d14)
+        return None, info
+    info["reason"] = "shrunk"
+    return q2, info
 
 
 # ------------------------------------------------------------------ 전체
@@ -384,11 +475,22 @@ def resolve(image_bgr: np.ndarray, quad, quad_mask_hyp: np.ndarray | None = None
     info["chosen"] = chosen
     info["shape"] = {k: v for k, v in shp.items() if k != "polygon"}
     info["polygon"] = shp.get("polygon")
-    if rows[chosen]["growth"] < MIN_GROWTH:
-        info.update(changed=False, reason="quad_already_matches_paper")
-        return None, m, info
+    notches = classify_notches(lab, m, shp.get("deep"), dref)
+    info["notches"] = notches
+    if notches:
+        kinds = {x["kind"] for x in notches}
+        info["shape"]["cause"] = ("occluded" if "occluder" in kinds else "folded_or_torn" if "shape" in kinds
+                                  else "mask_missed_paper")
     q2, target, iou, frame_sides = quad_from_shape(m, shp)
     info.update(quad_iou=round(iou, 3), frame_sides=frame_sides)
+    if rows[chosen]["growth"] < MIN_GROWTH:
+        q3, sinfo = shrink_check(image_bgr, lab, quad, hyps.get("color"))
+        info["shrink"] = sinfo
+        if q3 is not None:
+            info.update(changed=True, reason="shrink:color")
+            return q3, (hyps["color"] & quad_mask(quad, (h, w))).astype(np.uint8), info
+        info.update(changed=False, reason="quad_already_matches_paper")
+        return None, m, info
     if q2 is None or iou < MIN_QUAD_IOU:
         info.update(changed=False, reason="outline_not_quad_like")
         return None, m, info

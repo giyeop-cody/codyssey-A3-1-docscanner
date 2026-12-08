@@ -40,6 +40,8 @@ def r(x, n=3):
 # ---------------------------------------------------------------- A) 원근
 def persp():
     gt = json.load(open(os.path.join(DATA, "extra_gt_corners.json"), encoding="utf-8"))
+    fix_path = os.path.join(DATA, "extra_gt_corrections.json")  # (6차) 확대 검수로 찾은 라벨 오류 교정
+    fix = json.load(open(fix_path, encoding="utf-8")) if os.path.exists(fix_path) else {}
     rows, tiles = [], []
     for key in sorted(k for k in gt if not k.startswith("_")):
         if gt[key] is None:
@@ -63,6 +65,10 @@ def persp():
             row[f"L{level}_sec"] = round(dt, 2)
             if level == 1:
                 q1, e1, stage1 = q, e, stage
+                gf = np.array(fix[key]["corners"]) * s if key in fix else g
+                ef = None if q is None else corner_error(q, gf, small.shape)[0]
+                row["L1_err_fixed_gt"] = r(ef)
+                row["L1_ok_fixed_gt"] = ef is not None and ef <= TAU
         rows.append(row)
         print(row)
         v = small.copy()
@@ -86,7 +92,8 @@ def persp():
     cv2.imwrite(os.path.join(FIGURES, "extra_gallery_persp.jpg"), sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])
     n = len(rows)
     return {"n": n, "L0_success": sum(x["L0_ok"] for x in rows), "L1_success": sum(x["L1_ok"] for x in rows),
-            "L1_fail": [x["id"] for x in rows if not x["L1_ok"]]}
+            "L1_fail": [x["id"] for x in rows if not x["L1_ok"]],
+            "L1_success_fixed_gt": sum(x["L1_ok_fixed_gt"] for x in rows)}
 
 
 # ---------------------------------------------------------------- B) 곡률
@@ -226,7 +233,8 @@ def summary_from_csv():
     pr = list(csv.DictReader(open(os.path.join(RESULTS, "extra_persp.csv"), encoding="utf-8")))
     persp_s = {"n": len(pr), "L0_success": sum(x["L0_ok"] == "True" for x in pr),
                "L1_success": sum(x["L1_ok"] == "True" for x in pr),
-               "L1_fail": [x["id"] for x in pr if x["L1_ok"] != "True"]}
+               "L1_fail": [x["id"] for x in pr if x["L1_ok"] != "True"],
+               "L1_success_fixed_gt": sum(x.get("L1_ok_fixed_gt") == "True" for x in pr)}
     judge = {x["id"]: x["whole_page"] == "1" for x in
              csv.DictReader(open(os.path.join(DATA, "extra_dewarp_judgement.csv"), encoding="utf-8"))}
     dr = list(csv.DictReader(open(os.path.join(RESULTS, "extra_dewarp.csv"), encoding="utf-8")))

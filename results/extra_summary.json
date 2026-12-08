@@ -5,21 +5,22 @@
   "L1_success": 25,
   "L1_fail": [
    "ex_p23"
-  ]
+  ],
+  "L1_success_fixed_gt": 26
  },
  "dewarp": {
   "repo": {
    "n": 15,
    "quad_returned": 15,
-   "whole_page_by_eye": 13,
-   "whole_page_measurable": 13,
-   "median_bow_L1": 1.45,
-   "bow_L1_over_2": 5,
-   "L2_accepted": 4,
-   "median_bow_L2": 0.51,
-   "forced_applied": 13,
+   "whole_page_by_eye": 15,
+   "whole_page_measurable": 15,
+   "median_bow_L1": 1.54,
+   "bow_L1_over_2": 7,
+   "L2_accepted": 6,
+   "median_bow_L2": 0.84,
+   "forced_applied": 15,
    "forced_improved": 10,
-   "median_bow_forced": 0.39,
+   "median_bow_forced": 0.42,
    "learned_ref_median_bow": 0.78
   },
   "docunet": {

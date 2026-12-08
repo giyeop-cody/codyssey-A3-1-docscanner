@@ -1,61 +1,61 @@
 id,condition,level,stage,gate_quality,valid,reason,corner_error,order_ok,bow_before,bow_after,n_lines,dewarp,success,fail_type,time_s,corner_error_fixed_gt,success_fixed_gt
 cv19_01,그림자,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,gt_undefined,0.01,,False
-cv19_01,그림자,1,L1:grabcut,0.979,True,ok,,,0.69,0.69,18,,False,gt_undefined,2.22,,False
-cv19_01,그림자,2,L1:grabcut,0.979,True,ok,,,0.61,0.61,17,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,gt_undefined,2.31,,False
+cv19_01,그림자,1,L1:grabcut,0.976,True,ok,,,0.63,0.63,18,,False,gt_undefined,2.44,,False
+cv19_01,그림자,2,L1:grabcut,0.976,True,ok,,,0.41,0.41,17,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,gt_undefined,2.81,,False
 cv19_02,복잡한 배경,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,gt_undefined,0.01,,False
-cv19_02,복잡한 배경,1,L1:grabcut+refit,0.901,True,ok,,,2.15,2.15,31,,False,gt_undefined,3.41,,False
-cv19_02,복잡한 배경,2,L1:grabcut+refit,0.901,True,ok,,,2.11,0.73,30,"{""n_lines"": 31, ""applied"": true, ""method"": ""surface"", ""model"": [3, 3], ""cv_err"": 1.658, ""max_delta"": 88.16339874267578, ""accepted"": true}",False,gt_undefined,6.95,,False
+cv19_02,복잡한 배경,1,L1:grabcut+refit,0.902,True,ok,,,2.3,2.3,31,,False,gt_undefined,3.52,,False
+cv19_02,복잡한 배경,2,L1:grabcut+refit,0.902,True,ok,,,2.2,1.04,29,"{""n_lines"": 30, ""applied"": true, ""method"": ""surface"", ""model"": [3, 3], ""cv_err"": 1.665, ""max_delta"": 88.30926513671875, ""accepted"": true}",False,gt_undefined,13.28,,False
 cv19_03,45도 이상 기울어짐,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,not_found,0.01,,False
-cv19_03,45도 이상 기울어짐,1,L1:grabcut,0.981,True,ok,0.0128,True,2.43,2.43,33,,False,curved_text_lines,2.86,0.0128,False
-cv19_03,45도 이상 기울어짐,2,L1:grabcut,0.981,True,ok,0.0128,True,2.51,0.75,32,"{""n_lines"": 34, ""applied"": true, ""method"": ""surface"", ""model"": [2, 3], ""cv_err"": 1.341, ""max_delta"": 56.390907287597656, ""accepted"": true}",True,ok,4.49,0.0128,True
-cv19_04,복잡한 배경,0,L0:contour,0.0,True,ok,0.0595,True,1.26,1.26,43,,False,corner_error,0.11,0.0586,False
-cv19_04,복잡한 배경,1,L1:hough+refit,0.932,True,ok,0.0227,True,1.13,1.13,47,,False,corner_error,2.87,0.0102,True
-cv19_04,복잡한 배경,2,L1:hough+refit,0.932,True,ok,0.0227,True,1.05,1.05,45,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,3.09,0.0102,True
-cv19_05,단순 배경 + 정면,0,L0:contour,0.0,True,ok,0.0013,True,0.31,0.31,34,,True,ok,0.11,0.0013,True
-cv19_05,단순 배경 + 정면,1,L0:contour,1.0,True,ok,0.001,True,0.38,0.38,32,,True,ok,1.88,0.001,True
-cv19_05,단순 배경 + 정면,2,L0:contour,1.0,True,ok,0.001,True,0.38,0.38,32,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,3.39,0.001,True
-cv19_06,복잡한 배경,0,L0:contour,0.0,True,ok,0.1324,True,0.44,0.44,13,,False,corner_error,0.12,0.1324,False
-cv19_06,복잡한 배경,1,L1:grabcut,0.998,True,ok,0.0077,True,0.67,0.67,25,,True,ok,2.96,0.0067,True
-cv19_06,복잡한 배경,2,L1:grabcut,0.998,True,ok,0.0077,True,0.68,0.68,25,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,3.24,0.0067,True
+cv19_03,45도 이상 기울어짐,1,L1:grabcut,0.982,True,ok,0.0128,True,2.47,2.47,33,,False,curved_text_lines,3.26,0.0128,False
+cv19_03,45도 이상 기울어짐,2,L1:grabcut,0.982,True,ok,0.0128,True,2.37,0.72,32,"{""n_lines"": 34, ""applied"": true, ""method"": ""surface"", ""model"": [6, 3], ""cv_err"": 1.235, ""max_delta"": 30.0960693359375, ""accepted"": true}",True,ok,19.87,0.0128,True
+cv19_04,복잡한 배경,0,L0:contour,0.0,True,ok,0.0595,True,1.26,1.26,43,,False,corner_error,0.2,0.0586,False
+cv19_04,복잡한 배경,1,L1:hough+refit,0.932,True,ok,0.0227,True,1.13,1.13,47,,False,corner_error,3.57,0.0102,True
+cv19_04,복잡한 배경,2,L1:hough+refit,0.932,True,ok,0.0227,True,0.98,0.98,45,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,4.13,0.0102,True
+cv19_05,단순 배경 + 정면,0,L0:contour,0.0,True,ok,0.0013,True,0.31,0.31,34,,True,ok,0.19,0.0013,True
+cv19_05,단순 배경 + 정면,1,L0:contour,1.0,True,ok,0.001,True,0.38,0.38,32,,True,ok,2.05,0.001,True
+cv19_05,단순 배경 + 정면,2,L0:contour,1.0,True,ok,0.001,True,0.38,0.38,32,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,3.48,0.001,True
+cv19_06,복잡한 배경,0,L0:contour,0.0,True,ok,0.1324,True,0.44,0.44,13,,False,corner_error,0.23,0.1324,False
+cv19_06,복잡한 배경,1,L1:grabcut,0.998,True,ok,0.0077,True,0.67,0.67,25,,True,ok,3.14,0.0067,True
+cv19_06,복잡한 배경,2,L1:grabcut,0.998,True,ok,0.0077,True,0.68,0.68,25,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,3.49,0.0067,True
 cv19_07,그림자,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,not_found,0.01,,False
-cv19_07,그림자,1,L1:grabcut,0.932,True,ok,0.0011,True,0.4,0.4,20,,True,ok,3.87,0.0011,True
-cv19_07,그림자,2,L1:grabcut,0.932,True,ok,0.0011,True,0.3,0.3,19,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,3.9,0.0011,True
+cv19_07,그림자,1,L1:grabcut,0.932,True,ok,0.0011,True,0.4,0.4,20,,True,ok,3.73,0.0011,True
+cv19_07,그림자,2,L1:grabcut,0.932,True,ok,0.0011,True,0.3,0.3,19,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,3.75,0.0011,True
 cv19_08,45도 이상 기울어짐,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,not_found,0.01,,False
-cv19_08,45도 이상 기울어짐,1,L1:contour_ref+refit,0.971,True,ok,0.0044,True,0.39,0.39,20,,True,ok,2.07,0.0044,True
-cv19_08,45도 이상 기울어짐,2,L1:contour_ref+refit,0.971,True,ok,0.0044,True,0.38,0.38,20,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,2.15,0.0044,True
+cv19_08,45도 이상 기울어짐,1,L1:contour_ref+refit,0.971,True,ok,0.0044,True,0.39,0.39,20,,True,ok,2.35,0.0044,True
+cv19_08,45도 이상 기울어짐,2,L1:contour_ref+refit,0.971,True,ok,0.0044,True,0.38,0.38,20,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,2.47,0.0044,True
 cv19_09,45도 이상 기울어짐,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,not_found,0.01,,False
-cv19_09,45도 이상 기울어짐,1,L1:grabcut+refit,0.981,True,ok,0.0497,True,1.29,1.29,18,,False,corner_error,1.9,0.0036,True
-cv19_09,45도 이상 기울어짐,2,L1:grabcut+refit,0.981,True,ok,0.0497,True,0.91,0.91,18,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,2.06,0.0036,True
+cv19_09,45도 이상 기울어짐,1,L1:grabcut+refit,0.981,True,ok,0.0496,True,1.29,1.29,18,,False,corner_error,2.02,0.0036,True
+cv19_09,45도 이상 기울어짐,2,L1:grabcut+refit,0.981,True,ok,0.0496,True,0.91,0.91,18,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,2.3,0.0036,True
 cv19_10,복잡한 배경,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,gt_undefined,0.01,,False
-cv19_10,복잡한 배경,1,L1:grabcut+refit+expand,0.819,True,ok,,,0.33,0.33,11,,False,gt_undefined,6.01,,False
-cv19_10,복잡한 배경,2,L1:grabcut+refit+expand,0.819,True,ok,,,0.39,0.39,11,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,gt_undefined,6.64,,False
-cv19_11,단순 배경 + 정면,0,L0:contour,0.0,True,ok,0.0013,True,0.69,0.69,16,,True,ok,0.12,0.0013,True
-cv19_11,단순 배경 + 정면,1,L0:contour,1.0,True,ok,0.0012,True,0.6,0.6,30,,True,ok,3.97,0.0012,True
-cv19_11,단순 배경 + 정면,2,L0:contour,1.0,True,ok,0.0012,True,0.6,0.6,30,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,5.82,0.0012,True
-cv19_12,단순 배경 + 정면,0,L0:contour,0.0,True,ok,0.0037,True,0.26,0.26,20,,True,ok,0.1,0.0037,True
-cv19_12,단순 배경 + 정면,1,L0:contour,0.978,True,ok,0.0018,True,0.22,0.22,22,,True,ok,1.43,0.0018,True
-cv19_12,단순 배경 + 정면,2,L0:contour,0.978,True,ok,0.0018,True,0.27,0.27,19,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,2.1,0.0018,True
+cv19_10,복잡한 배경,1,L1:hough+refit+expand,0.808,True,ok,,,0.33,0.33,11,,False,gt_undefined,4.27,,False
+cv19_10,복잡한 배경,2,L1:hough+refit+expand,0.808,True,ok,,,0.37,0.37,11,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,gt_undefined,5.37,,False
+cv19_11,단순 배경 + 정면,0,L0:contour,0.0,True,ok,0.0013,True,0.69,0.69,16,,True,ok,0.16,0.0013,True
+cv19_11,단순 배경 + 정면,1,L0:contour,1.0,True,ok,0.0012,True,0.6,0.6,30,,True,ok,3.42,0.0012,True
+cv19_11,단순 배경 + 정면,2,L0:contour,1.0,True,ok,0.0012,True,0.6,0.6,30,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,5.75,0.0012,True
+cv19_12,단순 배경 + 정면,0,L0:contour,0.0,True,ok,0.0037,True,0.26,0.26,20,,True,ok,0.19,0.0037,True
+cv19_12,단순 배경 + 정면,1,L0:contour,0.978,True,ok,0.0018,True,0.22,0.22,22,,True,ok,1.68,0.0018,True
+cv19_12,단순 배경 + 정면,2,L0:contour,0.978,True,ok,0.0018,True,0.22,0.22,22,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,2.72,0.0018,True
 cv19_13,그림자,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,not_found,0.01,,False
-cv19_13,그림자,1,L1:grabcut+refit,0.993,True,ok,0.0534,True,0.69,0.69,28,,False,corner_error,5.1,0.0021,True
-cv19_13,그림자,2,L1:grabcut+refit,0.993,True,ok,0.0534,True,0.81,0.81,27,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,5.39,0.0021,True
+cv19_13,그림자,1,L1:grabcut+refit,0.993,True,ok,0.0535,True,0.72,0.72,28,,False,corner_error,4.74,0.0021,True
+cv19_13,그림자,2,L1:grabcut+refit,0.993,True,ok,0.0535,True,0.72,0.72,28,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,5.35,0.0021,True
 cv19_14,45도 이상 기울어짐,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,not_found,0.01,,False
-cv19_14,45도 이상 기울어짐,1,L1:grabcut,0.996,True,ok,0.0097,True,,,1,,True,ok,2.05,0.0046,True
-cv19_14,45도 이상 기울어짐,2,L1:grabcut,0.996,True,ok,0.0097,True,,,2,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,2.15,0.0046,True
-cv19_15,45도 이상 기울어짐,0,L0:contour,0.0,True,ok,0.1833,True,0.47,0.47,11,,False,corner_error,0.15,0.1943,False
-cv19_15,45도 이상 기울어짐,1,L1:contour_flatA+refit,0.991,True,ok,0.0204,True,1.31,1.31,23,,False,corner_error,2.27,0.0069,True
-cv19_15,45도 이상 기울어짐,2,L1:contour_flatA+refit,0.991,True,ok,0.0204,True,1.25,1.25,23,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,2.32,0.0069,True
+cv19_14,45도 이상 기울어짐,1,L1:grabcut,0.996,True,ok,0.0097,True,,,1,,True,ok,2.14,0.0046,True
+cv19_14,45도 이상 기울어짐,2,L1:grabcut,0.996,True,ok,0.0097,True,,,1,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,2.15,0.0046,True
+cv19_15,45도 이상 기울어짐,0,L0:contour,0.0,True,ok,0.1833,True,0.47,0.47,11,,False,corner_error,0.2,0.1943,False
+cv19_15,45도 이상 기울어짐,1,L1:contour_flatA+refit,0.991,True,ok,0.0204,True,1.31,1.31,23,,False,corner_error,2.3,0.0069,True
+cv19_15,45도 이상 기울어짐,2,L1:contour_flatA+refit,0.991,True,ok,0.0204,True,1.31,1.31,23,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,2.6,0.0069,True
 cv19_16,그림자,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,not_found,0.01,,False
-cv19_16,그림자,1,L1:grabcut,0.998,True,ok,0.0278,True,0.64,0.64,14,,False,corner_error,2.82,0.0061,True
-cv19_16,그림자,2,L1:grabcut,0.998,True,ok,0.0278,True,0.63,0.63,14,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,2.98,0.0061,True
+cv19_16,그림자,1,L1:grabcut,0.998,True,ok,0.0278,True,0.56,0.56,14,,False,corner_error,2.8,0.006,True
+cv19_16,그림자,2,L1:grabcut,0.998,True,ok,0.0278,True,0.56,0.56,14,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,3.04,0.006,True
 cv19_17,단순 배경 + 정면,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,not_found,0.01,,False
-cv19_17,단순 배경 + 정면,1,L1:full_frame,0.0,True,paper_fills_frame,0.0003,True,0.18,0.18,26,,True,ok,2.89,0.0003,True
-cv19_17,단순 배경 + 정면,2,L1:full_frame,0.0,True,paper_fills_frame,0.0003,True,0.18,0.18,26,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,2.87,0.0003,True
+cv19_17,단순 배경 + 정면,1,L1:full_frame,0.0,True,paper_fills_frame,0.0003,True,0.18,0.18,26,,True,ok,4.55,0.0003,True
+cv19_17,단순 배경 + 정면,2,L1:full_frame,0.0,True,paper_fills_frame,0.0003,True,0.18,0.18,26,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,5.32,0.0003,True
 cv19_18,그림자,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,not_found,0.01,,False
-cv19_18,그림자,1,L1:grabcut,0.994,True,ok,0.0536,True,0.3,0.3,16,,False,corner_error,1.91,0.0008,True
-cv19_18,그림자,2,L1:grabcut,0.994,True,ok,0.0536,True,0.38,0.38,16,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,2.05,0.0008,True
-cv19_19,단순 배경 + 정면,0,L0:contour,0.0,True,ok,0.0029,True,0.46,0.46,16,,True,ok,0.11,0.0029,True
-cv19_19,단순 배경 + 정면,1,L0:contour,0.986,True,ok,0.0014,True,0.33,0.33,15,,True,ok,1.04,0.0014,True
-cv19_19,단순 배경 + 정면,2,L0:contour,0.986,True,ok,0.0014,True,0.32,0.32,16,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,1.64,0.0014,True
+cv19_18,그림자,1,L1:grabcut,0.995,True,ok,0.0536,True,0.34,0.34,16,,False,corner_error,2.07,0.0008,True
+cv19_18,그림자,2,L1:grabcut,0.995,True,ok,0.0536,True,0.34,0.34,16,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,corner_error,2.44,0.0008,True
+cv19_19,단순 배경 + 정면,0,L0:contour,0.0,True,ok,0.0029,True,0.46,0.46,16,,True,ok,0.15,0.0029,True
+cv19_19,단순 배경 + 정면,1,L0:contour,0.986,True,ok,0.0014,True,0.33,0.33,15,,True,ok,1.16,0.0014,True
+cv19_19,단순 배경 + 정면,2,L0:contour,0.986,True,ok,0.0014,True,0.32,0.32,16,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",True,ok,2.06,0.0014,True
 cv19_20,복잡한 배경,0,L0:none,0.0,False,no_4pt_contour,,,,,,,False,gt_undefined,0.01,,False
-cv19_20,복잡한 배경,1,L1:grabcut,0.941,True,ok,,,0.57,0.57,6,,False,gt_undefined,5.8,,False
-cv19_20,복잡한 배경,2,L1:grabcut,0.941,True,ok,,,0.46,0.46,6,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,gt_undefined,5.9,,False
+cv19_20,복잡한 배경,1,L1:grabcut,0.941,True,ok,,,0.54,0.54,6,,False,gt_undefined,5.93,,False
+cv19_20,복잡한 배경,2,L1:grabcut,0.941,True,ok,,,0.44,0.44,6,"{""applied"": false, ""reason"": ""already_straight_or_unmeasurable""}",False,gt_undefined,6.26,,False

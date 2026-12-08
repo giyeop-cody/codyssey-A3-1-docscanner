@@ -56,6 +56,7 @@ def grabcut_paper_mask(image_bgr: np.ndarray, init_quad, erode_ratio: float = 0.
     mask[inner > 0] = cv2.GC_PR_FGD
     bgm, fgm = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
     try:
+        cv2.setRNGSeed(0)  # GrabCut 의 GMM 초기화(k-means)가 OpenCV 전역 난수를 쓴다: 호출 순서와 무관하게 재현되도록
         cv2.grabCut(feat, mask, None, bgm, fgm, iters, cv2.GC_INIT_WITH_MASK)
     except cv2.error:
         return None
@@ -196,6 +197,7 @@ def background_paper_mask(image_bgr: np.ndarray, ring: float = 0.03, iters: int 
     #  종이 옆 노트(03)에서 더 나빠져 쓰지 않는다.)
     bgm, fgm = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
     try:
+        cv2.setRNGSeed(0)  # GrabCut 의 GMM 초기화(k-means)가 OpenCV 전역 난수를 쓴다: 호출 순서와 무관하게 재현되도록
         cv2.grabCut(f, m, None, bgm, fgm, iters, cv2.GC_INIT_WITH_MASK)
     except cv2.error:
         return None

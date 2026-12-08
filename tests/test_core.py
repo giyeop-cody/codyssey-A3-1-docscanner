@@ -269,3 +269,45 @@ def test_outline_clipped_vs_folded():
     assert a["type"] == "multi_corner", a
     q, _, _, _ = quad_from_shape(_poly_mask(dog), a)
     assert np.abs(q - np.array([[100, 100], [400, 100], [400, 330], [100, 330]])).max() < 5
+
+
+def test_notch_occluder_vs_shape():
+    """홈 안 색으로 원인을 가린다: 손(피부색) = occluder, 배경색 = shape (접힘·찢김)."""
+    from docscan.shape import analyze_outline, classify_notches, paper_reference
+    img = np.full((400, 500, 3), (60, 90, 120), np.uint8)              # 나무색 배경
+    paper = np.array([[80, 60], [420, 60], [420, 340], [80, 340]])
+    cv2.fillPoly(img, [paper], (235, 235, 235))
+    cv2.circle(img, (250, 340), 45, (150, 180, 230), -1)              # 아래 변을 가린 손가락 (피부색)
+    m = np.zeros((400, 500), np.uint8)
+    cv2.fillPoly(m, [paper], 1)
+    cv2.circle(m, (250, 340), 45, 0, -1)
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
+    d, _, _ = paper_reference(lab, paper)
+    a = analyze_outline(m)
+    kinds = [n["kind"] for n in classify_notches(lab, m, a["deep"], d)]
+    assert kinds and set(kinds) == {"occluder"}, kinds
+    # 같은 모양의 홈이지만 안이 배경색이면 종이 자체의 모양
+    img2 = np.full((400, 500, 3), (60, 90, 120), np.uint8)
+    cv2.fillPoly(img2, [paper], (235, 235, 235))
+    cv2.circle(img2, (250, 340), 45, (60, 90, 120), -1)
+    lab2 = cv2.cvtColor(img2, cv2.COLOR_BGR2LAB).astype(np.float32)
+    kinds2 = [n["kind"] for n in classify_notches(lab2, m, a["deep"], d)]
+    assert kinds2 and set(kinds2) == {"shape"}, kinds2
+
+
+def test_shrink_when_side_runs_onto_background_object():
+    """사각형 위쪽 변이 옆의 어두운 물체 위로 넘어가면 종이 색 마스크로 줄인다 (d06 같은 경우)."""
+    import cv2 as _cv2
+    from docscan.shape import shrink_check
+    rng = np.random.default_rng(1)
+    n = _cv2.resize(rng.normal(0, 1, (60, 260)).astype(np.float32), (500, 400), interpolation=_cv2.INTER_CUBIC)
+    img = (np.array([40, 70, 110])[None, None] * (1 + 0.3 * n[..., None])).clip(0, 255).astype(np.uint8)
+    cv2.fillPoly(img, [np.array([[0, 0], [500, 0], [500, 90], [0, 90]])], (60, 40, 30))   # 어두운 기기
+    paper = np.array([[80, 90], [420, 90], [420, 360], [80, 360]])
+    cv2.fillPoly(img, [paper], (235, 235, 235))
+    bad = np.array([[80, 40], [420, 40], [420, 360], [80, 360]], np.float64)               # 위로 50px 넘어감
+    lab = cv2.cvtColor(cv2.GaussianBlur(img, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+    from docscan.shape import color_paper_mask
+    q, info = shrink_check(img, lab, bad, color_paper_mask(img, bad))
+    assert q is not None, info
+    assert np.abs(q - paper).max() < 6, (q, info)
