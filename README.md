@@ -39,28 +39,40 @@ AI/SW 심화 · 컴퓨터 비전 미션 제출물. OpenCV 와 NumPy 만으로 �
 
 ## 1. 실행 방법
 
-Python 3.8 이상. 딥러닝 프레임워크와 OCR 라이브러리는 쓰지 않는다.
+Python 3.8 이상 (3.13 에서 확인). 딥러닝 프레임워크와 OCR 라이브러리는 쓰지 않는다.
+
+**모든 실행은 레포 안의 가상환경 `.venv` 에서 한다.** 시스템 Python 에 패키지를 설치하지 않고, 아래 명령은 모두 `.venv/bin/python` 을 직접 부른다 (가상환경을 활성화하지 않아도 된다). `.venv/` 는 `.gitignore` 에 있어 커밋되지 않는다.
 
 ```bash
-pip install -r requirements.txt
+python3 -m venv .venv
 ```
+
+```bash
+.venv/bin/python -m pip install --upgrade pip
+```
+
+```bash
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Windows 는 `python -m venv .venv` 로 만들고, 이 문서의 `.venv/bin/python` 을 `.venv\Scripts\python` 으로 바꿔 쓴다. 활성화해서 쓰고 싶으면 `source .venv/bin/activate` (Windows: `.venv\Scripts\activate`) 뒤에 `python ...` 으로 실행해도 같다.
 
 표준 테스트 이미지 20장(48MB)은 레포에 넣지 않았다. 미션 문서의 공개 URL 에서 받아 `data/images/cv19_01.png ~ cv19_20.png` 로 저장한다.
 
 ```bash
-python scripts/fetch_images.py
+.venv/bin/python scripts/fetch_images.py
 ```
 
 LMS 에서 받은 zip 이 있으면 그 파일을 쓴다.
 
 ```bash
-python scripts/fetch_images.py --zip cv19_test_images.zip
+.venv/bin/python scripts/fetch_images.py --zip cv19_test_images.zip
 ```
 
 10절의 추가 이미지(공개 예제 레포 이미지 약 75MB + DocUNet 벤치마크 원본 사진 344MB)는 따로 받는다. 출처와 라이선스는 [data/extra_sources.csv](data/extra_sources.csv).
 
 ```bash
-python scripts/fetch_extra.py --docunet
+.venv/bin/python scripts/fetch_extra.py --docunet
 ```
 
 ### 문서 스캐너 앱 (GUI)
@@ -68,7 +80,7 @@ python scripts/fetch_extra.py --docunet
 이미지 경로를 주면 바로 동작한다. 경로를 생략하면 입력을 묻는다.
 
 ```bash
-python scanner.py data/images/cv19_08.png
+.venv/bin/python scanner.py data/images/cv19_08.png
 ```
 
 - 창 5개: `1 Original` → `2 Preprocessed` (그레이스케일 + 블러) → `3 Edges` (Canny) → `4 Contours` (후보 윤곽 초록, 최종 사각형 빨강) → `5 Result` (투시 변환 + 적응형 이진화)
@@ -78,13 +90,13 @@ python scanner.py data/images/cv19_08.png
 GUI 가 없는 환경(Colab 등)은 명령줄 인자로 파라미터를 받고 결과를 파일로 저장한다.
 
 ```bash
-python scanner.py data/images/cv19_08.png --no-gui --level 2 --blur 5 --low 50 --high 150 --pdf --out output/demo
+.venv/bin/python scanner.py data/images/cv19_08.png --no-gui --level 2 --blur 5 --low 50 --high 150 --pdf --out output/demo
 ```
 
 ### 웹캠 보드 (선택)
 
 ```bash
-python webcam.py --camera 0
+.venv/bin/python webcam.py --camera 0
 ```
 
 실시간 프레임에 문서 윤곽을 표시하고, `s` 로 현재 프레임을 캡처해 변환 결과를 `output/webcam/` 에 저장, `q` 로 종료한다. macOS 는 터미널에 카메라 권한이 필요할 수 있다.
@@ -92,17 +104,17 @@ python webcam.py --camera 0
 ### 실험 재현
 
 ```bash
-python experiments/evaluate.py      # 20장 x Level 0/1/2 + 규칙 누적 실험 (~2분)
-python experiments/eda.py           # 히스토그램, 경계 그래디언트, 어둡게 만들기
-python experiments/param_grid.py    # 파라미터 딜레마 (1,344 조합, ~4분)
-python experiments/failure_cases.py # 실패 케이스 중간 산출물 + 조정 시도
-python experiments/dewarp_eval.py   # Level 2 곡률 보정
-python experiments/boundary_eval.py # (4차) 배경 위 페이지에 휨/구김을 입혀 경계 곡선 보정 평가
-python experiments/figures_v5.py    # (5차) 마스크 가설 선택, 외곽 유형 판정 (67장)
-python experiments/figures_v6.py    # (6차) 홈 원인 판정(가림/모양) 예시
-python experiments/bonus.py         # 보너스 1~3
-python experiments/evaluate_extra.py # 추가 이미지 171장 검증 (수 분, 10절)
-python -m pytest -q                 # 단위 테스트 24개
+.venv/bin/python experiments/evaluate.py      # 20장 x Level 0/1/2 + 규칙 누적 실험 (~2분)
+.venv/bin/python experiments/eda.py           # 히스토그램, 경계 그래디언트, 어둡게 만들기
+.venv/bin/python experiments/param_grid.py    # 파라미터 딜레마 (1,344 조합, ~4분)
+.venv/bin/python experiments/failure_cases.py # 실패 케이스 중간 산출물 + 조정 시도
+.venv/bin/python experiments/dewarp_eval.py   # Level 2 곡률 보정
+.venv/bin/python experiments/boundary_eval.py # (4차) 배경 위 페이지에 휨/구김을 입혀 경계 곡선 보정 평가
+.venv/bin/python experiments/figures_v5.py    # (5차) 마스크 가설 선택, 외곽 유형 판정 (67장)
+.venv/bin/python experiments/figures_v6.py    # (6차) 홈 원인 판정(가림/모양) 예시
+.venv/bin/python experiments/bonus.py         # 보너스 1~3
+.venv/bin/python experiments/evaluate_extra.py # 추가 이미지 171장 검증 (수 분, 10절)
+.venv/bin/python -m pytest -q                 # 단위 테스트 24개
 ```
 
 ---
@@ -633,7 +645,7 @@ OpenCV 없이 NumPy 로 가우시안 블러를 다섯 가지 방식으로 구현
 | 곡률 예제 | page_dewarp 예제 5장, DewarpNet·DocTr·DocScanner 논문 레포의 입력 예제 10장 | 15장 | Level 2, 학습 기반 결과물과 비교 |
 | DocUNet 벤치마크 | Ma et al., CVPR 2018 논문의 평가용 원본 사진 | 130장 | Level 1 + Level 2 |
 
-`python experiments/evaluate_extra.py` → [results/extra_summary.json](results/extra_summary.json), [results/extra_persp.csv](results/extra_persp.csv), [results/extra_dewarp.csv](results/extra_dewarp.csv)
+`.venv/bin/python experiments/evaluate_extra.py` → [results/extra_summary.json](results/extra_summary.json), [results/extra_persp.csv](results/extra_persp.csv), [results/extra_dewarp.csv](results/extra_dewarp.csv)
 
 ### 10.1 원근 예제: 처음 보는 26장에서 25장 성공
 
