@@ -244,8 +244,9 @@ def upsample_mask(mask_small: np.ndarray, shape) -> np.ndarray:
 
 
 def boundary_warp(image_bgr: np.ndarray, quad, mask_full: np.ndarray, size, interp=cv2.INTER_LINEAR,
-                  sides=("top", "bottom", "left", "right"), allow_hinge: bool = False):
+                  sides=("top", "bottom", "left", "right"), allow_hinge: bool = False, border=255):
     mx, my, info = boundary_maps(image_bgr.shape, quad, mask_full, size, sides=sides, allow_hinge=allow_hinge)
     # 사진 밖을 읽는 곳(화면 밖으로 나간 종이)은 흰색으로 채운다 (가장자리 반복은 줄무늬를 만든다).
-    out = cv2.remap(image_bgr, mx, my, interp, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
+    bv = (border,) * 3 if image_bgr.ndim == 3 else border
+    out = cv2.remap(image_bgr, mx, my, interp, borderMode=cv2.BORDER_CONSTANT, borderValue=bv)
     return out, info

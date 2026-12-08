@@ -43,6 +43,8 @@ class ScanResult:
     refine_info: dict = field(default_factory=dict)
     boundary_info: dict = field(default_factory=dict)
     expand_info: dict = field(default_factory=dict)
+    clean: np.ndarray | None = None  # (7차) 후처리한 컬러 (그림자·배경·구김·노이즈 제거, 선명화, 여백 자르기)
+    enhance_info: object = None
     steps: dict = field(default_factory=dict)  # 시각화용 중간 산출물 (작업 좌표)
     candidates: list = field(default_factory=list)
 
@@ -122,9 +124,11 @@ def _boundary_step(image_bgr, small, s, quad, mask_small, wr):
     # 더 정확히 재므로, 라인이 모자라 곡면을 못 쓸 때(그림, 전단지)만 쓴다. (합성 실험: 13.3절)
     n_lines = len(text_lines(scan_binarize(wr)))
     sides = ("left", "right") if n_lines >= 4 else ("top", "bottom", "left", "right")
-    out, info = boundary_warp(image_bgr, quad, upsample_mask(m01, image_bgr.shape), (wr.shape[1], wr.shape[0]),
-                              sides=sides)
-    info.update(applied=True, iou=round(iou, 3), n_lines=n_lines, sides=list(sides))
+    mfull = upsample_mask(m01, image_bgr.shape)
+    out, info = boundary_warp(image_bgr, quad, mfull, (wr.shape[1], wr.shape[0]), sides=sides)
+    pw, _ = boundary_warp(mfull * 255, quad, mfull, (wr.shape[1], wr.shape[0]), interp=cv2.INTER_NEAREST,
+                          sides=sides, border=0)
+    info.update(applied=True, iou=round(iou, 3), n_lines=n_lines, sides=list(sides), paper_w=(pw > 127).astype(np.uint8))
     return out, info
 
 
@@ -133,7 +137,8 @@ BOUNDARY_BOW_SLACK = 0.05  # 처짐 측정 잡음 (같은 이미지 재측정 �
 
 
 def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, high: int = 150,
-         aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES) -> ScanResult:
+         aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES,
+         enhance_output: bool = True) -> ScanResult:
     """이미지 한 장을 지정 레벨까지 처리한다."""
     small, s = resize_max(image_bgr, WORK_SIDE)
     quad_s, stage, sup, valid, reason, steps, cands = detect_quad(small, level, blur_k, low, high, rules)
@@ -159,6 +164,7 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
     warped, _ = warp(image_bgr, quad, mode=aspect_mode)
     # 출력이 너무 크면 줄인다 (긴 변 2000px)
     wr, _ = resize_max(warped, 2000)
+    paper_w = _paper_in_warped(image_bgr, s, quad, steps.get("paper_mask"), wr.shape, aspect_mode)
     if level >= 2:
         wb, binfo = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
         if binfo.get("applied"):
@@ -171,6 +177,8 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
             else:
                 binfo["accepted"] = True
                 wr = wb
+                paper_w = binfo.pop("paper_w", None)
+        binfo.pop("paper_w", None)  # 거부됐으면 버린다 (결과 기록에 큰 배열을 남기지 않음)
         res.boundary_info = binfo
     res.warped = wr
     binary = scan_binarize(wr)
@@ -193,7 +201,22 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
             res.dewarp_info = {"applied": False, "reason": "already_straight_or_unmeasurable"}
     res.straight_after = straightness(binary)
     res.scan = binary
+    if enhance_output and level >= 1:
+        # 판정(처짐 등)은 위의 이진화로 끝났다. 출력만 후처리한다.
+        from .enhance import enhance
+        res.clean, res.scan, res.enhance_info = enhance(res.warped, paper_mask=paper_w)
     return res
+
+
+def _paper_in_warped(image_bgr, s, quad, mask_small, shape, aspect_mode):
+    """고른 종이 마스크를 펴진 결과 좌표로 옮긴다 (원근 변환만). 화면 밖은 종이 아님(0)."""
+    if mask_small is None:
+        return None
+    from .boundary import upsample_mask
+    m = upsample_mask((mask_small > 0).astype(np.uint8), image_bgr.shape)
+    mw, _ = warp(m * 255, quad, mode=aspect_mode, interp=cv2.INTER_NEAREST, border=0)
+    mw = cv2.resize(mw, (shape[1], shape[0]), interpolation=cv2.INTER_NEAREST)
+    return (mw > 127).astype(np.uint8)
 
 
 def draw_quad(image_bgr: np.ndarray, quad, color=(0, 0, 255), thickness: int = 3) -> np.ndarray:

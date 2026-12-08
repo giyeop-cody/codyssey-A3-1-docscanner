@@ -311,3 +311,40 @@ def test_shrink_when_side_runs_onto_background_object():
     q, info = shrink_check(img, lab, bad, color_paper_mask(img, bad))
     assert q is not None, info
     assert np.abs(q - paper).max() < 6, (q, info)
+
+
+def _text_page(h=700, w=500):
+    img = np.full((h, w, 3), 245, np.uint8)
+    for i, y in enumerate(range(80, h - 60, 30)):
+        cv2.putText(img, "scan text line %d" % i, (50, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (20, 20, 20), 2, cv2.LINE_AA)
+    ink = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 128
+    return img, ink
+
+
+def test_enhance_removes_shadow_and_crease_but_keeps_text():
+    """(7차) 진한 그림자와 옅은 구김 선은 지우고 글자는 남긴다."""
+    from docscan.enhance import enhance
+    img, ink = _text_page()
+    d = img.astype(np.float32)
+    d[:, :200] *= 0.45                                                     # 왼쪽 그림자
+    cv2.line(d, (0, 650), (499, 40), (215, 215, 215), 2)                   # 옅은 구김 선 (반사율 ~0.88)
+    clean, binary, info = enhance(d.clip(0, 255).astype(np.uint8), crop=False)
+    g = cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY)
+    far = cv2.dilate(ink.astype(np.uint8), np.ones((9, 9), np.uint8)) == 0
+    assert g[far].mean() > 245 and g[far].std() < 12        # 그림자·구김이 남지 않은 흰 종이
+    assert ((binary == 0) & ink).sum() / ink.sum() > 0.9     # 글자는 남는다
+
+
+def test_enhance_clears_border_background_and_crops_margin():
+    """(7차) 종이 마스크 밖의 테두리 배경은 지우고, 빈 여백은 잘라낸다 (글자는 잘리지 않음)."""
+    from docscan.enhance import enhance
+    img, ink = _text_page()
+    paper = np.ones(img.shape[:2], np.uint8)
+    paper[:, :30] = 0
+    img[:, :30] = (40, 90, 140)                                            # 왼쪽 나뭇결 띠
+    clean, binary, info = enhance(img, paper_mask=paper, crop=True)
+    assert info.crop is not None
+    x0, y0, x1, y1 = info.crop
+    ys, xs = np.nonzero(ink)
+    assert x0 <= xs.min() and y0 <= ys.min() and x1 > xs.max() and y1 > ys.max()
+    assert x0 >= 30 or (binary[:, :30 - x0] == 255).all()   # 배경 띠는 남지 않는다

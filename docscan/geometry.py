@@ -135,7 +135,7 @@ def output_size(quad, image_shape=None, mode: str = "auto") -> tuple[int, int]:
     return max(int(round(new_h * r)), 1), max(new_h, 1)
 
 
-def warp(image, quad, size=None, mode: str = "auto", interp=cv2.INTER_LINEAR):
+def warp(image, quad, size=None, mode: str = "auto", interp=cv2.INTER_LINEAR, border=None):
     """getPerspectiveTransform + warpPerspective (backward mapping, 이중선형 보간)."""
     quad = order_points(quad)
     if size is None:
@@ -143,6 +143,8 @@ def warp(image, quad, size=None, mode: str = "auto", interp=cv2.INTER_LINEAR):
     w, h = size
     dst = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], dtype=np.float32)
     H = cv2.getPerspectiveTransform(quad, dst)
+    if border is not None:  # 상수로 채움 (마스크를 옮길 때: 화면 밖 = 0)
+        return cv2.warpPerspective(image, H, (w, h), flags=interp, borderMode=cv2.BORDER_CONSTANT, borderValue=border), H
     return cv2.warpPerspective(image, H, (w, h), flags=interp, borderMode=cv2.BORDER_REPLICATE), H
 
 

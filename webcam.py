@@ -53,6 +53,8 @@ def main(argv=None) -> int:
             if res.scan is not None:
                 cv2.imwrite(os.path.join(args.out, f"scanned_{ts}.png"), res.scan)
                 cv2.imwrite(os.path.join(args.out, f"warped_{ts}.jpg"), res.warped)
+                if res.clean is not None:
+                    cv2.imwrite(os.path.join(args.out, f"clean_{ts}.jpg"), res.clean)
                 print("saved:", ts, res.stage)
             else:
                 print("문서를 찾지 못했습니다:", res.reason)
