@@ -21,6 +21,8 @@ AI/SW 심화 · 컴퓨터 비전 미션 제출물. OpenCV 와 NumPy 만으로 �
 
 **10차 (19절).** 텍스트 라인 곡면 펴기가 '처짐 > 2' 조건 때문에 실제 사진에서 거의 켜지지 않았다 (물결·다단 편집은 처짐이 작게 재진다). 켜는 기준을 **라인 단위 교차검증 이득**(보지 않은 라인에서 '펴지 않음'보다 곧은가)으로 바꾸고, 라인이 없는 곳의 외삽을 제한했다. 채택이 page_dewarp 6 → **12/15**, DocUNet 페이지 전체 76장 중 **47장**(예전 조건으로 켜질 수 있던 것 19장)이 됐다. 합성 물결 곡률의 잔차는 3.56 → **0.47 px** 다.
 
+**안드로이드 포팅 1단계 (20절).** 검출(Level 0/1, GrabCut 영역 단계), 원본 해상도 정밀화, 원근 변환, 기본 후처리(그림자·배경 띠·테두리 물체·구김·노이즈 제거, 선명화, 여백 자르기)를 Kotlin + OpenCV Java API 로 옮기고, 촬영·갤러리·꼭짓점 수정·JPG/PDF 저장 앱을 만들었다 (`android/`). PC JVM 에서 같은 OpenCV 버전(4.9)의 Python 과 비교해 20/20장 모두 같은 단계가 고른 같은 사각형(꼭짓점 차이 최대 0.2 px)이고, 후처리는 같은 입력에서 픽셀 단위로 같다. 앱 APK 는 이 환경에서 Android SDK 를 받을 수 없어 빌드하지 못했다: Android Studio 에서 `android/` 를 열어 빌드한다 (20.4절).
+
 **표준 20장 조건별 성공률** (최종 Level 2, 공식 정답 기준. 교정 정답·레벨별 비교는 [6.1절](#61-테스트-결과-요약))
 
 | 조건 | 성공 | 성공률 |
@@ -56,6 +58,7 @@ AI/SW 심화 · 컴퓨터 비전 미션 제출물. OpenCV 와 NumPy 만으로 �
 17. [8차 개선: 남은 문제, 유형 자동 진단, 규칙별 검출 기법과 이론](#17-8차-개선-남은-문제-유형-자동-진단-규칙별-검출-기법과-이론)
 18. [9차 개선: 콜라주 분할, 명함 인쇄 보존, 외부 데이터셋 후처리](#18-9차-개선-콜라주-분할-명함-인쇄-보존-외부-데이터셋-후처리)
 19. [10차 개선: 텍스트 라인 펴기가 거의 켜지지 않던 문제](#19-10차-개선-텍스트-라인-펴기가-거의-켜지지-않던-문제)
+20. [안드로이드 포팅 1단계 (Kotlin + OpenCV)](#20-안드로이드-포팅-1단계-kotlin--opencv)
 
 ---
 
@@ -124,6 +127,22 @@ GUI 가 없는 환경(Colab 등)은 명령줄 인자로 파라미터를 받고 �
 
 실시간 프레임에 문서 윤곽을 표시하고, `s` 로 현재 프레임을 캡처해 변환 결과를 `output/webcam/` 에 저장, `q` 로 종료한다. macOS 는 터미널에 카메라 권한이 필요할 수 있다.
 
+### 안드로이드 앱 (1단계, 20절)
+
+Android Studio 에서 `android/` 폴더를 연다 (JDK 17, Android SDK 35). SDK 경로가 `local.properties` 에 생기면 `:app` 모듈이 포함되고, 실행 버튼으로 기기에 설치된다. 명령줄에서는:
+
+```bash
+cd android && ./gradlew :app:assembleDebug
+```
+
+알고리즘 코어는 SDK 없이 PC 에서 검증한다 (OpenCV 4.9, openpnp):
+
+```bash
+cd android && ./gradlew :core:test :verify:installDist
+android/verify/build/install/verify/bin/verify output/android/kotlin.jsonl output/android/kt data/images/cv19_*.png
+.venv/bin/python experiments/android_parity.py compare python49   # Python(OpenCV 4.9) 기준값과 꼭짓점 비교
+```
+
 ### 실험 재현
 
 ```bash
@@ -141,6 +160,7 @@ GUI 가 없는 환경(Colab 등)은 명령줄 인자로 파라미터를 받고 �
 .venv/bin/python experiments/enhance_extra.py # (9차) DocUNet 130장 + page_dewarp 15장 후처리 (~12분)
 .venv/bin/python experiments/dewarp_v10.py    # (10차) 텍스트 라인 펴기 채택 기준 비교 그림
 .venv/bin/python experiments/export_extra.py  # (10차) 원본|최종 비교 이미지 165장 -> output/compare/
+.venv/bin/python experiments/android_parity.py ref # (20절) 안드로이드 포팅 비교 기준값 (compare, enhance 도 있음)
 .venv/bin/python experiments/bonus.py         # 보너스 1~3
 .venv/bin/python experiments/evaluate_extra.py # 추가 이미지 171장 검증 (수 분, 10절)
 .venv/bin/python -m pytest -q                 # 단위 테스트 34개
@@ -186,6 +206,12 @@ results/                 실험 결과 CSV/JSON
 figures/                 보고서 그림
 output/                  20장 최종 결과물 (단계 몽타주, 펴진 컬러, 이진화 스캔본, Level 2 성공 10장 PDF)
 output/compare/          (10차) 원본 | 최종 결과 비교 이미지: cv19 20장, page_dewarp 15장, DocUNet 130장 (index.csv 에 단계·펴기·진단 기록)
+android/                 (20절) 안드로이드 포팅 1단계 (Gradle)
+  core/                  알고리즘 코어: Kotlin + OpenCV Java API (Preprocess, Geometry, Detect, Region, Refine, Enhance, Pipeline)
+                         src/cv4, src/cv5 = OpenCV 4/5 호환층 (OpenCV 5 는 윤곽선·기하 함수를 Geometry 로 옮겼다)
+  verify/                PC 검증 CLI (꼭짓점·시간 JSON, --parity 후처리 비교, --debug 후보 목록)
+  app/                   앱: 촬영·갤러리·공유 받기, 꼭짓점 끌어서 수정, 컬러/흑백/보정 없음, JPG·PDF 저장, 공유
+output/android/          (20절) Python / Kotlin 꼭짓점 JSON 과 비교표 (parity_*.csv)
 docs/design.md           설계 문서 (기법·수식·가설)
 tests/                   단위 테스트
 ```
@@ -1473,3 +1499,67 @@ $$e_{\text{flat}} = \operatorname{mean}_j \operatorname{median}_i |y_{ij} - \ope
 | 가로 방향 휨(세로줄이 휘는 것)은 여전히 펴지 않는다 | 곡면은 세로 변위만 모델링한다 (7.2절). 세로 구조(단 경계, 표 세로선)로 가로 변위를 맞추는 시도는 2차에 이득이 없었다 |
 | 단마다 휨이 다른 접힌 잡지 | 곡면 하나가 페이지 전체를 덮어, 접힌 선에서 기울기가 꺾이는 것을 매끈하게 근사한다 (P ≤ 6). 접힌 면별 펴기는 6차에 시도해 이득이 없었다 (15.4) |
 | 실제 사진의 정답 변위가 없다 | DocUNet 정답 스캔과 MS-SSIM·LD 로 비교하지 않았다 (10.2). 숫자는 합성 정답과 교차검증 이득, 눈 확인이다 |
+
+---
+
+## 20. 안드로이드 포팅 1단계 (Kotlin + OpenCV)
+
+"앱으로 포팅"을 단계로 나눴다. 1단계는 **검출 · 펴기 · 기본 후처리 · 앱 화면**이고, 휴대폰에서 같은 결과가 나오는지가 핵심이라 Python 을 기준값으로 두고 PC 에서 먼저 맞췄다.
+
+### 20.1 범위와 구조
+
+| Python (`docscan/`) | Kotlin (`android/core/`) | 1단계 |
+|---|---|---|
+| preprocess.py | Preprocess.kt | 회색조, 블러, 배경 나누기, 적응형 이진화 |
+| geometry.py | Geometry.kt | 꼭짓점 정렬, Zhang–He 종횡비, 원근 변환, 사각형 검증 |
+| detect.py | Detect.kt | Level 0 윤곽선, 게이트(지지율 + 색 대비), 폴백(평탄화 2종, 마스크, Hough, LSD) |
+| region.py, detect.region_stage | Region.kt | GrabCut 종이 마스크, 마스크 → 사각형, 변 재적합, IoU 재순위 (3회) |
+| refine.py | Refine.kt | 원본 해상도 변 정밀화 (법선 기울기 최대 + Huber 직선) |
+| enhance.py (일부) | Enhance.kt | 조명 추정, 배경 띠, 테두리 물체, 반사율, 글자/구김/노이즈 히스테리시스, 흐린 글씨 완화, 대비, 언샤프, 이진 스캔본, 여백 자르기 |
+| pipeline.py (Level 0/1) | Pipeline.kt | 단계형 검출 → 정밀화 → 원근 변환 → 후처리, 손으로 고친 꼭짓점으로 다시 펴기(`render`) |
+
+- `android/core` 는 Android 에 의존하지 않는 Kotlin 과 OpenCV Java API(`org.opencv.*`)만 쓴다. 같은 소스를 PC(JVM, OpenCV 4.9 `org.openpnp:opencv`)와 앱(OpenCV 5.1 AAR)이 함께 컴파일한다.
+- 숫자를 Python 과 똑같이 내려고 맞춘 것: NumPy `round`(짝수 반올림), `astype(uint8)`(버림), `percentile`(선형 보간), 안정 정렬, `median`, k-means·GrabCut 전에 `setRNGSeed(0)`. 이 중 하나만 달라도 게이트 근처 후보의 순위가 바뀐다.
+
+### 20.2 PC 검증 결과 (표준 20장)
+
+**꼭짓점** (`output/android/parity_*.csv`, Python 은 같은 설정 = Level 1 + 정밀화, 외곽 유형 판정 제외)
+
+| 비교 | 같은 단계·같은 사각형 | 꼭짓점 차이 |
+|---|---|---|
+| Kotlin (OpenCV 4.9) vs Python (OpenCV **4.9**) | **20/20** | 최대 0.2 px, 중앙값 0.01 px |
+| Kotlin (OpenCV 4.9) vs Python (OpenCV 5.1, 레포 기준) | 18/20 | 10, 20 만 다름 |
+
+10 과 20 의 차이는 포팅 오류가 아니라 **OpenCV 버전에 따른 GrabCut 차이**다. 20 에서 같은 입력·같은 시작 사각형으로 GrabCut 마스크를 비교하면 Python 4.9 와 Kotlin 4.9 는 IoU 1.0 으로 같고, Python 5.1 과 4.9 는 IoU 0.55 다. 두 장 모두 정답 꼭짓점을 정의할 수 없는 사진이라(4.3절) 성공 수는 그대로다: 공식 정답 10/20, 교정 정답 16/20 (Python 5.1, Python 4.9, Kotlin 모두 같음).
+
+**후처리** (`output/android/parity_enhance.csv`): Kotlin 이 만든 펴진 영상과 종이 마스크를 Python `enhance` 에 같은 설정(칠해진 면·진단·검은 섬 끔)으로 넣으면 20/20장에서 결과 크기, 컬러(픽셀 차이 0), 이진 스캔본(100% 일치)이 같다.
+
+**시간** (PC JVM, 4코어, 긴 변 1000 검출): 검출 중앙값 1.25 s (최대 4.6 s, GrabCut 3회), 정밀화 17 ms, 원근 변환 6 ms, 후처리 0.16 s. 같은 설정 Python 의 검출 + 정밀화는 1.48 s. 휴대폰에서는 더 느릴 것이고 아직 재지 않았다.
+
+단위 테스트(`android/core/src/test`): 꼭짓점 정렬, 사각형 검증, 합성 사진(어두운 책상 위 기운 종이 + 글자 줄)에서 꼭짓점 오차 3 px 미만.
+
+### 20.3 OpenCV 버전
+
+- 앱은 Python 기준 구현과 같은 **OpenCV 5.1.0** (Maven Central `org.opencv:opencv:5.1.0`, AAR 에 arm64-v8a · armeabi-v7a · x86 · x86_64 네이티브 라이브러리)을 쓴다. 10, 20 같은 GrabCut 차이를 피하기 위해서다.
+- OpenCV 5 는 `contourArea`, `arcLength`, `approxPolyDP`, `convexHull`, `minAreaRect`, `boxPoints`, `getPerspectiveTransform`, `DIST_L2` 를 `Imgproc` 에서 `org.opencv.geometry.Geometry` 로 옮겼다. 코어는 이 함수들을 `Cv` 호환층으로만 부르고, `src/cv4`(PC 검증)와 `src/cv5`(앱) 중 하나를 붙여 컴파일한다.
+- PC 에서 쓸 수 있는 OpenCV Java 라이브러리(openpnp)는 4.9 가 마지막이라, 5.1 로는 **실행 검증을 하지 못했다**. 대신 5.1 AAR 의 `classes.jar` 로 코어를 컴파일해 API 가 맞는지 확인했다 (`gradle :core:compileKotlin -Pcv=5 -PopencvJar=<classes.jar>`).
+
+### 20.4 앱 (`android/app`)
+
+- **입력**: 촬영(시스템 카메라 앱에 맡겨 CAMERA 권한 불필요), 갤러리(사진 선택기), 다른 앱에서 '공유'로 받은 사진. EXIF 회전을 적용하고 긴 변 3000 px 로 줄여 읽는다 (원본 해상도 정밀화의 메모리).
+- **처리**: 백그라운드 코루틴에서 `Pipeline.scan`. 화면 위쪽에 원본과 찾은 사각형, 아래쪽에 결과를 보인다. 확신이 낮으면(게이트 미달) 상태 줄에 알린다.
+- **꼭짓점 수정**: 꼭짓점을 끌어 고치고 '꼭짓점 적용'을 누르면 `Pipeline.render` 로 다시 편다. 화면 밖 꼭짓점도 사진 바깥 여백까지 끌 수 있다. 손으로 고친 사각형에는 검출의 종이 마스크가 맞지 않으므로 배경 띠는 색으로 추정한다.
+- **출력**: 컬러(후처리) / 흑백(이진 스캔본) / 보정 없음(원근 변환만). JPG 는 `Pictures/DocScan`, PDF 는 `Download/DocScan` 에 저장하고(MediaStore, 저장소 권한 불필요, Android 10 이상), 공유할 수 있다.
+- **검증 한계**: 이 환경에서는 Google Maven(dl.google.com)이 막혀 Android Gradle 플러그인과 AndroidX 를 받을 수 없었다. 그래서 APK 를 만들거나 에뮬레이터에서 돌려 보지 못했다. 앱 소스는 Android API 35 프레임워크(Robolectric `android-all`) + OpenCV 5.1 `classes.jar` + AndroidX 최소 스텁으로 **컴파일 검사만** 통과시켰다. 레이아웃·리소스·매니페스트는 Android Studio 빌드에서 처음 확인된다.
+
+빌드: Android Studio(Ladybug 이상)에서 `android/` 열기 → SDK 35 · JDK 17 → 실행. Android Gradle 플러그인 8.7.3, Kotlin 2.0.21, Gradle 8.14.3 (래퍼 포함). `:app` 모듈은 SDK 가 있을 때만 포함되므로, SDK 가 없는 PC 에서도 `:core`, `:verify` 는 빌드된다.
+
+### 20.5 다음 단계 (아직 옮기지 않은 것)
+
+| 단계 | 내용 | Python |
+|---|---|---|
+| 2 | 외곽 유형 판정과 종이 전체로 넓히기 (화면 밖, 접힘, 가림, 모서리) | shape.py (5·6차) |
+| 2 | 경계 곡선 보정, 텍스트 라인 곡면 펴기 (Level 2, 교차검증 채택) | boundary.py, dewarp.py (4·10차) |
+| 3 | 칠해진 면·표 칸 음영 보존, 검은 섬, 그림 위주 모드, 열화 유형 진단 | enhance.py, cells.py, diagnose.py (7~9차) |
+| 3 | 콜라주 패널 분할, 여러 쪽 PDF | multi.py (9차) |
+| - | 휴대폰에서 시간·메모리 측정, 실시간 미리보기(CameraX 프레임에서 Level 0 만) | - |
