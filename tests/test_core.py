@@ -427,3 +427,19 @@ def test_diagnose_types_on_synthetic_degradations():
     t_bl = enhance(blurry, crop=False)[2].types
     assert not {"shadow", "noise", "blur"} & set(clean)
     assert "shadow" in t_sh and "noise" in t_no and "blur" in t_bl
+
+
+def test_border_objects_keeps_printed_corner_on_paper():
+    """(9차) 종이 마스크 안의 색 덩어리라도 안쪽 경계가 직선 하나면 인쇄 장식(명함 모서리)으로 남기고,
+    휜 윤곽(손가락 같은 둥근 덩어리)은 물체로 지운다."""
+    from docscan.enhance import border_objects, estimate_background
+    img, ink = _text_page()
+    img = img.copy()
+    h, w = img.shape[:2]
+    cv2.fillPoly(img, [np.array([[w - 150, 0], [w, 0], [w, 150]], np.int32)], (180, 60, 20))   # 인쇄된 삼각형
+    cv2.circle(img, (0, h // 2), 70, (120, 150, 215), -1)                                       # 손가락 끝
+    _, shade, _ = estimate_background(img)
+    r = img.astype(np.float32) / np.maximum(shade, 1)
+    obj = border_objects(img, r, paper=np.ones((h, w), np.uint8))
+    assert obj[20, w - 20] == 0
+    assert obj[h // 2, 20] == 1

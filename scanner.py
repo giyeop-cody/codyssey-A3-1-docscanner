@@ -99,6 +99,8 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default="output/app", help="결과 저장 폴더")
     ap.add_argument("--no-gui", action="store_true", help="창 없이 결과만 저장 (Colab 등)")
     ap.add_argument("--pdf", action="store_true", help="결과를 PDF 로도 저장 (보너스3)")
+    ap.add_argument("--no-split", action="store_true",
+                    help="(9차) 콜라주(여러 사진을 이어 붙인 영상)를 패널마다 나눠 스캔하지 않는다")
     ap.add_argument("--no-enhance", action="store_true",
                     help="후처리(그림자·배경·구김·노이즈 제거, 선명화, 여백 자르기)를 끄고 예전 이진화만 쓴다")
     args = ap.parse_args(argv)
@@ -109,6 +111,21 @@ def main(argv=None) -> int:
         print(f"이미지를 읽을 수 없습니다: {path}", file=sys.stderr)
         return 1
     stem = os.path.splitext(os.path.basename(path))[0]
+    if args.no_gui and not args.no_split:
+        from docscan.multi import split_panels
+        boxes = split_panels(image)
+        if len(boxes) > 1:   # (9차) 콜라주: 이음선으로 나눈 패널마다 따로 스캔한다
+            print(f"collage: {len(boxes)} panels")
+            ok = 0
+            for i, (x0, y0, x1, y1) in enumerate(boxes, 1):
+                sub = image[y0:y1, x0:x1].copy()
+                r = scan(sub, args.level, odd(args.blur), args.low, args.high, aspect_mode=args.aspect,
+                         enhance_output=not args.no_enhance)
+                print(f"panel {i} box=({x0},{y0},{x1},{y1}) stage={r.stage} valid={r.valid} reason={r.reason}")
+                ok += r.scan is not None
+                for p in save_outputs(sub, r, args.out, f"{stem}_p{i}", pdf=args.pdf):
+                    print("saved:", p)
+            return 0 if ok else 2
     if args.no_gui:
         res = scan(image, args.level, odd(args.blur), args.low, args.high, aspect_mode=args.aspect,
                    enhance_output=not args.no_enhance)

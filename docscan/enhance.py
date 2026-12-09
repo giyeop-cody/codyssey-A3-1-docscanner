@@ -59,6 +59,8 @@ OBJ_CHROMA = 0.25     # 테두리 물체: 상대 채도 (max-min)/max 문턱
 OBJ_WHITE = 0.3       # 테두리 물체: 창 안 '종이 흰색'(반사율 > 0.85) 비율이 이보다 낮으면 종이가 아니다
 OBJ_WIN = 0.02        # 창 크기 (긴 변 비율, 밀도 창은 그 2배)
 OBJ_MIN = 0.002       # 최소 면적 (화면 비율)
+OBJ_PAPER = 0.95      # 인쇄 장식으로 보려면 덩어리의 이 비율 이상이 종이 마스크 안
+OBJ_LINE = 0.03       # 인쇄 장식: 테두리 아닌 경계의 직선 잔차(90% 분위) / 경계 길이
 
 
 @dataclass
@@ -270,7 +272,7 @@ def border_background(bg: np.ndarray, dist: float = BG_DIST, band: float = BG_BA
     return out
 
 
-def border_objects(img: np.ndarray, r: np.ndarray, scale: float = 0.25) -> np.ndarray:
+def border_objects(img: np.ndarray, r: np.ndarray, scale: float = 0.25, paper: np.ndarray | None = None) -> np.ndarray:
     """dewarp 뒤 화면 테두리로 들어온 '문서 아닌 물체'(손, 판, 클립, 돌 무늬 바닥) 마스크.
 
     두 단서를 쓴다. 둘 다 조명에 불변이라 그림자는 걸리지 않는다.
@@ -279,6 +281,8 @@ def border_objects(img: np.ndarray, r: np.ndarray, scale: float = 0.25) -> np.nd
       - 반사율 r 에서 '종이 흰색' 픽셀의 넓은 창 비율: 종이는 글자가 빽빽해도 창(긴 변의 2·OBJ_WIN)의
         절반 넘게가 흰 바탕이다 (20장 안쪽 1% 분위 0.33~0.66). 키보드·클립·어두운 판은 이 비율이 낮다.
     테두리에 닿은 덩어리만 물체로 본다. 색 덩어리가 마주 보는 두 변에 다 닿으면 문서의 색 띠로 보고 남긴다.
+    (9차) 종이 마스크(paper) 안에 있고(OBJ_PAPER 이상), 화면 테두리가 아닌 쪽 경계가 '직선 하나'인 덩어리는
+    인쇄된 모서리 장식(명함의 파란 삼각형)으로 보고 남긴다. 집게·손가락의 윤곽은 꺾이거나 휜다.
     """
     h, w = img.shape[:2]
     sw, sh = max(8, int(w * scale)), max(8, int(h * scale))
@@ -302,9 +306,31 @@ def border_objects(img: np.ndarray, r: np.ndarray, scale: float = 0.25) -> np.nd
                 continue
             if need_one_side and ((l and rr) or (t and b)):
                 continue
-            out[cc == i] = 1
+            comp = (cc == i).astype(np.uint8)
+            if paper is not None and _printed_corner(comp, paper):
+                continue
+            out[comp > 0] = 1
     out = cv2.dilate(out, np.ones((3, 3), np.uint8))
     return cv2.resize(out, (w, h), interpolation=cv2.INTER_NEAREST)
+
+
+def _printed_corner(comp: np.ndarray, paper: np.ndarray) -> bool:
+    """종이 위에 인쇄된 모서리 장식인가: 종이 마스크 안 + 테두리 아닌 경계가 직선 하나 (총 최소제곱 직선의
+    잔차 90% 분위 / 경계 길이 < OBJ_LINE)."""
+    sh, sw = comp.shape
+    ps = cv2.resize(paper.astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST)
+    if ps[comp > 0].mean() < OBJ_PAPER:
+        return False
+    cs, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    pts = max(cs, key=len)[:, 0].astype(np.float32)
+    b = 2
+    pts = pts[(pts[:, 0] > b) & (pts[:, 1] > b) & (pts[:, 0] < sw - 1 - b) & (pts[:, 1] < sh - 1 - b)]
+    if len(pts) < 10:
+        return False
+    vx, vy, x0, y0 = cv2.fitLine(pts, cv2.DIST_L2, 0, 0.01, 0.01).ravel()
+    res = np.abs((pts[:, 0] - x0) * vy - (pts[:, 1] - y0) * vx)
+    length = np.ptp((pts[:, 0] - x0) * vx + (pts[:, 1] - y0) * vy)
+    return bool(length > 0 and np.percentile(res, 90) < OBJ_LINE * length)
 
 
 def border_from_paper_mask(paper: np.ndarray, grow: float = EDGE_GROW) -> np.ndarray:
@@ -347,7 +373,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     # 3. 그림자 제거: 반사율 r = I / B (채널마다). 배경 띠 위의 B 는 종이가 아니므로 쓰지 않는다.
     r = img.astype(np.float32) / np.maximum(shade, 1.0)
     if remove_border:
-        obj = border_objects(img, r)
+        obj = border_objects(img, r, paper=paper_mask)
         info.objects_frac = float(obj.mean())
         border = border | obj
     info.border_frac = float(border.mean())
