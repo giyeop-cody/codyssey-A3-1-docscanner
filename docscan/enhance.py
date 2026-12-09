@@ -53,6 +53,10 @@ DARK_FILL = 0.5     # 이보다 어두운 면은 이진 스캔본에서 검게 �
 FILL_MAX = 0.2      # 이보다 큰(면적 비율) 덩어리는 면이 아니다 (콜라주의 다른 종이, 배경)
 FILL_EDGE = 0.4     # 면 후보 둘레 중 찾은 경계와 겹쳐야 하는 비율
 TONE_MIN = 0.03      # 면 색이 종이보다 이만큼(가장 어두운 채널 기준) 어두워야 면으로 그린다
+OBJ_CHROMA = 0.25     # 테두리 물체: 상대 채도 (max-min)/max 문턱
+OBJ_WHITE = 0.3       # 테두리 물체: 창 안 '종이 흰색'(반사율 > 0.85) 비율이 이보다 낮으면 종이가 아니다
+OBJ_WIN = 0.02        # 창 크기 (긴 변 비율, 밀도 창은 그 2배)
+OBJ_MIN = 0.002       # 최소 면적 (화면 비율)
 
 
 @dataclass
@@ -62,6 +66,7 @@ class EnhanceInfo:
     speckles: int = 0                  # 지운 점 노이즈 덩어리 수
     crop: tuple | None = None          # (x0, y0, x1, y1), 원래 크기 기준
     fill_frac: float = 0.0             # 칠해진 면으로 살린 면적 비율
+    objects_frac: float = 0.0          # 테두리 물체(손, 판, 클립, 무늬 바닥)로 지운 면적 비율
     cells: int = 0                     # 표 칸 음영으로 살린 칸 수
     notes: list = field(default_factory=list)
 
@@ -261,6 +266,43 @@ def border_background(bg: np.ndarray, dist: float = BG_DIST, band: float = BG_BA
     return out
 
 
+def border_objects(img: np.ndarray, r: np.ndarray, scale: float = 0.25) -> np.ndarray:
+    """dewarp 뒤 화면 테두리로 들어온 '문서 아닌 물체'(손, 판, 클립, 돌 무늬 바닥) 마스크.
+
+    두 단서를 쓴다. 둘 다 조명에 불변이라 그림자는 걸리지 않는다.
+      - 상대 채도 (max-min)/max: 무채색 그림자는 세 채널을 같은 배율로 줄이므로 값이 그대로다.
+        종이·검은 글씨는 0 근처, 손·파란 판·플라스틱 클립은 크다.
+      - 반사율 r 에서 '종이 흰색' 픽셀의 넓은 창 비율: 종이는 글자가 빽빽해도 창(긴 변의 2·OBJ_WIN)의
+        절반 넘게가 흰 바탕이다 (20장 안쪽 1% 분위 0.33~0.66). 키보드·클립·어두운 판은 이 비율이 낮다.
+    테두리에 닿은 덩어리만 물체로 본다. 색 덩어리가 마주 보는 두 변에 다 닿으면 문서의 색 띠로 보고 남긴다.
+    """
+    h, w = img.shape[:2]
+    sw, sh = max(8, int(w * scale)), max(8, int(h * scale))
+    im = cv2.resize(img, (sw, sh), interpolation=cv2.INTER_AREA).astype(np.float32)
+    rs = cv2.resize(np.clip(r, 0, 1.2), (sw, sh), interpolation=cv2.INTER_AREA)
+    k = _odd(OBJ_WIN * max(sw, sh))
+    rel = (im.max(2) - im.min(2)) / np.maximum(im.max(2), 1)
+    col = (cv2.blur((rel > OBJ_CHROMA).astype(np.float32), (k, k)) > 0.5).astype(np.uint8)
+    white = (rs.mean(2) > 0.85).astype(np.float32)
+    tex = (cv2.blur(white, (2 * k + 1, 2 * k + 1)) < OBJ_WHITE).astype(np.uint8)
+    out = np.zeros((sh, sw), np.uint8)
+    for m, need_one_side in ((col, True), (tex, False)):
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
+        n, cc, st, _ = cv2.connectedComponentsWithStats(m, 8)
+        for i in range(1, n):
+            x, y, ww, hh, area = st[i]
+            if area < OBJ_MIN * sw * sh:
+                continue
+            l, t, rr, b = x == 0, y == 0, x + ww >= sw, y + hh >= sh
+            if not (l or t or rr or b):
+                continue
+            if need_one_side and ((l and rr) or (t and b)):
+                continue
+            out[cc == i] = 1
+    out = cv2.dilate(out, np.ones((3, 3), np.uint8))
+    return cv2.resize(out, (w, h), interpolation=cv2.INTER_NEAREST)
+
+
 def border_from_paper_mask(paper: np.ndarray, grow: float = EDGE_GROW) -> np.ndarray:
     """펴진 좌표의 종이 마스크(파이프라인이 고른 것)에서, 화면 테두리에 닿은 '종이 아님' 덩어리.
 
@@ -297,10 +339,14 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         border = border_from_paper_mask(paper_mask)
     else:
         border = border_background(bg)
-    info.border_frac = float(border.mean())
 
     # 3. 그림자 제거: 반사율 r = I / B (채널마다). 배경 띠 위의 B 는 종이가 아니므로 쓰지 않는다.
     r = img.astype(np.float32) / np.maximum(shade, 1.0)
+    if remove_border:
+        obj = border_objects(img, r)
+        info.objects_frac = float(obj.mean())
+        border = border | obj
+    info.border_frac = float(border.mean())
     # 칠해진 면(tone < 1) 위에서는 면 색을 종이처럼 보고 글자를 가른다: r / tone. 마지막에 면 색을 다시 곱한다.
     # 면 색은 글자·구김·노이즈가 지워진 bg 에서 왔으므로 면이 고르게 나온다. 종이(tone = 1)는 그대로.
     is_fill = (tone.min(axis=2) < 1 - TONE_MIN / 2) & (border == 0)
