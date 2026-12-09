@@ -134,6 +134,10 @@ def _boundary_step(image_bgr, small, s, quad, mask_small, wr):
 
 BOUNDARY_MIN_IOU = 0.85
 BOUNDARY_BOW_SLACK = 0.05  # 처짐 측정 잡음 (같은 이미지 재측정 차이 수준)
+# (10차) 곡면 dewarp 채택: 라인 단위 교차검증 오차(보지 않은 라인의 곧기)가 '펴지 않음'보다 이만큼 작을 때.
+# 처짐(bow, 라인마다 2차식)만 보면 물결처럼 요동치는 줄과 다단 편집의 짧은 줄은 거의 0 으로 재져 켜지지 않았다.
+DEWARP_GAIN = 1.6         # flat_err / cv_err 비
+DEWARP_MIN_GAIN = 0.4     # flat_err - cv_err (높이 1000 기준 px)
 
 
 def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, high: int = 150,
@@ -185,20 +189,27 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
     res.straight_before = straightness(binary)
     if level >= 2:
         sb = res.straight_before
-        if sb["residual"] is not None and sb["bow"] is not None and sb["bow"] > straight_thr:
-            dw, info = dewarp_surface(wr)
-            if info.get("applied"):
-                b2 = scan_binarize(dw)
-                after = straightness(b2)
-                # 직선도가 나아졌을 때만 채택한다.
-                if after["bow"] is not None and after["bow"] < sb["bow"]:
-                    res.warped, binary = dw, b2
-                    info["accepted"] = True
-                else:
-                    info["accepted"] = False
-            res.dewarp_info = info
-        else:
-            res.dewarp_info = {"applied": False, "reason": "already_straight_or_unmeasurable"}
+        dw, info, maps = dewarp_surface(wr, return_maps=True)
+        if info.get("applied"):
+            b2 = scan_binarize(dw)
+            after = straightness(b2)
+            k = 1000.0 / wr.shape[0]
+            e1, e0 = info["cv_err"] * k, info["flat_err"] * k
+            # (10차) 보지 않은 라인에서 곧기가 확실히 나아지면 채택 (자기 채점이 아님).
+            cv_ok = e0 >= DEWARP_GAIN * e1 and e0 - e1 >= DEWARP_MIN_GAIN
+            # 예전 기준: 처짐이 크고 (straight_thr) 펴서 줄어들면 채택.
+            bow_ok = (sb["bow"] is not None and sb["bow"] > straight_thr
+                      and after["bow"] is not None and after["bow"] < sb["bow"])
+            # 어느 쪽이든 처짐이 눈에 띄게 커지면 버린다.
+            worse = (sb["bow"] is not None and after["bow"] is not None
+                     and after["bow"] > sb["bow"] + BOUNDARY_BOW_SLACK + 0.2)
+            info.update(cv_gain=round(e0 - e1, 3), cv_ok=bool(cv_ok), bow_ok=bool(bow_ok))
+            info["accepted"] = bool((cv_ok or bow_ok) and not worse)
+            if info["accepted"]:
+                res.warped, binary = dw, b2
+                if paper_w is not None:
+                    paper_w = cv2.remap(paper_w, maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_REPLICATE)
+        res.dewarp_info = info
     res.straight_after = straightness(binary)
     res.scan = binary
     if enhance_output and level >= 1:

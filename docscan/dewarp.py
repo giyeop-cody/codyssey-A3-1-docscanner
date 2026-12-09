@@ -154,7 +154,7 @@ def fit_surface_cv(curves, size, max_P: int = 6, max_Q: int = 3, folds: int = 5,
 
     curves: [(along, across), ...]  along = 라인 방향 좌표, across = 라인을 가로지르는 좌표 (픽셀)
     size:   (along 길이, across 길이)
-    반환: (coef, (P, Q), cv_error) 또는 None
+    반환: (coef, (P, Q), cv_error, flat_error) 또는 None. flat_error 는 펴지 않을 때(라인마다 상수)의 같은 오차
     """
     L, A = size
     n = len(curves)
@@ -166,6 +166,8 @@ def fit_surface_cv(curves, size, max_P: int = 6, max_Q: int = 3, folds: int = 5,
     lid = np.concatenate([np.full(len(c[0]), j) for j, c in enumerate(curves)])
     k = min(folds, n)
     fold_of = np.random.default_rng(seed).permutation(n) % k
+    # (보정 후) '펴지 않음' 모델의 같은 오차: 라인마다 높이 상수 하나 (자유 변수가 없어 교차검증이 필요 없다)
+    flat_err = float(np.mean([np.median(np.abs(c[1] - np.median(c[1]))) for c in curves]))
     best = None
     for P in range(1, max_P + 1):
         for Q in range(0, max_Q + 1):
@@ -198,7 +200,7 @@ def fit_surface_cv(curves, size, max_P: int = 6, max_Q: int = 3, folds: int = 5,
         return None
     e, P, Q = best
     c, _, _ = _fit_surface(u, v, y, lid, n, P, Q)
-    return c, (P, Q), e
+    return c, (P, Q), e, flat_err
 
 
 def surface_dewarp_maps(shape, lines):
@@ -213,8 +215,8 @@ def surface_dewarp_maps(shape, lines):
     fy = fit_surface_cv(lines, (w, h))
     if fy is None:
         return None, {}
-    cy, (Py, Qy), ey = fy
-    info = {"model": [Py, Qy], "cv_err": round(ey, 3)}
+    cy, (Py, Qy), ey, e0 = fy
+    info = {"model": [Py, Qy], "cv_err": round(ey, 3), "flat_err": round(e0, 3)}
     xs, ys = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
     un = (2 * xs / w - 1).ravel()
     Y = ys.copy()
@@ -224,19 +226,21 @@ def surface_dewarp_maps(shape, lines):
     return (xs.astype(np.float32), Y.astype(np.float32)), info
 
 
-def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_LINEAR):
+def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_LINEAR, return_maps: bool = False):
     """2D 곡면 dewarp. 라인이 부족하면 원본을 그대로 돌려준다. 반환: (dewarped, info)"""
     binary = scan_binarize(warped_bgr)
     lines = text_lines(binary)
     info = {"n_lines": len(lines), "applied": False, "method": "surface"}
     if len(lines) < min_lines:
         info["reason"] = "text_lines_insufficient"
-        return warped_bgr, info
+        return (warped_bgr, info, None) if return_maps else (warped_bgr, info)
     maps, more = surface_dewarp_maps(warped_bgr.shape, lines)
     if maps is None:
         info["reason"] = "fit_failed"
-        return warped_bgr, info
+        return (warped_bgr, info, None) if return_maps else (warped_bgr, info)
     info.update(more)
     out = cv2.remap(warped_bgr, maps[0], maps[1], interp, borderMode=cv2.BORDER_REPLICATE)
     info.update(applied=True, max_delta=float(np.abs(maps[1] - np.arange(maps[1].shape[0])[:, None]).max()))
+    if return_maps:
+        return out, info, maps
     return out, info
