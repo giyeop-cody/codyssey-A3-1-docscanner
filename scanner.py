@@ -115,6 +115,8 @@ def main(argv=None) -> int:
         print(f"stage={res.stage} valid={res.valid} reason={res.reason}")
         if res.quad is not None:
             print("corners (TL, TR, BR, BL):", res.quad.round(1).tolist())
+        if res.enhance_info is not None:   # (8차) 자동 진단한 열화 유형과 조절한 규칙
+            print("types:", ", ".join(res.enhance_info.types) or "-", res.enhance_info.notes or "")
         for p in save_outputs(image, res, args.out, stem, pdf=args.pdf):
             print("saved:", p)
         return 0 if res.scan is not None else 2

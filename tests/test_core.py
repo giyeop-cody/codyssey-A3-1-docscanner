@@ -374,3 +374,56 @@ def test_enhance_keeps_printed_fills_but_removes_soft_shadow():
     far[740:980, 60:420] = False
     assert g[far].mean() > 245                                            # 그림자는 지워진다
     assert ((binary == 0) & ink).sum() / ink.sum() > 0.9
+
+
+def test_table_cells_recover_faint_cell_under_shadow():
+    """(8차) 표 선 양쪽 밝기 비로 옅은 칸 음영(반사율 0.93)을 그림자 속에서도 찾는다."""
+    from docscan.cells import table_cells
+    h, w = 1400, 1000
+    img = np.full((h, w, 3), 245, np.uint8)
+    img[400:520, 100:400] = 228                                            # 옅은 회색 칸 (245 의 93%)
+    for y in (400, 520, 640):
+        cv2.line(img, (100, y), (900, y), (30, 30, 30), 2)
+    for x in (100, 400, 900):
+        cv2.line(img, (x, 400), (x, 640), (30, 30, 30), 2)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    gain = 1 - 0.4 / (1 + np.exp(-(xx - 500) / 120))                       # 오른쪽으로 어두워지는 조명
+    d = (img.astype(np.float32) * gain[..., None]).clip(0, 255).astype(np.uint8)
+    labels, colors, info = table_cells(d)
+    gray = labels[460, 250]
+    assert gray > 0 and 0.88 < colors[gray - 1].mean() < 0.98              # 회색 칸의 반사율
+    assert labels[580, 700] == 0 or colors[labels[580, 700] - 1].mean() > 0.98   # 흰 칸은 칠하지 않는다
+
+
+def test_border_objects_detects_colored_board_but_not_shadow():
+    """(8차) 화면 테두리로 들어온 파란 판은 물체로, 무채색 그림자는 물체가 아닌 것으로 본다."""
+    from docscan.enhance import border_objects, estimate_background
+    img, ink = _text_page()
+    img = img.copy()
+    h, w = img.shape[:2]
+    pts = np.array([[w - 150, 0], [w, 0], [w, 150]], np.int32)
+    cv2.fillPoly(img, [pts], (180, 60, 20))                                # 오른쪽 위 파란 판
+    d = img.astype(np.float32)
+    d[:, :120] *= 0.5                                                      # 왼쪽 그림자
+    d = d.clip(0, 255).astype(np.uint8)
+    _, shade, _ = estimate_background(d)
+    obj = border_objects(d, d.astype(np.float32) / np.maximum(shade, 1))
+    assert obj[20, w - 20] == 1
+    assert obj[:, :120].mean() < 0.01
+
+
+def test_diagnose_types_on_synthetic_degradations():
+    """(8차) 자동 진단: 그림자·잡음·흐림을 각각 알아본다 (깨끗한 페이지에서는 셋 다 아님)."""
+    from docscan.enhance import enhance
+    img, ink = _text_page()
+    rng = np.random.default_rng(0)
+    clean = enhance(img, crop=False)[2].types
+    sh = img.astype(np.float32)
+    sh[:, :250] *= 0.45
+    noisy = img.astype(np.float32) + rng.normal(0, 8, img.shape)
+    blurry = cv2.GaussianBlur(img, (0, 0), 2.0)
+    t_sh = enhance(sh.clip(0, 255).astype(np.uint8), crop=False)[2].types
+    t_no = enhance(noisy.clip(0, 255).astype(np.uint8), crop=False)[2].types
+    t_bl = enhance(blurry, crop=False)[2].types
+    assert not {"shadow", "noise", "blur"} & set(clean)
+    assert "shadow" in t_sh and "noise" in t_no and "blur" in t_bl

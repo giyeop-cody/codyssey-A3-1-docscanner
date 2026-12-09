@@ -35,6 +35,8 @@ BG_DIST = 22.0       # 배경 띠: 종이 기준색과의 색 거리 문턱
 BG_BAND = 0.15       # 배경 띠는 가장자리에서 이 비율 안쪽까지만 찾는다
 SPECKLE = 0.0015     # 한 변이 이보다 작은(긴 변 비율, 1700px 에서 약 2.5px) 씨앗 덩어리는 점 노이즈로 본다
 SHARPEN = 0.6        # 언샤프 마스크 세기
+NOISE_SPECKLE = 1.5  # 잡음으로 진단되면 점 노이즈 크기 배율
+BLUR_INK = 0.08      # 흐림으로 진단되면 이진 스캔본의 글자 문턱을 이만큼 낮춘다 (번진 가장자리를 덜 칠한다)
 EDGE_GROW = 0.006     # 종이 마스크 경계에서 이만큼(긴 변 비율) 더 지운다: 가장자리 그늘선
 CROP_MARGIN = 0.02   # 자를 때 남기는 여백 (긴 변 비율)
 THICK = 0.012        # 이보다 굵은 약한 면은 내용(사진, 음영 상자)으로 보고 남긴다 (긴 변 비율)
@@ -68,6 +70,8 @@ class EnhanceInfo:
     fill_frac: float = 0.0             # 칠해진 면으로 살린 면적 비율
     objects_frac: float = 0.0          # 테두리 물체(손, 판, 클립, 무늬 바닥)로 지운 면적 비율
     cells: int = 0                     # 표 칸 음영으로 살린 칸 수
+    types: list = field(default_factory=list)       # 자동 진단한 열화 유형 (diagnose.py)
+    scores: dict = field(default_factory=dict)      # 유형별 점수
     notes: list = field(default_factory=list)
 
 
@@ -322,7 +326,7 @@ def border_from_paper_mask(paper: np.ndarray, grow: float = EDGE_GROW) -> np.nda
 
 def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: bool = True,
             remove_border: bool = True, remove_crease: bool = True,
-            sharpen: bool = True, keep_fills: bool = True) -> tuple[np.ndarray, np.ndarray, EnhanceInfo]:
+            sharpen: bool = True, keep_fills: bool = True, adaptive: bool = True) -> tuple[np.ndarray, np.ndarray, EnhanceInfo]:
     """(깨끗한 컬러, 이진 스캔본, 정보) 를 돌려준다.
 
     paper_mask: 펴진 좌표의 종이 마스크 (0/1). 주면 그 밖의 테두리 덩어리를 배경으로 지운다.
@@ -372,10 +376,26 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
             div[m] = np.maximum(lvl, 0.05)
             is_fill |= m
     info.fill_frac = float(is_fill.mean())
+    r_raw = r
     lum_abs = cv2.cvtColor(np.clip(r, 0, 1) * 255, cv2.COLOR_BGR2GRAY) / 255
     if is_fill.any():
         r = np.where(is_fill[..., None], r / np.maximum(div, 0.05), r)
     r = np.clip(r, 0, 1.2)
+    # 진단에 따른 규칙 조절 (diagnose.py). 잡음이면 반사율에 3x3 중앙값을 먼저 걸고 점 노이즈 크기를 키운다,
+    # 흐림이면 언샤프 마스크를 세게 건다. 나머지 규칙은 픽셀마다 스스로 검출하므로 항상 켜 둔다.
+    from .diagnose import BLUR_SHARP, NOISE_SIGMA, _mask, noise_sigma, sharpness
+    dm = _mask(border)
+    noisy = adaptive and noise_sigma(img, r_raw, dm) > NOISE_SIGMA
+    blurry = adaptive and sharpness(r_raw, dm) < BLUR_SHARP
+    speckle, sharpen_amt = SPECKLE, SHARPEN
+    if noisy:
+        speckle = SPECKLE * NOISE_SPECKLE
+        info.notes.append(f"noise: speckle x{NOISE_SPECKLE}")
+    ink_mid = 0.5 * (INK_CORE + FAINT)
+    if blurry:
+        sharpen_amt = SHARPEN * 2
+        ink_mid -= BLUR_INK
+        info.notes.append(f"blur: unsharp x2, ink threshold -{BLUR_INK}")
     lum = cv2.cvtColor(np.clip(r * 255 / 1.2, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32) * 1.2 / 255
 
     # 4. 글자 / 구김 / 노이즈
@@ -386,7 +406,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     core = ((lum < INK_CORE) | ((depth > DEPTH) & (lum < FAINT))).astype(np.uint8)
     core[border > 0] = 0
     n, cc, stats, _ = cv2.connectedComponentsWithStats(core, 8)
-    small = np.where(stats[1:, cv2.CC_STAT_AREA] < (SPECKLE * L) ** 2)[0] + 1
+    small = np.where(stats[1:, cv2.CC_STAT_AREA] < (speckle * L) ** 2)[0] + 1
     if len(small):
         core[np.isin(cc, small)] = 0
     info.speckles = int(len(small))
@@ -426,11 +446,16 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     # 5. 글자 선명화 (언샤프 마스크) — 종이는 이미 255 라 변하지 않는다
     if sharpen:
         blur = cv2.GaussianBlur(out, (0, 0), max(0.8, L / 2000))
-        out = cv2.addWeighted(out, 1 + SHARPEN, blur, -SHARPEN, 0)
+        out = cv2.addWeighted(out, 1 + sharpen_amt, blur, -sharpen_amt, 0)
 
-    ink = keep & ((lum < 0.5 * (INK_CORE + FAINT)) | (core > 0))
+    ink = keep & ((lum < ink_mid) | (core > 0))
     ink |= is_fill & (lum_abs < DARK_FILL)   # 이진 스캔본: 진한 면(빨간 상자 등)은 검게, 옅은 면은 희게
     binary = np.where(ink, 0, 255).astype(np.uint8)
+
+    # 진단: 각 규칙의 검출량과 조명·반사율에서 유형 점수를 잰다 (diagnose.py)
+    from .diagnose import classify, features
+    info.scores = features(img, shade, r_raw, border, info)
+    info.types = classify(info.scores)
 
     # 6. 빈 여백 자르기
     content = ink   # 글자 + 남긴 사진·색 내용
