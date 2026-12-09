@@ -36,7 +36,10 @@ BG_BAND = 0.15       # 배경 띠는 가장자리에서 이 비율 안쪽까지�
 SPECKLE = 0.0015     # 한 변이 이보다 작은(긴 변 비율, 1700px 에서 약 2.5px) 씨앗 덩어리는 점 노이즈로 본다
 SHARPEN = 0.6        # 언샤프 마스크 세기
 NOISE_SPECKLE = 1.5  # 잡음으로 진단되면 점 노이즈 크기 배율
-BLUR_INK = 0.08      # 흐림으로 진단되면 이진 스캔본의 글자 문턱을 이만큼 낮춘다 (번진 가장자리를 덜 칠한다)
+BLUR_INK = 0.08
+FAINT_TEXT = 0.03     # (9차) 씨앗 없이 지운 약한 픽셀 비율이 이를 넘으면 흐린 글씨로 보고 씨앗 기준을 완화
+RELAX_CORE = 0.15     # 완화: 진한 획 문턱 INK_CORE + 0.15
+RELAX_DEPTH = 0.5     # 완화: 국소 깊이 문턱 DEPTH x 0.5      # 흐림으로 진단되면 이진 스캔본의 글자 문턱을 이만큼 낮춘다 (번진 가장자리를 덜 칠한다)
 EDGE_GROW = 0.006     # 종이 마스크 경계에서 이만큼(긴 변 비율) 더 지운다: 가장자리 그늘선
 CROP_MARGIN = 0.02   # 자를 때 남기는 여백 (긴 변 비율)
 THICK = 0.012        # 이보다 굵은 약한 면은 내용(사진, 음영 상자)으로 보고 남긴다 (긴 변 비율)
@@ -55,12 +58,14 @@ DARK_FILL = 0.5     # 이보다 어두운 면은 이진 스캔본에서 검게 �
 FILL_MAX = 0.2      # 이보다 큰(면적 비율) 덩어리는 면이 아니다 (콜라주의 다른 종이, 배경)
 FILL_EDGE = 0.4     # 면 후보 둘레 중 찾은 경계와 겹쳐야 하는 비율
 TONE_MIN = 0.03      # 면 색이 종이보다 이만큼(가장 어두운 채널 기준) 어두워야 면으로 그린다
+ISLAND_DARK = 0.6     # (9차) 검은 섬: 조명 추정이 종이 밝기의 이 배 미만
+ISLAND_MAX = 0.15     # 검은 섬 최대 면적 (화면 비율)
+ISLAND_SHARP = 0.22   # 검은 섬 윤곽 날카로움 문턱 (그림자 <= 0.19, 인쇄된 검은 도형 >= 0.25)
 OBJ_CHROMA = 0.25     # 테두리 물체: 상대 채도 (max-min)/max 문턱
 OBJ_WHITE = 0.3       # 테두리 물체: 창 안 '종이 흰색'(반사율 > 0.85) 비율이 이보다 낮으면 종이가 아니다
 OBJ_WIN = 0.02        # 창 크기 (긴 변 비율, 밀도 창은 그 2배)
 OBJ_MIN = 0.002       # 최소 면적 (화면 비율)
-OBJ_PAPER = 0.95      # 인쇄 장식으로 보려면 덩어리의 이 비율 이상이 종이 마스크 안
-OBJ_LINE = 0.03       # 인쇄 장식: 테두리 아닌 경계의 직선 잔차(90% 분위) / 경계 길이
+OBJ_PAPER = 0.95      # 덩어리의 이 비율 이상이 종이 마스크 안이면 문서 내용으로 보고 남긴다
 
 
 @dataclass
@@ -72,6 +77,7 @@ class EnhanceInfo:
     fill_frac: float = 0.0             # 칠해진 면으로 살린 면적 비율
     objects_frac: float = 0.0          # 테두리 물체(손, 판, 클립, 무늬 바닥)로 지운 면적 비율
     cells: int = 0                     # 표 칸 음영으로 살린 칸 수
+    graphic: float = 0.0               # (9차) 종이 색이 아닌 면적 비율 (그림 위주 문서 판정)
     types: list = field(default_factory=list)       # 자동 진단한 열화 유형 (diagnose.py)
     scores: dict = field(default_factory=dict)      # 유형별 점수
     notes: list = field(default_factory=list)
@@ -203,6 +209,40 @@ def fill_layer(bg: np.ndarray, shade: np.ndarray, edges: np.ndarray) -> np.ndarr
     return out
 
 
+def dark_islands(bg: np.ndarray, small: np.ndarray) -> np.ndarray:
+    """(9차) 조명 추정 bg 에 남은 '검은 섬' 마스크 (작은 해상도). 섬 = bg 밝기가 종이(75% 분위)의 ISLAND_DARK 배
+    미만인 덩어리 중 화면 테두리에 닿지 않고, 면적이 ISLAND_MAX 이하이며, 윤곽의 날카로움(경계에서 한 픽셀
+    log 밝기 차 / 양옆 4픽셀 차, 중앙값)이 ISLAND_SHARP 이상인 것.
+    잰 값: 카메라 0.25~0.42, 그림자(13, 01, 18, d03, d04)는 모두 테두리에 닿고 0.04~0.19."""
+    ks = _odd(STROKE * max(small.shape[:2]) * 1.5)
+    fine = cv2.medianBlur(cv2.morphologyEx(small, cv2.MORPH_CLOSE,
+                                           cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ks, ks))), 3)
+    lum = cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    m = (lum < ISLAND_DARK * np.percentile(lum, 75)).astype(np.uint8)
+    out = np.zeros_like(m)
+    if not m.any():
+        return out
+    lg = np.log(cv2.cvtColor(fine, cv2.COLOR_BGR2GRAY).astype(np.float32) + 1)
+    R = 4
+    pad = np.pad(lg, R, mode="edge")
+    sp = np.maximum(np.abs(pad[R:-R, 2 * R:] - pad[R:-R, :-2 * R]), np.abs(pad[2 * R:, R:-R] - pad[:-2 * R, R:-R]))
+    g1 = np.maximum(np.abs(cv2.Sobel(lg, cv2.CV_32F, 1, 0, ksize=1)), np.abs(cv2.Sobel(lg, cv2.CV_32F, 0, 1, ksize=1))) / 2
+    ratio = g1 / np.maximum(sp, 1e-3)
+    hh, ww = m.shape
+    n, cc, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    for i in range(1, n):
+        x, y, bw, bh, a = st[i]
+        if a < 0.002 * m.size or a > ISLAND_MAX * m.size:
+            continue
+        if x <= 1 or y <= 1 or x + bw >= ww - 1 or y + bh >= hh - 1:
+            continue
+        comp = (cc == i).astype(np.uint8)
+        ring = ((cv2.dilate(comp, np.ones((3, 3), np.uint8)) - comp) > 0) & (sp > 0.1)
+        if ring.any() and np.median(ratio[ring]) >= ISLAND_SHARP:
+            out[comp > 0] = 1
+    return cv2.dilate(out, np.ones((3, 3), np.uint8))
+
+
 def estimate_background(img: np.ndarray, kernel: float = BG_KERNEL, scale: float = 0.25,
                         fills: bool = True) -> tuple[np.ndarray, np.ndarray]:
     """채널마다 '글자 없는 종이 밝기' bg, 거기서 칠해진 면을 뺀 조명 shade, 면 색 tone (종이 = 1) 을 원래 크기로 돌려준다.
@@ -225,6 +265,10 @@ def estimate_background(img: np.ndarray, kernel: float = BG_KERNEL, scale: float
     bright = lab[..., 0] >= np.percentile(lab[..., 0], 50)
     ref = np.median(lab[bright], axis=0)
     paper = (np.hypot(lab[..., 1] - ref[1], lab[..., 2] - ref[2]) < PAPER_AB).astype(np.float32)
+    # (9차) 검은 섬: 커널보다 큰 검은 도형(카탈로그의 카메라)은 닫힘으로 메워지지 않아 조명처럼 보인다.
+    # 그림자와의 차이: 그림자는 화면 밖의 물체가 드리워 테두리에서 들어오고 반그림자로 윤곽이 무르다.
+    # 테두리에 닿지 않고 윤곽이 날카로운 어두운 섬만 내용으로 보고, 그 자리의 조명은 주변 종이에서 채운다.
+    paper[dark_islands(bg, small) > 0] = 0
     if 0.2 < paper.mean() < 0.999:
         sig = k2 / 3
         num = cv2.GaussianBlur(bg.astype(np.float32) * paper[..., None], (0, 0), sig)
@@ -281,8 +325,9 @@ def border_objects(img: np.ndarray, r: np.ndarray, scale: float = 0.25, paper: n
       - 반사율 r 에서 '종이 흰색' 픽셀의 넓은 창 비율: 종이는 글자가 빽빽해도 창(긴 변의 2·OBJ_WIN)의
         절반 넘게가 흰 바탕이다 (20장 안쪽 1% 분위 0.33~0.66). 키보드·클립·어두운 판은 이 비율이 낮다.
     테두리에 닿은 덩어리만 물체로 본다. 색 덩어리가 마주 보는 두 변에 다 닿으면 문서의 색 띠로 보고 남긴다.
-    (9차) 종이 마스크(paper) 안에 있고(OBJ_PAPER 이상), 화면 테두리가 아닌 쪽 경계가 '직선 하나'인 덩어리는
-    인쇄된 모서리 장식(명함의 파란 삼각형)으로 보고 남긴다. 집게·손가락의 윤곽은 꺾이거나 휜다.
+    (9차) 종이 마스크(paper)가 있으면, 덩어리의 OBJ_PAPER 이상이 마스크 안인 것은 문서 내용(명함의 파란 모서리,
+    잡지의 색 원, 전단지의 색 바탕)으로 보고 남긴다. 종이 위에 놓인 집게·손가락도 남지만, 인쇄물을 지우는 손해가
+    더 크다 (비대칭 비용). 종이 밖으로 걸친 물체(책상 소품, 휴대폰)만 지운다.
     """
     h, w = img.shape[:2]
     sw, sh = max(8, int(w * scale)), max(8, int(h * scale))
@@ -293,6 +338,7 @@ def border_objects(img: np.ndarray, r: np.ndarray, scale: float = 0.25, paper: n
     col = (cv2.blur((rel > OBJ_CHROMA).astype(np.float32), (k, k)) > 0.5).astype(np.uint8)
     white = (rs.mean(2) > 0.85).astype(np.float32)
     tex = (cv2.blur(white, (2 * k + 1, 2 * k + 1)) < OBJ_WHITE).astype(np.uint8)
+    ps = None if paper is None else cv2.resize(paper.astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST) > 0
     out = np.zeros((sh, sw), np.uint8)
     for m, need_one_side in ((col, True), (tex, False)):
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
@@ -306,31 +352,12 @@ def border_objects(img: np.ndarray, r: np.ndarray, scale: float = 0.25, paper: n
                 continue
             if need_one_side and ((l and rr) or (t and b)):
                 continue
-            comp = (cc == i).astype(np.uint8)
-            if paper is not None and _printed_corner(comp, paper):
+            comp = cc == i
+            if ps is not None and ps[comp].mean() >= OBJ_PAPER:
                 continue
-            out[comp > 0] = 1
+            out[comp] = 1
     out = cv2.dilate(out, np.ones((3, 3), np.uint8))
     return cv2.resize(out, (w, h), interpolation=cv2.INTER_NEAREST)
-
-
-def _printed_corner(comp: np.ndarray, paper: np.ndarray) -> bool:
-    """종이 위에 인쇄된 모서리 장식인가: 종이 마스크 안 + 테두리 아닌 경계가 직선 하나 (총 최소제곱 직선의
-    잔차 90% 분위 / 경계 길이 < OBJ_LINE)."""
-    sh, sw = comp.shape
-    ps = cv2.resize(paper.astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST)
-    if ps[comp > 0].mean() < OBJ_PAPER:
-        return False
-    cs, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    pts = max(cs, key=len)[:, 0].astype(np.float32)
-    b = 2
-    pts = pts[(pts[:, 0] > b) & (pts[:, 1] > b) & (pts[:, 0] < sw - 1 - b) & (pts[:, 1] < sh - 1 - b)]
-    if len(pts) < 10:
-        return False
-    vx, vy, x0, y0 = cv2.fitLine(pts, cv2.DIST_L2, 0, 0.01, 0.01).ravel()
-    res = np.abs((pts[:, 0] - x0) * vy - (pts[:, 1] - y0) * vx)
-    length = np.ptp((pts[:, 0] - x0) * vx + (pts[:, 1] - y0) * vy)
-    return bool(length > 0 and np.percentile(res, 90) < OBJ_LINE * length)
 
 
 def border_from_paper_mask(paper: np.ndarray, grow: float = EDGE_GROW) -> np.ndarray:
@@ -350,6 +377,49 @@ def border_from_paper_mask(paper: np.ndarray, grow: float = EDGE_GROW) -> np.nda
     return cv2.dilate(out, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
 
 
+def _enhance_graphic(img, paper_mask, crop, remove_border, sharpen, info):
+    """(9차) 그림 위주 문서의 보수 모드. 색 바탕·사진이 종이의 절반 넘게 덮으면 '흰 종이 위 글자' 가정으로
+    지우는 규칙(구김 히스테리시스, 칠해진 면, 표 칸, 테두리 물체)이 내용을 지운다. 그래서 조명만 고친다:
+    종이 색(밝고 종이 색도에 가까운) 픽셀에서만 큰 커널의 정규화 컨볼루션으로 조명을 채워 나누고,
+    종이 픽셀이 너무 적으면 채널별 상위 밝기로 화이트 밸런스만 맞춘다. 배경 띠(종이 마스크 밖)만 지운다.
+    """
+    h, w = img.shape[:2]
+    L = max(h, w)
+    s = 0.25
+    small = cv2.resize(img, (max(8, int(w * s)), max(8, int(h * s))), interpolation=cv2.INTER_AREA).astype(np.float32)
+    k = _odd(STROKE * max(small.shape[:2]) * 1.5)
+    fine = cv2.morphologyEx(small, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    lab = cv2.cvtColor(fine.clip(0, 255).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)
+    Lc = lab[..., 0]
+    ref = np.median(lab[Lc >= np.percentile(Lc, 75)][:, 1:], axis=0)
+    paper = ((np.hypot(lab[..., 1] - ref[0], lab[..., 2] - ref[1]) < 8) & (Lc >= np.percentile(Lc, 60))).astype(np.float32)
+    white = np.percentile(fine.reshape(-1, 3), 99, axis=0)
+    if paper.mean() > 0.05:
+        sig = _odd(LARGE_KERNEL * max(small.shape[:2])) / 2
+        num = cv2.GaussianBlur(fine * paper[..., None], (0, 0), sig)
+        den = cv2.GaussianBlur(paper, (0, 0), sig)[..., None]
+        shade = np.where(den > 1e-2, num / np.maximum(den, 1e-6), white)
+        shade = np.maximum(shade, 0.5 * white)   # 종이가 없는 곳에서 조명을 과하게 낮추지 않는다
+    else:
+        shade = np.broadcast_to(white, fine.shape).copy()
+    shade = cv2.resize(shade, (w, h), interpolation=cv2.INTER_LINEAR)
+    r = np.clip(img.astype(np.float32) / np.maximum(shade, 1.0), 0, 1)
+    border = border_from_paper_mask(paper_mask) if (remove_border and paper_mask is not None) else np.zeros((h, w), np.uint8)
+    info.border_frac = float(border.mean())
+    out = (r * 255).astype(np.uint8)
+    if sharpen:
+        blur = cv2.GaussianBlur(out, (0, 0), max(0.8, L / 2000))
+        out = cv2.addWeighted(out, 1 + SHARPEN / 2, blur, -SHARPEN / 2, 0)
+    out[border > 0] = 255
+    lum = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
+    binary = np.where((lum < 128) & (border == 0), 0, 255).astype(np.uint8)
+    info.notes.append("graphic: illumination only (no crease / fill / object rules)")
+    from .diagnose import classify, features
+    info.scores = features(img, shade, r, border, info)
+    info.types = classify(info.scores)
+    return out, binary, info
+
+
 def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: bool = True,
             remove_border: bool = True, remove_crease: bool = True,
             sharpen: bool = True, keep_fills: bool = True, adaptive: bool = True) -> tuple[np.ndarray, np.ndarray, EnhanceInfo]:
@@ -362,6 +432,11 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     img = warped_bgr
     h, w = img.shape[:2]
     L = max(h, w)
+    if adaptive:
+        from .diagnose import GRAPHIC_FRAC, graphic_fraction
+        info.graphic = graphic_fraction(img, paper_mask)
+        if info.graphic > GRAPHIC_FRAC:
+            return _enhance_graphic(img, paper_mask, crop, remove_border, sharpen, info)
     bg, shade, tone = estimate_background(img, fills=keep_fills)
     if not remove_border:
         border = np.zeros((h, w), np.uint8)
@@ -429,28 +504,35 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     # 작은 닫힘(블랙햇)으로 잰 국소 깊이가 크면 씨앗으로 본다. 구김 자국은 넓고 얕아 깊이가 작다.
     sk = _odd(STROKE * L)
     depth = cv2.morphologyEx(lum, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (sk, sk))) - lum
-    core = ((lum < INK_CORE) | ((depth > DEPTH) & (lum < FAINT))).astype(np.uint8)
-    core[border > 0] = 0
-    n, cc, stats, _ = cv2.connectedComponentsWithStats(core, 8)
-    small = np.where(stats[1:, cv2.CC_STAT_AREA] < (speckle * L) ** 2)[0] + 1
-    if len(small):
-        core[np.isin(cc, small)] = 0
-    info.speckles = int(len(small))
     faint = (lum < FAINT) & (border == 0)
     if remove_crease:
-        reach = _odd(2 * CORE_REACH * L + 1)
-        near = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (reach, reach))) > 0
-        # 씨앗이 없어도 지우면 안 되는 것: 굵은 면(사진, 음영 상자)과 색이 있는 픽셀(색 글씨, 도표).
-        # 구김 자국은 가늘고 무채색이다.
         tk = _odd(THICK * L)
         thick = cv2.morphologyEx(faint.astype(np.uint8), cv2.MORPH_OPEN,
                                  cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (tk, tk))) > 0
         colorful = (r.max(axis=2) - r.min(axis=2)) > CHROMA
+    # (9차) 자기 점검: 씨앗 없이 지운 약한 픽셀이 종이의 FAINT_TEXT 를 넘으면 구김이 아니라 흐린 글씨다
+    # (구김은 0.01~1%, 흐린 작은 글씨 페이지 DocUNet 11_2 는 15%). 씨앗 기준을 완화해 한 번 더 가른다.
+    for ink_core, deep in ((INK_CORE, DEPTH), (INK_CORE + RELAX_CORE, DEPTH * RELAX_DEPTH)):
+        core = ((lum < ink_core) | ((depth > deep) & (lum < FAINT))).astype(np.uint8)
+        core[border > 0] = 0
+        n, cc, stats, _ = cv2.connectedComponentsWithStats(core, 8)
+        small = np.where(stats[1:, cv2.CC_STAT_AREA] < (speckle * L) ** 2)[0] + 1
+        if len(small):
+            core[np.isin(cc, small)] = 0
+        info.speckles = int(len(small))
+        if not remove_crease:
+            keep = faint
+            break
+        reach = _odd(2 * CORE_REACH * L + 1)
+        near = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (reach, reach))) > 0
+        # 씨앗이 없어도 지우면 안 되는 것: 굵은 면(사진, 음영 상자)과 색이 있는 픽셀(색 글씨, 도표).
+        # 구김 자국은 가늘고 무채색이다.
         near = near | thick | colorful
         keep = faint & near
         info.crease_frac = float((faint & ~near).mean())
-    else:
-        keep = faint
+        if info.crease_frac <= FAINT_TEXT or not adaptive:
+            break
+        info.notes.append(f"faint text: {info.crease_frac:.1%} faint pixels without seed -> relaxed seeds")
     # 남길 픽셀은 반사율을 [INK_CORE*0.5, FAINT] → [0, 1] 로 늘리고, 나머지는 종이(흰색)
     lo, hi = INK_CORE * 0.5, FAINT
     stretched = np.clip((r - lo) / (hi - lo), 0, 1)

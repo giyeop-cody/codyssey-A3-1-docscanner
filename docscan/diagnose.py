@@ -12,6 +12,7 @@ blur        글자 가장자리 최대 기울기 / 글자 대비               �
 object      테두리 물체 면적 (border_objects)                   손·판·클립: 상대 채도, 흰 바탕 비율
 background  종이 마스크 밖 테두리 띠 면적                       dewarp 뒤 남은 책상·천
 fills       칠해진 면 + 표 칸 면적                              면의 경계(Retinex 적분) / 칸 반사율 그래프
+graphic     (9차) 종이 색과 색도가 다른 면적 비율                 '흰 종이 + 글자' 가정이 깨진 문서: 보수 모드로 처리
 """
 from __future__ import annotations
 
@@ -25,6 +26,36 @@ BLUR_SHARP = 0.3       # 가장자리 기울기 / 대비 (1/px). 작으면 흐�
 OBJECT_FRAC = 0.002
 BACKGROUND_FRAC = 0.01
 FILL_FRAC = 0.005
+GRAPHIC_FRAC = 0.3     # (9차) 글자 지운 종이 위에서 종이 색과 색도가 GRAPHIC_AB 넘게 다른 비율
+GRAPHIC_AB = 12.0
+
+
+def graphic_fraction(img: np.ndarray, paper: np.ndarray | None = None, scale: float = 0.25,
+                     stroke: float = 0.008) -> float:
+    """(9차) 그림 위주 문서(전단지, 잡지 광고)인가: 글자 획을 지운 작은 영상에서, 종이 마스크 안의
+    '종이 색과 색도(Lab a, b)가 GRAPHIC_AB 넘게 다른' 픽셀의 비율. 종이 색 = 밝은 절반의 중앙 색도.
+
+    그림자는 색도를 거의 바꾸지 않으므로(Retinex 의 무채색 조명) 이 값은 그림자에 둔감하다.
+    표준 20장과 page_dewarp 글자 페이지는 0.14 이하, 색 바탕 전단지(ex_d08, ex_d09)는 0.5 이상이었다.
+    """
+    h, w = img.shape[:2]
+    small = cv2.resize(img, (max(8, int(w * scale)), max(8, int(h * scale))), interpolation=cv2.INTER_AREA)
+    k = max(3, int(stroke * max(small.shape[:2]) * 1.5)) | 1
+    fine = cv2.medianBlur(cv2.morphologyEx(small, cv2.MORPH_CLOSE,
+                                           cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))), 3)
+    lab = cv2.cvtColor(fine, cv2.COLOR_BGR2LAB).astype(np.float32)
+    if paper is None:
+        m = np.ones(lab.shape[:2], np.uint8)
+    else:
+        m = cv2.resize(paper.astype(np.uint8), (lab.shape[1], lab.shape[0]), interpolation=cv2.INTER_NEAREST)
+    m = cv2.erode(m, np.ones((5, 5), np.uint8)) > 0
+    if m.mean() < 0.05:
+        m[:] = True
+    L = lab[..., 0]
+    br = m & (L >= np.percentile(L[m], 50))
+    ref = np.median(lab[br][:, 1:], axis=0)
+    dab = np.hypot(lab[..., 1] - ref[0], lab[..., 2] - ref[1])
+    return float((dab[m] > GRAPHIC_AB).mean())
 
 
 def _mask(border: np.ndarray) -> np.ndarray:
@@ -63,7 +94,7 @@ def features(img: np.ndarray, shade: np.ndarray, r: np.ndarray, border: np.ndarr
         "shadow": shade_ratio(shade, m), "crease": float(info.crease_frac),
         "noise": noise_sigma(img, r, m), "blur": sharpness(r, m),
         "object": float(info.objects_frac), "background": float(info.border_frac),
-        "fills": float(info.fill_frac),
+        "fills": float(info.fill_frac), "graphic": float(getattr(info, "graphic", 0.0)),
     }
 
 
@@ -83,4 +114,6 @@ def classify(f: dict) -> list[str]:
         types.append("background")
     if f["fills"] > FILL_FRAC:
         types.append("fills")
+    if f.get("graphic", 0.0) > GRAPHIC_FRAC:
+        types.append("graphic")
     return types
