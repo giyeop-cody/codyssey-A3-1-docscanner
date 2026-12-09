@@ -49,6 +49,8 @@ AI/SW 심화 · 컴퓨터 비전 미션 제출물. OpenCV 와 NumPy 만으로 �
 14. [5차 개선: 마스크 가설 선택과 외곽 유형 판정](#14-5차-개선-마스크-가설-선택과-외곽-유형-판정)
 15. [6차 개선: 가림과 접힘 구분, 보지 않은 이미지로 문턱값 검증](#15-6차-개선-가림과-접힘-구분-보지-않은-이미지로-문턱값-검증)
 16. [7차 개선: 출력 후처리 (그림자, 배경, 구김, 노이즈, 선명도, 여백)](#16-7차-개선-출력-후처리-그림자-배경-구김-노이즈-선명도-여백)
+17. [8차 개선: 남은 문제, 유형 자동 진단, 규칙별 검출 기법과 이론](#17-8차-개선-남은-문제-유형-자동-진단-규칙별-검출-기법과-이론)
+18. [9차 개선: 콜라주 분할, 명함 인쇄 보존, 외부 데이터셋 후처리](#18-9차-개선-콜라주-분할-명함-인쇄-보존-외부-데이터셋-후처리)
 
 ---
 
@@ -130,9 +132,11 @@ GUI 가 없는 환경(Colab 등)은 명령줄 인자로 파라미터를 받고 �
 .venv/bin/python experiments/figures_v6.py    # (6차) 홈 원인 판정(가림/모양) 예시
 .venv/bin/python experiments/enhance_eval.py  # (7차) 후처리: 합성 열화 실험 + 실제 사진 예시
 .venv/bin/python experiments/diagnose_eval.py # (8차) 열화 유형 자동 진단: 합성 18장 + 실제 20장
+.venv/bin/python experiments/collage_eval.py  # (9차) 콜라주(20) 패널 분할
+.venv/bin/python experiments/enhance_extra.py # (9차) DocUNet 130장 + page_dewarp 15장 후처리 (~12분)
 .venv/bin/python experiments/bonus.py         # 보너스 1~3
 .venv/bin/python experiments/evaluate_extra.py # 추가 이미지 171장 검증 (수 분, 10절)
-.venv/bin/python -m pytest -q                 # 단위 테스트 30개
+.venv/bin/python -m pytest -q                 # 단위 테스트 34개
 ```
 
 ---
@@ -149,7 +153,8 @@ docscan/
   shape.py               (5차) 마스크 가설 3개(사각형/배경/색) 선택, 외곽 유형 판정(화면 밖/접힘/모서리), 유형별 사각형
   enhance.py             (7차) 출력 후처리: 배경 띠, 그림자, 구김, 노이즈 제거, 글자 선명화, 여백 자르기
   cells.py               (8차) 표 칸 반사율 그래프: 선 양쪽 밝기 비로 옅은 칸 음영 복원
-  diagnose.py            (8차) 열화 유형 자동 진단 (그림자, 구김, 노이즈, 흐림, 물체, 배경, 칠해진 면)
+  diagnose.py            (8차) 열화 유형 자동 진단 (그림자, 구김, 노이즈, 흐림, 물체, 배경, 칠해진 면), (9차) 그림 위주 문서 비율
+  multi.py               (9차) 콜라주 이음매 검출과 패널 분할
   vanish.py              (6차, 실험용) 소실점, 초점거리, 종횡비 추정
   refine.py              (4차) 원본 해상도 변 정밀화 (법선 방향 기울기 최대점 + 강건 직선)
   boundary.py            (4차) 경계 곡선 보정: 종이 외곽선에 맞춘 곡선 + Coons 패치

@@ -444,3 +444,44 @@ def test_border_objects_keeps_colored_content_inside_paper_mask():
     obj = border_objects(img, r, paper=paper)
     assert obj[20, w - 20] == 0
     assert obj[h // 2, 50] == 1
+
+
+def test_split_panels_finds_collage_seams_but_not_single_page():
+    """(9차) 서로 다른 사진을 이어 붙인 이음매(전 높이 1px 불연속)는 나누고, 표 선이 있는 한 장은 나누지 않는다."""
+    from docscan.multi import split_panels
+    rng = np.random.default_rng(0)
+    a = cv2.GaussianBlur(rng.integers(60, 120, (400, 300, 3)).astype(np.uint8), (9, 9), 0)
+    b = cv2.GaussianBlur(rng.integers(140, 220, (400, 300, 3)).astype(np.uint8), (9, 9), 0)
+    boxes = split_panels(np.hstack([a, b]))
+    assert len(boxes) == 2 and abs(boxes[0][2] - 300) <= 1
+    page, _ = _text_page()
+    page = page.copy()
+    cv2.line(page, (250, 0), (250, 699), (0, 0, 0), 2)          # 세로 표 선: 양쪽이 같은 종이라 이음매가 아니다
+    assert len(split_panels(page)) == 1
+
+
+def test_enhance_ignores_tiny_paper_mask():
+    """(9차) 종이 마스크가 펴진 영상의 30% 미만이면 (검출 실패) 무시해 빈 출력을 막는다."""
+    from docscan.enhance import enhance
+    img, ink = _text_page()
+    paper = np.zeros(img.shape[:2], np.uint8)
+    paper[:50, :50] = 1
+    clean, _, info = enhance(img, paper_mask=paper, crop=False)
+    g = cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY)
+    assert any("ignored" in n for n in info.notes)
+    assert (g[ink] < 128).mean() > 0.8
+
+
+def test_enhance_graphic_page_keeps_color_regions():
+    """(9차) 색 면이 대부분인 그림 위주 문서는 조명만 고치고 색 면을 지우지 않는다."""
+    from docscan.enhance import enhance
+    img, _ = _text_page()
+    img = img.copy()
+    cv2.rectangle(img, (0, 0), (499, 420), (60, 140, 220), -1)                  # 주황 바탕 그림
+    cv2.circle(img, (250, 210), 120, (200, 80, 40), -1)
+    clean, _, info = enhance(img, crop=False)
+    assert info.graphic > 0.3 and any(n.startswith("graphic") for n in info.notes)
+    lab_in = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(float)
+    lab_out = cv2.cvtColor(clean, cv2.COLOR_BGR2LAB).astype(float)
+    assert np.abs(lab_out[100, 60, 1:] - lab_in[100, 60, 1:]).max() < 15     # 바탕 색이 유지된다
+    assert np.abs(lab_out[210, 250, 1:] - lab_in[210, 250, 1:]).max() < 15

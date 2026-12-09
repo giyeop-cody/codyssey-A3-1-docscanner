@@ -37,7 +37,7 @@ SPECKLE = 0.0015     # 한 변이 이보다 작은(긴 변 비율, 1700px 에서
 SHARPEN = 0.6        # 언샤프 마스크 세기
 NOISE_SPECKLE = 1.5  # 잡음으로 진단되면 점 노이즈 크기 배율
 BLUR_INK = 0.08
-FAINT_TEXT = 0.03     # (9차) 씨앗 없이 지운 약한 픽셀 비율이 이를 넘으면 흐린 글씨로 보고 씨앗 기준을 완화
+FAINT_TEXT = 0.015     # (9차) 씨앗 없이 지운 약한 픽셀 비율이 이를 넘으면 흐린 글씨로 보고 씨앗 기준을 완화
 RELAX_CORE = 0.15     # 완화: 진한 획 문턱 INK_CORE + 0.15
 RELAX_DEPTH = 0.5     # 완화: 국소 깊이 문턱 DEPTH x 0.5      # 흐림으로 진단되면 이진 스캔본의 글자 문턱을 이만큼 낮춘다 (번진 가장자리를 덜 칠한다)
 EDGE_GROW = 0.006     # 종이 마스크 경계에서 이만큼(긴 변 비율) 더 지운다: 가장자리 그늘선
@@ -58,6 +58,7 @@ DARK_FILL = 0.5     # 이보다 어두운 면은 이진 스캔본에서 검게 �
 FILL_MAX = 0.2      # 이보다 큰(면적 비율) 덩어리는 면이 아니다 (콜라주의 다른 종이, 배경)
 FILL_EDGE = 0.4     # 면 후보 둘레 중 찾은 경계와 겹쳐야 하는 비율
 TONE_MIN = 0.03      # 면 색이 종이보다 이만큼(가장 어두운 채널 기준) 어두워야 면으로 그린다
+PAPER_MIN = 0.3       # (9차) 종이 마스크가 펴진 영상의 이 비율 미만이면 믿지 않는다
 ISLAND_DARK = 0.6     # (9차) 검은 섬: 조명 추정이 종이 밝기의 이 배 미만
 ISLAND_MAX = 0.15     # 검은 섬 최대 면적 (화면 비율)
 ISLAND_SHARP = 0.22   # 검은 섬 윤곽 날카로움 문턱 (그림자 <= 0.19, 인쇄된 검은 도형 >= 0.25)
@@ -432,6 +433,11 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     img = warped_bgr
     h, w = img.shape[:2]
     L = max(h, w)
+    if paper_mask is not None and paper_mask.mean() < PAPER_MIN:
+        # (9차) 펴진 영상은 사각형을 종이에 맞춰 편 것이라 대부분이 종이여야 한다. 마스크가 이보다 작으면
+        # 마스크를 옮기다 실패한 것으로 보고 (DocUNet 44_1: 0%) 색 기반 배경 추정으로 돌아간다.
+        info.notes.append(f"paper mask {paper_mask.mean():.0%} < {PAPER_MIN:.0%}: ignored")
+        paper_mask = None
     if adaptive:
         from .diagnose import GRAPHIC_FRAC, graphic_fraction
         info.graphic = graphic_fraction(img, paper_mask)
