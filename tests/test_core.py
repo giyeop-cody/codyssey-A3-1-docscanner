@@ -348,3 +348,29 @@ def test_enhance_clears_border_background_and_crops_margin():
     ys, xs = np.nonzero(ink)
     assert x0 <= xs.min() and y0 <= ys.min() and x1 > xs.max() and y1 > ys.max()
     assert x0 >= 30 or (binary[:, :30 - x0] == 255).all()   # 배경 띠는 남지 않는다
+
+
+def test_enhance_keeps_printed_fills_but_removes_soft_shadow():
+    """(7차 보강) 칠해진 회색·하늘색 면은 남기고, 부드러운 그림자는 지운다 (경계가 곧고 날카로운가로 가른다)."""
+    from docscan.enhance import enhance
+    h, w = 1400, 1000
+    img = np.full((h, w, 3), 245, np.uint8)
+    img[560:640, 80:920] = (235, 210, 185)                                 # 하늘색 머리줄 (BGR)
+    img[760:960, 80:400] = (205, 205, 205)                                 # 회색 칸
+    for y in list(range(120, 520, 40)) + [610, 820, 880, 940] + list(range(1040, 1300, 40)):
+        cv2.putText(img, "scan text line", (100, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (20, 20, 20), 2, cv2.LINE_AA)
+    ink = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 128
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    gain = 1 - 0.5 / (1 + np.exp(-(xx + 0.6 * yy - 1100) / 40))           # 부드러운 대각선 그림자
+    d = (img.astype(np.float32) * gain[..., None]).clip(0, 255).astype(np.uint8)
+    clean, binary, info = enhance(d, crop=False)
+    g = cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    assert info.fill_frac > 0.02
+    blue = clean[575:600, 500:900].reshape(-1, 3).astype(np.float32).mean(0)
+    assert blue[0] - blue[2] > 20                                         # 하늘색이 남는다 (B > R), 그림자 속에서도
+    assert 170 < np.median(g[770:950, 260:390]) < 235                     # 회색 칸이 남는다
+    far = cv2.dilate(ink.astype(np.uint8), np.ones((9, 9), np.uint8)) == 0
+    far[540:660] = False
+    far[740:980, 60:420] = False
+    assert g[far].mean() > 245                                            # 그림자는 지워진다
+    assert ((binary == 0) & ink).sum() / ink.sum() > 0.9

@@ -116,8 +116,11 @@ def border(img, rng):
 DEGS = {"shadow": shadow, "crease": crease, "noise": noise, "blur": blur, "border": border}
 
 
-def metrics(binary, gray, ink, marks=None, region=None):
-    """binary: 0=글자. ink: 정답 글자. region: 평가할 영역 (배경 띠 제외)."""
+def metrics(binary, gray, ink, marks=None, region=None, fills=None):
+    """binary: 0=글자. ink: 정답 글자. region: 평가할 영역 (배경 띠 제외).
+
+    fills: 칠해진 면(회색 블록). 종이 얼룩(paper_std)·구김 대비는 면을 뺀 빈 종이에서만 잰다.
+    """
     region = np.ones_like(ink, bool) if region is None else region.astype(bool)
     pred = (binary == 0) & region
     gt = (ink > 0) & region
@@ -126,6 +129,8 @@ def metrics(binary, gray, ink, marks=None, region=None):
     rec = tp / max(gt.sum(), 1)
     f1 = 2 * prec * rec / max(prec + rec, 1e-9)
     far = cv2.dilate(ink, np.ones((7, 7), np.uint8)) == 0
+    if fills is not None:
+        far &= cv2.dilate(fills, np.ones((9, 9), np.uint8)) == 0
     paper = far & region
     out = {"f1": round(f1, 3), "precision": round(prec, 3), "recall": round(rec, 3),
            "false_ink": round(float(pred[paper].mean()), 4),
@@ -147,6 +152,9 @@ def run_synthetic(seeds=(0, 1, 2)):
     for seed in seeds:
         rng = np.random.default_rng(100 + seed)
         img, ink, box = clean_page(seed)
+        g0 = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        fills = ((g0 > 128) & (g0 < 200)).astype(np.uint8)   # 회색 블록 (150)
+        fills = cv2.morphologyEx(fills, cv2.MORPH_OPEN, np.ones((15, 15), np.uint8))
         for name, fn in list(DEGS.items()) + [("all", None)]:
             marks, paper = None, None
             if fn is None:
@@ -170,9 +178,11 @@ def run_synthetic(seeds=(0, 1, 2)):
             clean, b_new, info = enhance(d, paper_mask=paper, crop=False)
             t2 = time.time()
             g_new = cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY)
-            m_old = metrics(b_old, g_old, ink, marks, region)
-            m_new = metrics(b_new, g_new, ink, marks, region)
-            row = {"seed": seed, "degradation": name}
+            m_old = metrics(b_old, g_old, ink, marks, region, fills)
+            m_new = metrics(b_new, g_new, ink, marks, region, fills)
+            # 회색 블록(반사율 0.6)이 남았는가: 펴진 결과에서 블록 안 밝기의 중앙값 (원본 150)
+            row_fill = float(np.median(g_new[fills > 0]))
+            row = {"seed": seed, "degradation": name, "gray_block": round(row_fill, 1)}
             row.update({f"old_{k}": v for k, v in m_old.items()})
             row.update({f"new_{k}": v for k, v in m_new.items()})
             if paper is not None:
