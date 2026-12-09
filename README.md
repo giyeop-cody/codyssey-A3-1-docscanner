@@ -140,6 +140,7 @@ GUI 가 없는 환경(Colab 등)은 명령줄 인자로 파라미터를 받고 �
 .venv/bin/python experiments/collage_eval.py  # (9차) 콜라주(20) 패널 분할
 .venv/bin/python experiments/enhance_extra.py # (9차) DocUNet 130장 + page_dewarp 15장 후처리 (~12분)
 .venv/bin/python experiments/dewarp_v10.py    # (10차) 텍스트 라인 펴기 채택 기준 비교 그림
+.venv/bin/python experiments/export_extra.py  # (10차) 원본|최종 비교 이미지 165장 -> output/compare/
 .venv/bin/python experiments/bonus.py         # 보너스 1~3
 .venv/bin/python experiments/evaluate_extra.py # 추가 이미지 171장 검증 (수 분, 10절)
 .venv/bin/python -m pytest -q                 # 단위 테스트 34개
@@ -184,6 +185,7 @@ data/docunet_judgement.csv (6차) DocUNet 130장의 4·5·6차 사각형 판정
 results/                 실험 결과 CSV/JSON
 figures/                 보고서 그림
 output/                  20장 최종 결과물 (단계 몽타주, 펴진 컬러, 이진화 스캔본, Level 2 성공 10장 PDF)
+output/compare/          (10차) 원본 | 최종 결과 비교 이미지: cv19 20장, page_dewarp 15장, DocUNet 130장 (index.csv 에 단계·펴기·진단 기록)
 docs/design.md           설계 문서 (기법·수식·가설)
 tests/                   단위 테스트
 ```
