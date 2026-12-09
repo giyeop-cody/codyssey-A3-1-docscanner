@@ -235,7 +235,38 @@ def figure(ids, out="figures/outline_follow.jpg", dataset="dewarp"):
     return out
 
 
+
+def figure_v11(ids, out="figures/outline_follow_v11.jpg"):
+    """(11차) 왼쪽: 여백만 두고 글자 줄로 편 결과, 오른쪽: 외곽선도 함께 맞춘 결과. 초록 = 결과 좌표의 종이 외곽."""
+    import docscan.pipeline as P
+    rows = []
+    for key in ids:
+        img = cv2.imread(glob.glob(f"data/extra/dewarp/{key}.*")[0])
+        pair = []
+        for lines in (False, True):
+            P.OUTLINE_PADDED, P.OUTLINE_LINES = True, lines
+            res = scan(img, level=2, enhance_output=False)
+            vis = res.warped.copy()
+            if res.paper_warped is not None:
+                cs, _ = cv2.findContours((res.paper_warped > 0).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+                cv2.drawContours(vis, cs, -1, (0, 200, 0), max(2, vis.shape[0] // 300))
+            h = 700
+            vis = cv2.resize(vis, (int(vis.shape[1] * h / vis.shape[0]), h))
+            cv2.putText(vis, f"{key} {'text+outline' if lines else 'text only'}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9,
+                        (0, 0, 255), 2)
+            pair.append(vis)
+        rows.append(np.hstack([pair[0], np.full((700, 8, 3), 255, np.uint8), pair[1]]))
+    wmax = max(r.shape[1] for r in rows)
+    rows = [cv2.copyMakeBorder(r, 0, 8, 0, wmax - r.shape[1], cv2.BORDER_CONSTANT, value=(255, 255, 255)) for r in rows]
+    grid = np.vstack(rows)
+    k = min(1.0, 2400 / grid.shape[1])
+    cv2.imwrite(out, cv2.resize(grid, None, fx=k, fy=k), [cv2.IMWRITE_JPEG_QUALITY, 85])
+    print(out)
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "figure11":
+        figure_v11(sys.argv[2].split(","))
+        sys.exit(0)
     which = sys.argv[1] if len(sys.argv) > 1 else "dewarp"
     if which.startswith("final"):
         # python experiments/outline_follow.py final <set> <tag> [off]  -> results/outline_final_<set>_<tag>.csv
