@@ -200,11 +200,10 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
             # 예전 기준: 처짐이 크고 (straight_thr) 펴서 줄어들면 채택.
             bow_ok = (sb["bow"] is not None and sb["bow"] > straight_thr
                       and after["bow"] is not None and after["bow"] < sb["bow"])
-            # 어느 쪽이든 처짐이 눈에 띄게 커지면 버린다.
-            worse = (sb["bow"] is not None and after["bow"] is not None
-                     and after["bow"] > sb["bow"] + BOUNDARY_BOW_SLACK + 0.2)
+            # '펴고 나서 처짐이 커지면 버림' 은 넣지 않는다: 펴면 기울었던 라인이 새로 잡혀 라인 집합이 달라지므로
+            # 전후 처짐을 비교할 수 없다 (cv19_10: 라인 11 → 19 개, 처짐 0.37 → 1.12 인데 눈으로는 곧아졌다).
             info.update(cv_gain=round(e0 - e1, 3), cv_ok=bool(cv_ok), bow_ok=bool(bow_ok))
-            info["accepted"] = bool((cv_ok or bow_ok) and not worse)
+            info["accepted"] = bool(cv_ok or bow_ok)
             if info["accepted"]:
                 res.warped, binary = dw, b2
                 if paper_w is not None:
