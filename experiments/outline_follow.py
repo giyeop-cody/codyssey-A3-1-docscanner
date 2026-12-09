@@ -153,6 +153,8 @@ def analyze_final(item):
     if res.paper_warped is None:
         return {"id": key, "stage": res.stage, "skip": "no_mask"}
     fo = final_outline(res.paper_warped, res.inphoto_warped)
+    if res.paper_padded is not None:  # 자르기 전 여백 영상: 결과 테두리에 잘리지 않은 외곽
+        fo.update({f"pad_{k}": v for k, v in final_outline(res.paper_padded, res.inphoto_padded).items()})
     di = res.dewarp_info
     return {"id": key, "stage": res.stage, **{f"final_{k}": v for k, v in fo.items()},
             "dewarp": bool(di.get("accepted")), "n_outlines": di.get("n_outlines", 0), "model": di.get("model"),
@@ -238,10 +240,12 @@ if __name__ == "__main__":
     if which.startswith("final"):
         # python experiments/outline_follow.py final <set> <tag> [off]  -> results/outline_final_<set>_<tag>.csv
         import docscan.pipeline as P
-        P.OUTLINE_LINES = not (len(sys.argv) > 4 and sys.argv[4] == "off")
+        mode = sys.argv[4] if len(sys.argv) > 4 else "on"
+        P.OUTLINE_LINES = mode not in ("off", "padonly")
+        P.OUTLINE_PADDED = mode != "off"
         with Pool(4) as p:
             rows = list(p.imap(analyze_final, items(sys.argv[2])))
-        keys = ["id", "stage", "final_top", "final_bottom", "final_left", "final_right", "dewarp", "n_outlines",
+        keys = ["id", "stage", "final_top", "final_bottom", "final_left", "final_right", "final_pad_top", "final_pad_bottom", "final_pad_left", "final_pad_right", "dewarp", "n_outlines",
                 "model", "cv_gain", "boundary", "bow_after", "skip"]
         fn = f"results/outline_final_{sys.argv[2]}_{sys.argv[3]}.csv"
         with open(fn, "w", newline="") as f:

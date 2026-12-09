@@ -203,6 +203,58 @@ def fit_surface_cv(curves, size, max_P: int = 6, max_Q: int = 3, folds: int = 5,
     return c, (P, Q), e, flat_err
 
 
+OUTLINE_CONFLICT = 1.25   # (11차) 외곽선을 넣어 글자 줄 교차검증 오차가 이 배 넘게 커지면 그 외곽은 버린다
+OUTLINE_CONFLICT_PX = 0.3
+
+
+def _text_cv_err(text, extra, size, P, Q, folds: int = 5, seed: int = 0):
+    """글자 줄만 시험한다: 학습 = (나머지 글자 줄 + extra), 시험 = 빠진 글자 줄. 라인별 중앙 |잔차| 의 평균."""
+    L, A = size
+    curves = list(text) + list(extra)
+    n, nt = len(curves), len(text)
+    u = np.concatenate([2 * c[0] / L - 1 for c in curves])
+    y = np.concatenate([c[1] for c in curves])
+    v = 2 * y / A - 1
+    lid = np.concatenate([np.full(len(c[0]), j) for j, c in enumerate(curves)])
+    k = min(folds, nt)
+    fold_of = np.full(n, -1)
+    fold_of[:nt] = np.random.default_rng(seed).permutation(nt) % k
+    err = []
+    for f in range(k):
+        tr_lines = np.flatnonzero(fold_of != f)
+        remap = -np.ones(n, int)
+        remap[tr_lines] = np.arange(len(tr_lines))
+        tr = remap[lid] >= 0
+        c, _, _ = _fit_surface(u[tr], v[tr], y[tr], remap[lid[tr]], len(tr_lines), P, Q)
+        te = ~tr
+        res = y[te] - _basis(u[te], v[te], P, Q) @ c
+        for j in np.unique(lid[te]):
+            m = lid[te] == j
+            err.append(np.median(np.abs(res[m] - np.median(res[m]))))
+    return float(np.mean(err)) if err else None
+
+
+def check_outlines(text, outlines, shape):
+    """(11차) 외곽선이 글자 줄과 맞지 않으면 (마스크 오류, 사각형이 기울어 외곽이 비스듬함 등) 버린다.
+
+    외곽선은 글자가 없는 여백의 곡면을 정해 주지만, 글자 줄 위의 곡면을 바꿔서는 안 된다:
+    외곽선을 학습에 더했을 때 빠진 글자 줄의 오차(교차검증)가 커지면 그 외곽선은 글자와 다른 것을 말한다.
+    """
+    h, w = shape[:2]
+    fy = fit_surface_cv(text, (w, h))
+    if fy is None:
+        return list(outlines), None
+    _, (P, Q), _, _ = fy
+    base = _text_cv_err(text, [], (w, h), P, Q)
+    keep, errs = [], []
+    for o in outlines:
+        e = _text_cv_err(text, [o], (w, h), P, Q)
+        errs.append(round(e, 3))
+        if e <= OUTLINE_CONFLICT * base + OUTLINE_CONFLICT_PX:
+            keep.append(o)
+    return keep, {"base": round(base, 3), "with": errs, "kept": len(keep)}
+
+
 EXTRAP_CAP = 1.0   # (10차) 지지 범위 밖 외삽 한도 = 라인 위 곡면 변화폭(1~99 분위)의 이 배
 
 
@@ -305,19 +357,22 @@ def paper_outlines(paper: np.ndarray, inphoto: np.ndarray | None = None, step: i
 
 
 def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_LINEAR, return_maps: bool = False,
-                   outlines: list | None = None):
+                   outlines: list | None = None, line_region: np.ndarray | None = None):
     """2D 곡면 dewarp. 라인이 부족하면 원본을 그대로 돌려준다. 반환: (dewarped, info)
 
     outlines: (11차) 종이 위/아래 외곽선 [(xs, ys)]. 글자 줄과 함께 '펴지면 곧아야 할 선'으로 맞춘다.
               글자 줄만 쓰면 여백(글자 없는 곳)의 곡면은 외삽이라 휜 종이 가장자리를 따르지 못한다.
     """
     binary = scan_binarize(warped_bgr)
+    if line_region is not None:   # (11차) 여백을 둔 영상: 종이 밖(배경, 옆 페이지)의 글자 줄은 쓰지 않는다
+        binary = np.where(line_region > 0, binary, 255).astype(np.uint8)
     lines = text_lines(binary)
     info = {"n_lines": len(lines), "applied": False, "method": "surface"}
     if len(lines) < min_lines:
         info["reason"] = "text_lines_insufficient"
         return (warped_bgr, info, None) if return_maps else (warped_bgr, info)
     if outlines:
+        outlines, info["outline_check"] = check_outlines(lines, outlines, warped_bgr.shape)
         lines = lines + list(outlines)
         info["n_outlines"] = len(outlines)
     maps, more = surface_dewarp_maps(warped_bgr.shape, lines)
