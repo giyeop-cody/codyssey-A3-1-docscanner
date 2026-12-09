@@ -7,7 +7,7 @@
 
 GUI 조작:
     트랙바  Blur Kernel / Canny Low / Canny High / Level 을 바꾸면 즉시 다시 처리한다.
-    s       현재 결과를 저장 (scanned_*.png, warped_*.jpg, steps_*.jpg)
+    s       현재 결과를 저장 (scanned_*.png, warped_*.jpg, clean_*.jpg, steps_*.jpg)
     p       현재 결과를 PDF 로 저장
     q, ESC  종료
 """
@@ -40,6 +40,10 @@ def save_outputs(image, res, out_dir: str, stem: str, pdf: bool = False) -> list
         cv2.imwrite(p1, res.scan)
         cv2.imwrite(p2, res.warped, [cv2.IMWRITE_JPEG_QUALITY, 92])
         paths += [p1, p2]
+        if res.clean is not None:  # (7차) 그림자·배경·구김·노이즈 제거, 선명화, 여백 자르기
+            p3 = os.path.join(out_dir, f"clean_{stem}.jpg")
+            cv2.imwrite(p3, res.clean, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            paths.append(p3)
         if pdf:
             paths.append(save_pdf([res.scan], os.path.join(out_dir, f"scanned_{stem}.pdf")))
     return paths
@@ -95,6 +99,10 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default="output/app", help="결과 저장 폴더")
     ap.add_argument("--no-gui", action="store_true", help="창 없이 결과만 저장 (Colab 등)")
     ap.add_argument("--pdf", action="store_true", help="결과를 PDF 로도 저장 (보너스3)")
+    ap.add_argument("--no-split", action="store_true",
+                    help="(9차) 콜라주(여러 사진을 이어 붙인 영상)를 패널마다 나눠 스캔하지 않는다")
+    ap.add_argument("--no-enhance", action="store_true",
+                    help="후처리(그림자·배경·구김·노이즈 제거, 선명화, 여백 자르기)를 끄고 예전 이진화만 쓴다")
     args = ap.parse_args(argv)
 
     path = args.image or input("이미지 경로: ").strip().strip('"')
@@ -103,11 +111,29 @@ def main(argv=None) -> int:
         print(f"이미지를 읽을 수 없습니다: {path}", file=sys.stderr)
         return 1
     stem = os.path.splitext(os.path.basename(path))[0]
+    if args.no_gui and not args.no_split:
+        from docscan.multi import split_panels
+        boxes = split_panels(image)
+        if len(boxes) > 1:   # (9차) 콜라주: 이음선으로 나눈 패널마다 따로 스캔한다
+            print(f"collage: {len(boxes)} panels")
+            ok = 0
+            for i, (x0, y0, x1, y1) in enumerate(boxes, 1):
+                sub = image[y0:y1, x0:x1].copy()
+                r = scan(sub, args.level, odd(args.blur), args.low, args.high, aspect_mode=args.aspect,
+                         enhance_output=not args.no_enhance)
+                print(f"panel {i} box=({x0},{y0},{x1},{y1}) stage={r.stage} valid={r.valid} reason={r.reason}")
+                ok += r.scan is not None
+                for p in save_outputs(sub, r, args.out, f"{stem}_p{i}", pdf=args.pdf):
+                    print("saved:", p)
+            return 0 if ok else 2
     if args.no_gui:
-        res = scan(image, args.level, odd(args.blur), args.low, args.high, aspect_mode=args.aspect)
+        res = scan(image, args.level, odd(args.blur), args.low, args.high, aspect_mode=args.aspect,
+                   enhance_output=not args.no_enhance)
         print(f"stage={res.stage} valid={res.valid} reason={res.reason}")
         if res.quad is not None:
             print("corners (TL, TR, BR, BL):", res.quad.round(1).tolist())
+        if res.enhance_info is not None:   # (8차) 자동 진단한 열화 유형과 조절한 규칙
+            print("types:", ", ".join(res.enhance_info.types) or "-", res.enhance_info.notes or "")
         for p in save_outputs(image, res, args.out, stem, pdf=args.pdf):
             print("saved:", p)
         return 0 if res.scan is not None else 2

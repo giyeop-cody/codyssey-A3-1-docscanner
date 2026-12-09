@@ -43,6 +43,8 @@ class ScanResult:
     refine_info: dict = field(default_factory=dict)
     boundary_info: dict = field(default_factory=dict)
     expand_info: dict = field(default_factory=dict)
+    clean: np.ndarray | None = None  # (7차) 후처리한 컬러 (그림자·배경·구김·노이즈 제거, 선명화, 여백 자르기)
+    enhance_info: object = None
     steps: dict = field(default_factory=dict)  # 시각화용 중간 산출물 (작업 좌표)
     candidates: list = field(default_factory=list)
 
@@ -122,18 +124,25 @@ def _boundary_step(image_bgr, small, s, quad, mask_small, wr):
     # 더 정확히 재므로, 라인이 모자라 곡면을 못 쓸 때(그림, 전단지)만 쓴다. (합성 실험: 13.3절)
     n_lines = len(text_lines(scan_binarize(wr)))
     sides = ("left", "right") if n_lines >= 4 else ("top", "bottom", "left", "right")
-    out, info = boundary_warp(image_bgr, quad, upsample_mask(m01, image_bgr.shape), (wr.shape[1], wr.shape[0]),
-                              sides=sides)
-    info.update(applied=True, iou=round(iou, 3), n_lines=n_lines, sides=list(sides))
+    mfull = upsample_mask(m01, image_bgr.shape)
+    out, info = boundary_warp(image_bgr, quad, mfull, (wr.shape[1], wr.shape[0]), sides=sides)
+    pw, _ = boundary_warp(mfull * 255, quad, mfull, (wr.shape[1], wr.shape[0]), interp=cv2.INTER_NEAREST,
+                          sides=sides, border=0)
+    info.update(applied=True, iou=round(iou, 3), n_lines=n_lines, sides=list(sides), paper_w=(pw > 127).astype(np.uint8))
     return out, info
 
 
 BOUNDARY_MIN_IOU = 0.85
 BOUNDARY_BOW_SLACK = 0.05  # 처짐 측정 잡음 (같은 이미지 재측정 차이 수준)
+# (10차) 곡면 dewarp 채택: 라인 단위 교차검증 오차(보지 않은 라인의 곧기)가 '펴지 않음'보다 이만큼 작을 때.
+# 처짐(bow, 라인마다 2차식)만 보면 물결처럼 요동치는 줄과 다단 편집의 짧은 줄은 거의 0 으로 재져 켜지지 않았다.
+DEWARP_GAIN = 1.6         # flat_err / cv_err 비
+DEWARP_MIN_GAIN = 0.4     # flat_err - cv_err (높이 1000 기준 px)
 
 
 def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, high: int = 150,
-         aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES) -> ScanResult:
+         aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES,
+         enhance_output: bool = True) -> ScanResult:
     """이미지 한 장을 지정 레벨까지 처리한다."""
     small, s = resize_max(image_bgr, WORK_SIDE)
     quad_s, stage, sup, valid, reason, steps, cands = detect_quad(small, level, blur_k, low, high, rules)
@@ -159,6 +168,7 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
     warped, _ = warp(image_bgr, quad, mode=aspect_mode)
     # 출력이 너무 크면 줄인다 (긴 변 2000px)
     wr, _ = resize_max(warped, 2000)
+    paper_w = _paper_in_warped(image_bgr, s, quad, steps.get("paper_mask"), wr.shape, aspect_mode)
     if level >= 2:
         wb, binfo = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
         if binfo.get("applied"):
@@ -171,29 +181,52 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
             else:
                 binfo["accepted"] = True
                 wr = wb
+                paper_w = binfo.pop("paper_w", None)
+        binfo.pop("paper_w", None)  # 거부됐으면 버린다 (결과 기록에 큰 배열을 남기지 않음)
         res.boundary_info = binfo
     res.warped = wr
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)
     if level >= 2:
         sb = res.straight_before
-        if sb["residual"] is not None and sb["bow"] is not None and sb["bow"] > straight_thr:
-            dw, info = dewarp_surface(wr)
-            if info.get("applied"):
-                b2 = scan_binarize(dw)
-                after = straightness(b2)
-                # 직선도가 나아졌을 때만 채택한다.
-                if after["bow"] is not None and after["bow"] < sb["bow"]:
-                    res.warped, binary = dw, b2
-                    info["accepted"] = True
-                else:
-                    info["accepted"] = False
-            res.dewarp_info = info
-        else:
-            res.dewarp_info = {"applied": False, "reason": "already_straight_or_unmeasurable"}
+        dw, info, maps = dewarp_surface(wr, return_maps=True)
+        if info.get("applied"):
+            b2 = scan_binarize(dw)
+            after = straightness(b2)
+            k = 1000.0 / wr.shape[0]
+            e1, e0 = info["cv_err"] * k, info["flat_err"] * k
+            # (10차) 보지 않은 라인에서 곧기가 확실히 나아지면 채택 (자기 채점이 아님).
+            cv_ok = e0 >= DEWARP_GAIN * e1 and e0 - e1 >= DEWARP_MIN_GAIN
+            # 예전 기준: 처짐이 크고 (straight_thr) 펴서 줄어들면 채택.
+            bow_ok = (sb["bow"] is not None and sb["bow"] > straight_thr
+                      and after["bow"] is not None and after["bow"] < sb["bow"])
+            # '펴고 나서 처짐이 커지면 버림' 은 넣지 않는다: 펴면 기울었던 라인이 새로 잡혀 라인 집합이 달라지므로
+            # 전후 처짐을 비교할 수 없다 (cv19_10: 라인 11 → 19 개, 처짐 0.37 → 1.12 인데 눈으로는 곧아졌다).
+            info.update(cv_gain=round(e0 - e1, 3), cv_ok=bool(cv_ok), bow_ok=bool(bow_ok))
+            info["accepted"] = bool(cv_ok or bow_ok)
+            if info["accepted"]:
+                res.warped, binary = dw, b2
+                if paper_w is not None:
+                    paper_w = cv2.remap(paper_w, maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_REPLICATE)
+        res.dewarp_info = info
     res.straight_after = straightness(binary)
     res.scan = binary
+    if enhance_output and level >= 1:
+        # 판정(처짐 등)은 위의 이진화로 끝났다. 출력만 후처리한다.
+        from .enhance import enhance
+        res.clean, res.scan, res.enhance_info = enhance(res.warped, paper_mask=paper_w)
     return res
+
+
+def _paper_in_warped(image_bgr, s, quad, mask_small, shape, aspect_mode):
+    """고른 종이 마스크를 펴진 결과 좌표로 옮긴다 (원근 변환만). 화면 밖은 종이 아님(0)."""
+    if mask_small is None:
+        return None
+    from .boundary import upsample_mask
+    m = upsample_mask((mask_small > 0).astype(np.uint8), image_bgr.shape)
+    mw, _ = warp(m * 255, quad, mode=aspect_mode, interp=cv2.INTER_NEAREST, border=0)
+    mw = cv2.resize(mw, (shape[1], shape[0]), interpolation=cv2.INTER_NEAREST)
+    return (mw > 127).astype(np.uint8)
 
 
 def draw_quad(image_bgr: np.ndarray, quad, color=(0, 0, 255), thickness: int = 3) -> np.ndarray:

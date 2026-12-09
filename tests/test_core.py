@@ -311,3 +311,177 @@ def test_shrink_when_side_runs_onto_background_object():
     q, info = shrink_check(img, lab, bad, color_paper_mask(img, bad))
     assert q is not None, info
     assert np.abs(q - paper).max() < 6, (q, info)
+
+
+def _text_page(h=700, w=500):
+    img = np.full((h, w, 3), 245, np.uint8)
+    for i, y in enumerate(range(80, h - 60, 30)):
+        cv2.putText(img, "scan text line %d" % i, (50, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (20, 20, 20), 2, cv2.LINE_AA)
+    ink = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 128
+    return img, ink
+
+
+def test_enhance_removes_shadow_and_crease_but_keeps_text():
+    """(7차) 진한 그림자와 옅은 구김 선은 지우고 글자는 남긴다."""
+    from docscan.enhance import enhance
+    img, ink = _text_page()
+    d = img.astype(np.float32)
+    d[:, :200] *= 0.45                                                     # 왼쪽 그림자
+    cv2.line(d, (0, 650), (499, 40), (215, 215, 215), 2)                   # 옅은 구김 선 (반사율 ~0.88)
+    clean, binary, info = enhance(d.clip(0, 255).astype(np.uint8), crop=False)
+    g = cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY)
+    far = cv2.dilate(ink.astype(np.uint8), np.ones((9, 9), np.uint8)) == 0
+    assert g[far].mean() > 245 and g[far].std() < 12        # 그림자·구김이 남지 않은 흰 종이
+    assert ((binary == 0) & ink).sum() / ink.sum() > 0.9     # 글자는 남는다
+
+
+def test_enhance_clears_border_background_and_crops_margin():
+    """(7차) 종이 마스크 밖의 테두리 배경은 지우고, 빈 여백은 잘라낸다 (글자는 잘리지 않음)."""
+    from docscan.enhance import enhance
+    img, ink = _text_page()
+    paper = np.ones(img.shape[:2], np.uint8)
+    paper[:, :30] = 0
+    img[:, :30] = (40, 90, 140)                                            # 왼쪽 나뭇결 띠
+    clean, binary, info = enhance(img, paper_mask=paper, crop=True)
+    assert info.crop is not None
+    x0, y0, x1, y1 = info.crop
+    ys, xs = np.nonzero(ink)
+    assert x0 <= xs.min() and y0 <= ys.min() and x1 > xs.max() and y1 > ys.max()
+    assert x0 >= 30 or (binary[:, :30 - x0] == 255).all()   # 배경 띠는 남지 않는다
+
+
+def test_enhance_keeps_printed_fills_but_removes_soft_shadow():
+    """(7차 보강) 칠해진 회색·하늘색 면은 남기고, 부드러운 그림자는 지운다 (경계가 곧고 날카로운가로 가른다)."""
+    from docscan.enhance import enhance
+    h, w = 1400, 1000
+    img = np.full((h, w, 3), 245, np.uint8)
+    img[560:640, 80:920] = (235, 210, 185)                                 # 하늘색 머리줄 (BGR)
+    img[760:960, 80:400] = (205, 205, 205)                                 # 회색 칸
+    for y in list(range(120, 520, 40)) + [610, 820, 880, 940] + list(range(1040, 1300, 40)):
+        cv2.putText(img, "scan text line", (100, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (20, 20, 20), 2, cv2.LINE_AA)
+    ink = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 128
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    gain = 1 - 0.5 / (1 + np.exp(-(xx + 0.6 * yy - 1100) / 40))           # 부드러운 대각선 그림자
+    d = (img.astype(np.float32) * gain[..., None]).clip(0, 255).astype(np.uint8)
+    clean, binary, info = enhance(d, crop=False)
+    g = cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    assert info.fill_frac > 0.02
+    blue = clean[575:600, 500:900].reshape(-1, 3).astype(np.float32).mean(0)
+    assert blue[0] - blue[2] > 20                                         # 하늘색이 남는다 (B > R), 그림자 속에서도
+    assert 170 < np.median(g[770:950, 260:390]) < 235                     # 회색 칸이 남는다
+    far = cv2.dilate(ink.astype(np.uint8), np.ones((9, 9), np.uint8)) == 0
+    far[540:660] = False
+    far[740:980, 60:420] = False
+    assert g[far].mean() > 245                                            # 그림자는 지워진다
+    assert ((binary == 0) & ink).sum() / ink.sum() > 0.9
+
+
+def test_table_cells_recover_faint_cell_under_shadow():
+    """(8차) 표 선 양쪽 밝기 비로 옅은 칸 음영(반사율 0.93)을 그림자 속에서도 찾는다."""
+    from docscan.cells import table_cells
+    h, w = 1400, 1000
+    img = np.full((h, w, 3), 245, np.uint8)
+    img[400:520, 100:400] = 228                                            # 옅은 회색 칸 (245 의 93%)
+    for y in (400, 520, 640):
+        cv2.line(img, (100, y), (900, y), (30, 30, 30), 2)
+    for x in (100, 400, 900):
+        cv2.line(img, (x, 400), (x, 640), (30, 30, 30), 2)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    gain = 1 - 0.4 / (1 + np.exp(-(xx - 500) / 120))                       # 오른쪽으로 어두워지는 조명
+    d = (img.astype(np.float32) * gain[..., None]).clip(0, 255).astype(np.uint8)
+    labels, colors, info = table_cells(d)
+    gray = labels[460, 250]
+    assert gray > 0 and 0.88 < colors[gray - 1].mean() < 0.98              # 회색 칸의 반사율
+    assert labels[580, 700] == 0 or colors[labels[580, 700] - 1].mean() > 0.98   # 흰 칸은 칠하지 않는다
+
+
+def test_border_objects_detects_colored_board_but_not_shadow():
+    """(8차) 화면 테두리로 들어온 파란 판은 물체로, 무채색 그림자는 물체가 아닌 것으로 본다."""
+    from docscan.enhance import border_objects, estimate_background
+    img, ink = _text_page()
+    img = img.copy()
+    h, w = img.shape[:2]
+    pts = np.array([[w - 150, 0], [w, 0], [w, 150]], np.int32)
+    cv2.fillPoly(img, [pts], (180, 60, 20))                                # 오른쪽 위 파란 판
+    d = img.astype(np.float32)
+    d[:, :120] *= 0.5                                                      # 왼쪽 그림자
+    d = d.clip(0, 255).astype(np.uint8)
+    _, shade, _ = estimate_background(d)
+    obj = border_objects(d, d.astype(np.float32) / np.maximum(shade, 1))
+    assert obj[20, w - 20] == 1
+    assert obj[:, :120].mean() < 0.01
+
+
+def test_diagnose_types_on_synthetic_degradations():
+    """(8차) 자동 진단: 그림자·잡음·흐림을 각각 알아본다 (깨끗한 페이지에서는 셋 다 아님)."""
+    from docscan.enhance import enhance
+    img, ink = _text_page()
+    rng = np.random.default_rng(0)
+    clean = enhance(img, crop=False)[2].types
+    sh = img.astype(np.float32)
+    sh[:, :250] *= 0.45
+    noisy = img.astype(np.float32) + rng.normal(0, 8, img.shape)
+    blurry = cv2.GaussianBlur(img, (0, 0), 2.0)
+    t_sh = enhance(sh.clip(0, 255).astype(np.uint8), crop=False)[2].types
+    t_no = enhance(noisy.clip(0, 255).astype(np.uint8), crop=False)[2].types
+    t_bl = enhance(blurry, crop=False)[2].types
+    assert not {"shadow", "noise", "blur"} & set(clean)
+    assert "shadow" in t_sh and "noise" in t_no and "blur" in t_bl
+
+
+def test_border_objects_keeps_colored_content_inside_paper_mask():
+    """(9차) 종이 마스크 안의 색 덩어리(명함 모서리, 잡지 색 원)는 남기고, 종이 밖으로 걸친 물체만 지운다."""
+    from docscan.enhance import border_objects, estimate_background
+    img, ink = _text_page()
+    img = img.copy()
+    h, w = img.shape[:2]
+    cv2.fillPoly(img, [np.array([[w - 150, 0], [w, 0], [w, 150]], np.int32)], (180, 60, 20))   # 인쇄된 삼각형
+    cv2.circle(img, (0, h // 2), 70, (120, 150, 215), -1)                                       # 종이 밖에서 들어온 물체
+    paper = np.ones((h, w), np.uint8)
+    paper[h // 2 - 80:h // 2 + 80, :40] = 0                                                     # 물체 일부가 종이 밖
+    _, shade, _ = estimate_background(img)
+    r = img.astype(np.float32) / np.maximum(shade, 1)
+    obj = border_objects(img, r, paper=paper)
+    assert obj[20, w - 20] == 0
+    assert obj[h // 2, 50] == 1
+
+
+def test_split_panels_finds_collage_seams_but_not_single_page():
+    """(9차) 서로 다른 사진을 이어 붙인 이음매(전 높이 1px 불연속)는 나누고, 표 선이 있는 한 장은 나누지 않는다."""
+    from docscan.multi import split_panels
+    rng = np.random.default_rng(0)
+    a = cv2.GaussianBlur(rng.integers(60, 120, (400, 300, 3)).astype(np.uint8), (9, 9), 0)
+    b = cv2.GaussianBlur(rng.integers(140, 220, (400, 300, 3)).astype(np.uint8), (9, 9), 0)
+    boxes = split_panels(np.hstack([a, b]))
+    assert len(boxes) == 2 and abs(boxes[0][2] - 300) <= 1
+    page, _ = _text_page()
+    page = page.copy()
+    cv2.line(page, (250, 0), (250, 699), (0, 0, 0), 2)          # 세로 표 선: 양쪽이 같은 종이라 이음매가 아니다
+    assert len(split_panels(page)) == 1
+
+
+def test_enhance_ignores_tiny_paper_mask():
+    """(9차) 종이 마스크가 펴진 영상의 30% 미만이면 (검출 실패) 무시해 빈 출력을 막는다."""
+    from docscan.enhance import enhance
+    img, ink = _text_page()
+    paper = np.zeros(img.shape[:2], np.uint8)
+    paper[:50, :50] = 1
+    clean, _, info = enhance(img, paper_mask=paper, crop=False)
+    g = cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY)
+    assert any("ignored" in n for n in info.notes)
+    assert (g[ink] < 128).mean() > 0.8
+
+
+def test_enhance_graphic_page_keeps_color_regions():
+    """(9차) 색 면이 대부분인 그림 위주 문서는 조명만 고치고 색 면을 지우지 않는다."""
+    from docscan.enhance import enhance
+    img, _ = _text_page()
+    img = img.copy()
+    cv2.rectangle(img, (0, 0), (499, 420), (60, 140, 220), -1)                  # 주황 바탕 그림
+    cv2.circle(img, (250, 210), 120, (200, 80, 40), -1)
+    clean, _, info = enhance(img, crop=False)
+    assert info.graphic > 0.3 and any(n.startswith("graphic") for n in info.notes)
+    lab_in = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(float)
+    lab_out = cv2.cvtColor(clean, cv2.COLOR_BGR2LAB).astype(float)
+    assert np.abs(lab_out[100, 60, 1:] - lab_in[100, 60, 1:]).max() < 15     # 바탕 색이 유지된다
+    assert np.abs(lab_out[210, 250, 1:] - lab_in[210, 250, 1:]).max() < 15

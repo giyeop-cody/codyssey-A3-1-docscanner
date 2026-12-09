@@ -23,17 +23,18 @@ from docscan.pipeline import scan
 from docscan.preprocess import resize_max, scan_binarize
 
 
-def cylinder_warp(img: np.ndarray, amp: float, two_way: float = 0.0) -> np.ndarray:
+def cylinder_warp(img: np.ndarray, amp: float, two_way: float = 0.0, wave: float = 0.0) -> np.ndarray:
     """원통형(가로 방향으로만 휨) 곡률을 흉내 낸다.
 
     dst(u, v) = src(u + dx, v + dy)
       dy = amp * (1 - (2u/W - 1)^2) * (0.6 + 0.8 v/H)   # 가로줄이 아치 모양, 아래로 갈수록 더 휨(원근)
       dx = two_way * sin(pi v / H) * (2u/W - 1)          # 양방향 곡률: 세로줄도 휜다
+      wave: (9차) 가로줄이 1.5 주기로 요동치는 물결 (dy 에 wave * sin(3 pi u / W) 를 더함)
     """
     h, w = img.shape[:2]
     u, v = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
     xn = 2 * u / w - 1
-    dy = amp * (1 - xn ** 2) * (0.6 + 0.8 * v / h)
+    dy = amp * (1 - xn ** 2) * (0.6 + 0.8 * v / h) + wave * np.sin(3 * np.pi * u / w) * (0.6 + 0.8 * v / h)
     dx = two_way * np.sin(np.pi * v / h) * xn * (1 - xn ** 2) * 2.6
     return cv2.remap(img, u + dx, v - dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
@@ -42,10 +43,10 @@ def bow(img):
     return straightness(scan_binarize(img))
 
 
-def synthetic_fields(h, w, amp, two_way):
+def synthetic_fields(h, w, amp, two_way, wave=0.0):
     """cylinder_warp 와 같은 변위 (정답). curved(u, v) = flat(u + dx(u, v), v - dy(u, v))"""
     def dy(U, V):
-        return amp * (1 - (2 * U / w - 1) ** 2) * (0.6 + 0.8 * V / h)
+        return (amp * (1 - (2 * U / w - 1) ** 2) + wave * np.sin(3 * np.pi * U / w)) * (0.6 + 0.8 * V / h)
 
     def dx(U, V):
         xn = 2 * U / w - 1
@@ -103,12 +104,13 @@ def main():
         flat = scan(load_image(key), level=1).warped
         flat, _ = resize_max(flat, 1200)
         h, w = flat.shape[:2]
-        for amp_ratio, two in ((0.0, 0), (0.01, 0), (0.02, 0), (0.04, 0), (0.02, 1), (0.04, 1)):
+        for amp_ratio, two, wv in ((0.0, 0, 0), (0.01, 0, 0), (0.02, 0, 0), (0.04, 0, 0), (0.02, 1, 0), (0.04, 1, 0),
+                                   (0.0, 0, 0.004), (0.0, 0, 0.008)):
             amp = amp_ratio * h
-            curved = cylinder_warp(flat, amp, two_way=amp if two else 0.0)
-            dy, dx = synthetic_fields(h, w, amp, amp if two else 0.0)
+            curved = cylinder_warp(flat, amp, two_way=amp if two else 0.0, wave=wv * h)
+            dy, dx = synthetic_fields(h, w, amp, amp if two else 0.0, wv * h)
             b0 = bow(curved)
-            row = {"id": key, "amp_ratio": amp_ratio, "two_way": bool(two), "n_lines": b0["n_lines"],
+            row = {"id": key, "amp_ratio": amp_ratio, "two_way": bool(two), "wave": wv, "n_lines": b0["n_lines"],
                    "bow_before": None if b0["bow"] is None else round(b0["bow"], 2)}
             u, v = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
             e0 = flow_error(u, v, dy, dx, h, w)
@@ -130,6 +132,8 @@ def main():
                             f"err_x_{name}": round(e[2], 2)})
                 if name == "surface":
                     row["surface_model"] = str(model)
+                    row["cv_err"] = info.get("cv_err")
+                    row["flat_err"] = info.get("flat_err")
                 outs[name] = (fixed, b1)
             rows.append(row)
             print(row)

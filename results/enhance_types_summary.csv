@@ -1,0 +1,9 @@
+source,type,n,positives,tp,fp,fn,precision,recall
+synthetic,shadow,18,3,3,0,0,1.0,1.0
+synthetic,crease,18,3,1,0,2,1.0,0.33
+synthetic,noise,18,3,3,0,0,1.0,1.0
+synthetic,blur,18,3,3,0,0,1.0,1.0
+synthetic,background,18,3,3,0,0,1.0,1.0
+real,shadow,20,6,6,3,0,0.67,1.0
+real,crease,20,3,3,4,0,0.43,1.0
+real,object,20,8,3,0,5,1.0,0.38
