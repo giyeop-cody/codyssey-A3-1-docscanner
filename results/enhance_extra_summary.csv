@@ -1,0 +1,5 @@
+group,n,graphic_mode,faint_text,paper_ignored,island,cells_images,objects_images,median_crease,type_shadow,type_crease,type_noise,type_blur,type_object,type_background,type_fills
+dewarp,15,2,0,0,1,2,5,0.0024,5,7,0,3,5,15,3
+docunet,130,12,25,1,42,10,54,0.0019,69,52,0,50,54,97,18
+docunet_whole_page,76,2,9,1,27,5,31,0.0018,31,26,0,19,31,52,16
+docunet_detect_fail,54,10,16,0,15,5,23,0.0024,38,26,0,31,23,45,2

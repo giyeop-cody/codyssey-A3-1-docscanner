@@ -1,0 +1,146 @@
+dataset,image,stage,whole_page,types,graphic,graphic_mode,faint_text,paper_ignored,island_frac,crease_frac,objects_frac,fill_frac,cells,border_frac,notes
+dewarp,ex_d01,L1:grabcut,,crease|background,0.131,0,0,0,0.0,0.0091,0.0,0.0012,0,0.0477,
+dewarp,ex_d02,L1:lsd+expand,,background,0.089,0,0,0,0.0,0.0018,0.0,0.0,0,0.0354,
+dewarp,ex_d03,L1:hough+refit,,shadow|object|background,0.0,0,0,0,0.0,0.0004,0.0025,0.0,0,0.0161,
+dewarp,ex_d04,L1:grabcut+refit+expand,,shadow|crease|object|background,0.009,0,0,0,0.0,0.0107,0.0027,0.0,0,0.0156,
+dewarp,ex_d05,L1:grabcut,,shadow|crease|object|background,0.0,0,0,0,0.0,0.0082,0.0045,0.0,0,0.0229,
+dewarp,ex_d06,L1:grabcut+expand,,crease|background,0.0,0,0,0,0.0,0.0067,0.0,0.0,0,0.0412,
+dewarp,ex_d07,L1:hough+refit,,background,0.0,0,0,0,0.0,0.0002,0.0,0.0,0,0.0334,
+dewarp,ex_d08,L0:contour+expand,,blur|background|graphic,0.599,1,0,0,0.0,0.0,0.0,0.0,0,0.0401,graphic: illumination only (no crease / fill / object rules)
+dewarp,ex_d09,L1:lsd+refit+expand,,blur|background|graphic,0.52,1,0,0,0.0,0.0,0.0,0.0,0,0.0185,graphic: illumination only (no crease / fill / object rules)
+dewarp,ex_d10,L1:grabcut,,background|fills,0.008,0,0,0,0.0,0.0003,0.0,0.0177,4,0.0114,
+dewarp,ex_d11,L1:grabcut+refit+expand,,crease|object|background|fills,0.004,0,0,0,0.0,0.0069,0.0165,0.0073,0,0.0235,
+dewarp,ex_d12,L1:grabcut+refit+expand,,background,0.0,0,0,0,0.0,0.0001,0.0,0.0,0,0.0326,
+dewarp,ex_d13,L1:grabcut+refit,,crease|background|fills,0.036,0,0,0,0.0034,0.0055,0.0,0.0273,0,0.0113,
+dewarp,ex_d14,L1:grabcut+refit,,shadow|object|background,0.118,0,0,0,0.0,0.0024,0.0035,0.0,0,0.0134,
+dewarp,ex_d15,L1:lsd+refit+expand,,shadow|crease|blur|background,0.045,0,0,0,0.0,0.0061,0.0,0.0014,2,0.0125,"blur: unsharp x2, ink threshold -0.08"
+docunet,10_1,L1:mask_otsu:approx(eps=0.015)(below_gate),0,shadow|crease|blur,0.161,0,1,0,0.0047,0.0038,0.0,0.0,0,0.0001,"blur: unsharp x2, ink threshold -0.08 / faint text: 1.9% faint pixels without seed -> relaxed seeds"
+docunet,10_2,L1:lsd,0,shadow|crease|blur|object|background,0.218,0,0,0,0.0117,0.0124,0.1396,0.0,0,0.3486,"blur: unsharp x2, ink threshold -0.08"
+docunet,11_1,L1:grabcut+refit,1,background,0.0,0,0,0,0.0,0.0018,0.0,0.0,0,0.0119,
+docunet,11_2,L1:grabcut+refit,0,crease|blur|background,0.001,0,1,0,0.0,0.0062,0.0,0.0007,1,0.0127,"blur: unsharp x2, ink threshold -0.08 / faint text: 15.4% faint pixels without seed -> relaxed seeds"
+docunet,12_1,L1:grabcut,1,shadow|crease|object|background,0.001,0,0,0,0.0758,0.0104,0.0176,0.0,0,0.0279,
+docunet,12_2,L1:grabcut,1,crease,0.0,0,0,0,0.0768,0.0053,0.0,0.0,0,0.0099,
+docunet,13_1,L1:lsd+refit,0,blur|background|graphic,0.742,1,0,0,0.0,0.0,0.0,0.0,0,0.0201,graphic: illumination only (no crease / fill / object rules)
+docunet,13_2,L1:hough,0,shadow|crease|background,0.256,0,0,0,0.0034,0.0131,0.0,0.0,0,0.136,
+docunet,14_1,L1:grabcut,0,blur|graphic,0.552,1,0,0,0.0,0.0,0.0,0.0,0,0.0088,graphic: illumination only (no crease / fill / object rules)
+docunet,14_2,L1:mask_otsu:approx(eps=0.07)(below_gate),0,crease|object|background,0.177,0,1,0,0.0033,0.0038,0.0913,0.0,0,0.2051,faint text: 2.1% faint pixels without seed -> relaxed seeds
+docunet,15_1,L1:grabcut,1,blur|fills,0.072,0,0,0,0.0,0.0008,0.0,0.0473,0,0.0013,"blur: unsharp x2, ink threshold -0.08"
+docunet,15_2,L1:grabcut(below_gate),0,shadow|crease|object|background,0.078,0,0,0,0.0,0.0038,0.0279,0.0021,0,0.0386,
+docunet,16_1,L1:grabcut+refit,1,shadow|crease,0.037,0,0,0,0.0666,0.0047,0.0,0.0044,0,0.0075,
+docunet,16_2,L0:contour,0,shadow|blur|object|background,0.195,0,0,0,0.0,0.0003,0.8515,0.0,0,0.8515,"blur: unsharp x2, ink threshold -0.08"
+docunet,17_1,L1:grabcut,1,shadow|fills,0.019,0,0,0,0.1351,0.0024,0.0,0.0406,0,0.0073,
+docunet,17_2,L1:grabcut,1,object|background|fills,0.058,0,0,0,0.1087,0.002,0.0712,0.0058,0,0.0931,
+docunet,18_1,L1:grabcut+refit,1,shadow|crease|object|background,0.011,0,0,0,0.0,0.0143,0.0155,0.0,0,0.0307,
+docunet,18_2,L1:grabcut+refit,1,crease|background,0.005,0,0,0,0.0,0.0145,0.0,0.0013,2,0.012,
+docunet,19_1,L1:grabcut,1,shadow|crease,0.039,0,0,0,0.1153,0.0051,0.0,0.0,0,0.0082,
+docunet,19_2,L1:grabcut+refit,1,shadow|crease|blur|background,0.062,0,0,0,0.0,0.0042,0.0,0.0019,0,0.0126,"blur: unsharp x2, ink threshold -0.08"
+docunet,1_1,L1:hough(below_gate),0,shadow|crease|blur|object|background,0.0,0,0,0,0.0,0.0133,0.0268,0.0,0,0.0574,"blur: unsharp x2, ink threshold -0.08"
+docunet,1_2,L1:hough(below_gate)+expand,0,shadow|crease|object|background,0.0,0,1,0,0.0,0.0122,0.031,0.0,0,0.0506,faint text: 1.8% faint pixels without seed -> relaxed seeds
+docunet,20_1,L1:grabcut,1,background,0.0,0,0,0,0.0,0.0001,0.0,0.0,0,0.0121,
+docunet,20_2,L1:grabcut+refit,1,shadow|blur|object|background,0.001,0,0,0,0.0,0.0003,0.0135,0.0,0,0.0255,"blur: unsharp x2, ink threshold -0.08"
+docunet,21_1,L1:grabcut+refit(below_gate),0,blur|background|graphic,0.339,1,0,0,0.0,0.0,0.0,0.0,0,0.061,graphic: illumination only (no crease / fill / object rules)
+docunet,21_2,L1:lsd,0,shadow|blur|background|graphic,0.499,1,0,0,0.0,0.0,0.0,0.0,0,0.5857,graphic: illumination only (no crease / fill / object rules)
+docunet,22_1,L1:grabcut,1,blur,0.0,0,1,0,0.0,0.0003,0.0,0.0,0,0.0095,"blur: unsharp x2, ink threshold -0.08 / faint text: 3.6% faint pixels without seed -> relaxed seeds"
+docunet,22_2,L1:mask_whiteness:approx(eps=0.015),0,background,0.0,0,0,0,0.0,0.0006,0.0,0.0,0,0.0219,
+docunet,23_1,L0:contour,1,,0.0,0,0,0,0.0,0.0001,0.0,0.0,0,0.0067,
+docunet,23_2,L1:lsd,0,blur|background|graphic,0.567,1,0,0,0.0,0.0,0.0,0.0,0,0.0928,graphic: illumination only (no crease / fill / object rules)
+docunet,24_1,L1:hough+refit(below_gate)+expand,0,shadow|crease|blur|background,0.009,0,0,0,0.0,0.003,0.0,0.0,0,0.0591,"blur: unsharp x2, ink threshold -0.08"
+docunet,24_2,L1:grabcut+expand,0,shadow|crease|blur|background,0.01,0,0,0,0.0047,0.004,0.0,0.0,0,0.5459,"blur: unsharp x2, ink threshold -0.08"
+docunet,25_1,L1:lsd(below_gate),0,shadow|object|background,0.068,0,0,0,0.0204,0.0014,0.0111,0.0,0,0.3373,
+docunet,25_2,L0:contour,1,shadow,0.084,0,0,0,0.0478,0.0023,0.0,0.0,0,0.0075,
+docunet,26_1,L1:grabcut+refit,1,shadow|crease|background|fills,0.042,0,0,0,0.0,0.0033,0.0,0.0145,0,0.0112,
+docunet,26_2,L1:grabcut+refit,1,shadow|crease|blur|fills,0.021,0,0,0,0.0,0.0125,0.0,0.0204,0,0.0078,"blur: unsharp x2, ink threshold -0.08"
+docunet,27_1,L0:contour,1,crease|object|background|fills,0.079,0,0,0,0.0,0.004,0.0228,0.0242,0,0.0228,
+docunet,27_2,L1:grabcut,1,background|fills,0.053,0,0,0,0.0,0.002,0.0,0.0274,0,0.0102,
+docunet,28_1,L1:mask_otsu:approx(eps=0.01),0,shadow|crease|blur,0.071,0,1,0,0.0,0.0281,0.0,0.0,0,0.0078,"blur: unsharp x2, ink threshold -0.08 / faint text: 4.9% faint pixels without seed -> relaxed seeds / faint text: 2.8% faint pixels without seed -> relaxed seeds"
+docunet,28_2,L0:contour,0,shadow,0.119,0,0,0,0.0218,0.0008,0.0,0.0,0,0.0086,
+docunet,29_1,L1:contour_flatA+refit,0,shadow|crease,0.233,0,0,0,0.0098,0.0032,0.0,0.0,0,0.0092,
+docunet,29_2,L1:mask_otsu:approx(eps=0.01),0,shadow|crease|blur,0.17,0,0,0,0.0,0.0144,0.0,0.0,0,0.0083,"blur: unsharp x2, ink threshold -0.08"
+docunet,2_1,L1:grabcut+refit+expand,0,shadow|blur|background,0.22,0,0,0,0.0073,0.001,0.0,0.0,0,0.0789,"blur: unsharp x2, ink threshold -0.08"
+docunet,2_2,L1:grabcut+refit,1,shadow|background,0.0,0,0,0,0.0,0.0003,0.0,0.0,0,0.0179,
+docunet,30_1,L1:grabcut+refit,1,object|background,0.001,0,0,0,0.0,0.0001,0.0076,0.0,0,0.0148,
+docunet,30_2,L1:grabcut,1,,0.001,0,0,0,0.0,0.0002,0.0,0.0011,0,0.006,
+docunet,31_1,L1:grabcut+refit,0,shadow|blur|background,0.203,0,0,0,0.0,0.0013,0.0,0.0,0,0.0193,"blur: unsharp x2, ink threshold -0.08"
+docunet,31_2,L1:grabcut+refit,1,crease,0.0,0,0,0,0.0,0.0094,0.0,0.0,0,0.009,
+docunet,32_1,L1:grabcut+refit+expand,0,shadow|crease|object|background,0.164,0,1,0,0.0,0.0185,0.0961,0.0,0,0.104,faint text: 2.5% faint pixels without seed -> relaxed seeds / faint text: 1.9% faint pixels without seed -> relaxed seeds
+docunet,32_2,L1:grabcut+refit,1,object|background,0.004,0,0,0,0.0,0.0004,0.0067,0.0,0,0.0174,
+docunet,33_1,L1:grabcut+refit,1,crease|blur|object|background|fills,0.006,0,1,0,0.087,0.0032,0.0034,0.0807,0,0.011,"blur: unsharp x2, ink threshold -0.08 / faint text: 5.6% faint pixels without seed -> relaxed seeds"
+docunet,33_2,L1:grabcut,1,object|background|fills,0.008,0,0,0,0.0681,0.0008,0.0076,0.0668,0,0.0152,
+docunet,34_1,L1:grabcut+refit,1,shadow|crease|object|background,0.074,0,0,0,0.0039,0.007,0.0026,0.0,0,0.0161,
+docunet,34_2,L1:grabcut+refit+expand,1,shadow|crease|blur|object|background,0.085,0,0,0,0.0062,0.0139,0.0062,0.0,0,0.0193,"blur: unsharp x2, ink threshold -0.08"
+docunet,35_1,L1:grabcut,1,shadow|fills,0.023,0,0,0,0.0065,0.0024,0.0,0.1066,0,0.006,
+docunet,35_2,L1:grabcut,1,fills,0.024,0,0,0,0.0,0.0011,0.0,0.0168,0,0.0084,
+docunet,36_1,L0:contour,1,object|background,0.002,0,0,0,0.0,0.0004,0.0087,0.0,0,0.0185,
+docunet,36_2,L1:lsd+refit(below_gate),0,shadow|blur|object|background,0.009,0,0,0,0.0,0.0008,0.6563,0.0,0,0.9433,"blur: unsharp x2, ink threshold -0.08"
+docunet,37_1,L0:contour,1,fills,0.155,0,0,0,0.0039,0.0002,0.0,0.0057,0,0.005,
+docunet,37_2,L1:grabcut,0,,0.002,0,0,0,0.0,0.0003,0.0,0.0,0,0.0089,
+docunet,38_1,L1:grabcut+refit,1,shadow,0.055,0,0,0,0.0047,0.002,0.0,0.0005,0,0.0071,
+docunet,38_2,L1:grabcut+refit,1,blur,0.055,0,0,0,0.0221,0.0018,0.0,0.0,0,0.0099,"blur: unsharp x2, ink threshold -0.08"
+docunet,39_1,L1:grabcut,1,shadow|blur|background,0.046,0,0,0,0.109,0.0004,0.0,0.0,0,0.0124,"blur: unsharp x2, ink threshold -0.08"
+docunet,39_2,L1:grabcut,1,shadow|crease|blur|object,0.041,0,0,0,0.0996,0.0029,0.0036,0.0,0,0.0099,"blur: unsharp x2, ink threshold -0.08"
+docunet,3_1,L0:contour,1,background,0.0,0,0,0,0.0,0.0006,0.0,0.0,0,0.013,
+docunet,3_2,L1:lsd(below_gate),1,object|background,0.0,0,0,0,0.0,0.0,0.1339,0.0,0,0.4713,
+docunet,40_1,L1:grabcut+refit,1,background,0.053,0,0,0,0.0,0.0001,0.0,0.0,0,0.0127,
+docunet,40_2,L1:grabcut+refit,1,object|background,0.059,0,0,0,0.0,0.0005,0.0685,0.0,0,0.0968,
+docunet,41_1,L1:grabcut,1,object|background,0.045,0,0,0,0.0,0.0024,0.0084,0.0026,3,0.0198,
+docunet,41_2,L1:grabcut,1,object|background,0.027,0,0,0,0.0,0.0002,0.0129,0.0,0,0.0205,
+docunet,42_1,L1:lsd+refit,1,shadow|background,0.159,0,0,0,0.0,0.0008,0.0,0.0,0,0.0152,
+docunet,42_2,L1:grabcut+refit+expand,1,object|background,0.0,0,0,0,0.0,0.0001,0.1628,0.0,0,0.1749,
+docunet,43_1,L1:grabcut,1,shadow|crease|object|background,0.0,0,1,0,0.0261,0.0115,0.0378,0.0,0,0.0435,faint text: 2.8% faint pixels without seed -> relaxed seeds
+docunet,43_2,L1:grabcut+refit,1,shadow|crease|blur|background,0.0,0,1,0,0.0325,0.008,0.0,0.0,0,0.0209,"blur: unsharp x2, ink threshold -0.08 / faint text: 1.7% faint pixels without seed -> relaxed seeds"
+docunet,44_1,L1:lsd+refit(below_gate),1,object|background,0.005,0,0,1,0.0,0.0,0.0394,0.0,0,0.05,paper mask 0% < 30%: ignored
+docunet,44_2,L1:grabcut,1,background,0.0,0,0,0,0.0,0.0001,0.0,0.0,0,0.0152,
+docunet,45_1,L1:lsd(below_gate),0,shadow|object|background,0.082,0,1,0,0.0,0.0017,0.0485,0.0,0,0.1963,faint text: 1.6% faint pixels without seed -> relaxed seeds
+docunet,45_2,L1:grabcut+refit(below_gate)+expand,0,shadow|crease|blur|object|background,0.006,0,0,0,0.0,0.003,0.2472,0.0,0,0.2617,"blur: unsharp x2, ink threshold -0.08"
+docunet,46_1,L1:hough,0,object|background,0.01,0,0,0,0.0,0.0001,0.3535,0.0,0,0.3927,
+docunet,46_2,L1:grabcut,1,background,0.016,0,0,0,0.0,0.0002,0.0,0.0,0,0.0239,
+docunet,47_1,L1:grabcut,0,shadow|crease|object|background,0.0,0,0,0,0.0,0.0111,0.0137,0.0,0,0.0698,
+docunet,47_2,L0:contour,1,shadow|object|background,0.002,0,0,0,0.0,0.0001,0.0065,0.0,0,0.016,
+docunet,48_1,L1:grabcut+refit,1,crease,0.0,0,0,0,0.0,0.007,0.0,0.0,0,0.0094,
+docunet,48_2,L1:grabcut+refit,1,crease|object|background,0.005,0,0,0,0.0,0.0072,0.0159,0.0,0,0.0274,
+docunet,49_1,L1:grabcut+refit,1,blur|background|graphic,0.496,1,0,0,0.0,0.0,0.0,0.0,0,0.0352,graphic: illumination only (no crease / fill / object rules)
+docunet,49_2,L0:contour,1,background,0.0,0,0,0,0.0,0.0023,0.0,0.0,0,0.0108,
+docunet,4_1,L1:lsd(below_gate),0,object|background,0.0,0,0,0,0.0,0.0003,0.1279,0.0,0,0.2328,
+docunet,4_2,L1:hough+refit(below_gate)+expand,0,shadow|crease|blur|object|background,0.083,0,0,0,0.0,0.0072,0.0633,0.0,0,0.491,"blur: unsharp x2, ink threshold -0.08"
+docunet,50_1,L1:lsd,0,shadow|crease|blur|background,0.0,0,1,0,0.0,0.0172,0.0,0.0,0,0.0628,"blur: unsharp x2, ink threshold -0.08 / faint text: 4.1% faint pixels without seed -> relaxed seeds / faint text: 1.7% faint pixels without seed -> relaxed seeds"
+docunet,50_2,L0:contour,1,shadow|object|background,0.0,0,0,0,0.0,0.0024,0.0105,0.0,0,0.0269,
+docunet,51_1,L1:lsd(below_gate),0,shadow|crease|object|background,0.0,0,1,0,0.0,0.0119,0.0598,0.0,0,0.0895,faint text: 2.4% faint pixels without seed -> relaxed seeds
+docunet,51_2,L1:grabcut,1,blur|object|background,0.0,0,1,0,0.0,0.0002,0.0172,0.0,0,0.025,"blur: unsharp x2, ink threshold -0.08 / faint text: 5.2% faint pixels without seed -> relaxed seeds"
+docunet,52_1,L1:hough(below_gate),0,blur|background|graphic,0.505,1,0,0,0.0,0.0,0.0,0.0,0,0.2166,graphic: illumination only (no crease / fill / object rules)
+docunet,52_2,L1:lsd+refit(below_gate),0,shadow|crease|blur|object|background,0.0,0,0,0,0.0,0.0052,0.1013,0.0,0,0.577,"blur: unsharp x2, ink threshold -0.08"
+docunet,53_1,L1:grabcut,1,object,0.0,0,0,0,0.0,0.0001,0.0043,0.0,0,0.0089,
+docunet,53_2,L0:contour,1,background,0.0,0,0,0,0.0,0.0001,0.0,0.0,0,0.0143,
+docunet,54_1,L1:lsd,0,background|graphic,0.308,1,0,0,0.0,0.0,0.0,0.0,0,0.0912,graphic: illumination only (no crease / fill / object rules)
+docunet,54_2,L1:grabcut+refit,1,crease|background,0.0,0,0,0,0.0,0.0062,0.0,0.0,0,0.0144,
+docunet,55_1,L1:grabcut+refit+expand,0,shadow|object|background,0.212,0,0,0,0.0109,0.0025,0.1018,0.0,0,0.1868,
+docunet,55_2,L1:grabcut,1,shadow|crease|blur|object|background|fills,0.006,0,0,0,0.0276,0.0049,0.0314,0.0117,0,0.0382,"blur: unsharp x2, ink threshold -0.08"
+docunet,56_1,L1:hough+refit,1,blur|fills,0.0,0,1,0,0.0496,0.0018,0.0,0.0222,0,0.008,"blur: unsharp x2, ink threshold -0.08 / faint text: 1.7% faint pixels without seed -> relaxed seeds"
+docunet,56_2,L1:grabcut+refit,1,blur,0.001,0,1,0,0.0323,0.0024,0.0,0.0,0,0.0084,"blur: unsharp x2, ink threshold -0.08 / faint text: 2.4% faint pixels without seed -> relaxed seeds"
+docunet,57_1,L1:grabcut,1,shadow|crease|object|background,0.0,0,0,0,0.0,0.0064,0.0113,0.0,0,0.0399,
+docunet,57_2,L1:grabcut+refit+expand,0,blur|object|background,0.066,0,0,0,0.0132,0.0008,0.0109,0.0,0,0.0556,"blur: unsharp x2, ink threshold -0.08"
+docunet,58_1,L1:lsd+refit,0,shadow|blur|background|graphic,0.441,1,0,0,0.0,0.0,0.0,0.0,0,0.3155,graphic: illumination only (no crease / fill / object rules)
+docunet,58_2,L1:grabcut+refit,0,blur|background|graphic,0.507,1,0,0,0.0,0.0,0.0,0.0,0,0.0664,graphic: illumination only (no crease / fill / object rules)
+docunet,59_1,L1:grabcut+refit,1,shadow|fills,0.0,0,1,0,0.0301,0.001,0.0,0.0066,4,0.0071,faint text: 2.3% faint pixels without seed -> relaxed seeds
+docunet,59_2,L1:contour+refit,1,shadow|object|background,0.002,0,1,0,0.0158,0.001,0.0164,0.0,0,0.0264,faint text: 1.5% faint pixels without seed -> relaxed seeds
+docunet,5_1,L1:lsd,1,shadow|object|background,0.0,0,0,0,0.0,0.0014,0.0037,0.0,0,0.0112,
+docunet,5_2,L1:lsd+refit,1,crease|background,0.0,0,0,0,0.0,0.0028,0.0,0.0,0,0.0143,
+docunet,60_1,L1:grabcut+refit,1,blur|background|graphic,0.308,1,0,0,0.0,0.0,0.0,0.0,0,0.0297,graphic: illumination only (no crease / fill / object rules)
+docunet,60_2,L1:grabcut+refit,1,shadow|crease|blur,0.291,0,0,0,0.0286,0.0083,0.0,0.0037,4,0.0069,"blur: unsharp x2, ink threshold -0.08"
+docunet,61_1,L1:hough+refit,1,shadow|crease|background|fills,0.158,0,0,0,0.0582,0.0141,0.0,0.0474,0,0.1132,
+docunet,61_2,L1:grabcut,1,shadow|crease|blur|object|background,0.179,0,0,0,0.0638,0.006,0.0046,0.0,0,0.0103,"blur: unsharp x2, ink threshold -0.08"
+docunet,62_1,L1:grabcut,0,shadow|blur|background,0.142,0,1,0,0.2078,0.0024,0.0,0.0,0,0.0507,"blur: unsharp x2, ink threshold -0.08 / faint text: 1.9% faint pixels without seed -> relaxed seeds"
+docunet,62_2,L1:grabcut,0,shadow|crease|background,0.255,0,1,0,0.0163,0.0027,0.0,0.0,0,0.0196,faint text: 2.1% faint pixels without seed -> relaxed seeds
+docunet,63_1,L1:lsd,0,shadow|blur|object|background,0.131,0,0,0,0.0,0.0024,0.0026,0.0027,1,0.0298,"blur: unsharp x2, ink threshold -0.08"
+docunet,63_2,L1:grabcut,1,object|background,0.0,0,0,0,0.0,0.0,0.0032,0.0,0,0.014,
+docunet,64_1,L1:lsd+refit(below_gate),0,shadow|crease|background,0.001,0,0,0,0.0058,0.0103,0.0,0.0,0,0.2764,
+docunet,64_2,L1:mask_otsu:approx(eps=0.01),0,shadow|crease|blur,0.0,0,1,0,0.0,0.0035,0.0,0.0,0,0.002,"blur: unsharp x2, ink threshold -0.08 / faint text: 3.6% faint pixels without seed -> relaxed seeds"
+docunet,65_1,L1:grabcut,1,shadow|background,0.0,0,0,0,0.0,0.0005,0.0,0.0008,1,0.0137,
+docunet,65_2,L1:grabcut,0,shadow|crease|background,0.225,0,0,0,0.0,0.0036,0.0,0.0,0,0.0137,
+docunet,6_1,L1:mask_otsu:approx(eps=0.015)(below_gate)+expand,0,shadow|crease|blur|object|background,0.111,0,1,0,0.0091,0.0109,0.0506,0.0013,1,0.0758,"blur: unsharp x2, ink threshold -0.08 / faint text: 3.0% faint pixels without seed -> relaxed seeds"
+docunet,6_2,L1:lsd+refit,0,shadow|blur|object|background|fills,0.142,0,1,0,0.0,0.0017,0.0405,0.009,6,0.1614,"blur: unsharp x2, ink threshold -0.08 / faint text: 1.8% faint pixels without seed -> relaxed seeds"
+docunet,7_1,L1:lsd,0,blur|graphic,0.486,1,0,0,0.0,0.0,0.0,0.0,0,0.0,graphic: illumination only (no crease / fill / object rules)
+docunet,7_2,L1:lsd+refit(below_gate),0,object|background,0.003,0,0,0,0.0,0.0,0.4582,0.0,0,0.4896,
+docunet,8_1,L1:mask_whiteness:approx(eps=0.01),0,shadow|crease|background,0.005,0,1,0,0.0,0.0032,0.0,0.0,0,0.0184,faint text: 2.8% faint pixels without seed -> relaxed seeds
+docunet,8_2,L1:hough+refit(below_gate)+expand,0,shadow|background|fills,0.0,0,1,0,0.0,0.0011,0.0,0.0089,7,0.0258,faint text: 3.7% faint pixels without seed -> relaxed seeds
+docunet,9_1,L1:grabcut,1,,0.003,0,0,0,0.0,0.0,0.0,0.0,0,0.0092,
+docunet,9_2,L1:grabcut+refit,1,background,0.003,0,0,0,0.0,0.0002,0.0,0.0,0,0.0357,
