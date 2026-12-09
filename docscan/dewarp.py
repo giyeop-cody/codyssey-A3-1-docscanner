@@ -266,14 +266,60 @@ def _support(lines, h, w, bins: int = 24):
     return lo, hi, float(y.min()), float(y.max())
 
 
-def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_LINEAR, return_maps: bool = False):
-    """2D 곡면 dewarp. 라인이 부족하면 원본을 그대로 돌려준다. 반환: (dewarped, info)"""
+OUTLINE_BAND = 0.15   # (11차) 종이 위/아래 외곽은 펴진 영상의 위/아래 이 비율 안에서 찾는다
+OUTLINE_MIN = 0.3     # 유효한 열이 이 비율 미만이면 그 외곽은 쓰지 않는다
+
+
+def paper_outlines(paper: np.ndarray, inphoto: np.ndarray | None = None, step: int = 6) -> list:
+    """(11차) 펴진 좌표의 종이 마스크에서 위/아래 외곽선을 '곧아야 할 선'으로 뽑는다. [(xs, ys), ...]
+
+    열마다 위(아래)에서 처음(마지막) 종이 픽셀. 결과 영상 끝에 닿은 열(종이가 잘려 나감)과 사진 밖에 걸친 열
+    (inphoto = 원래 사진 안인 곳)은 외곽이 아니므로 뺀다. 접힌 모서리처럼 크게 벗어난 점은 4차식 잔차로 버린다.
+    """
+    h, w = paper.shape[:2]
+    band = int(OUTLINE_BAND * h)
+    out = []
+    for which in ("top", "bottom"):
+        xs, ys = [], []
+        for x in range(0, w, step):
+            col = np.flatnonzero(paper[:, x] > 0)
+            if not len(col):
+                continue
+            y = int(col[0]) if which == "top" else int(col[-1])
+            if which == "top" and not (2 <= y <= band):
+                continue
+            if which == "bottom" and not (h - 1 - band <= y <= h - 3):
+                continue
+            q = y - 3 if which == "top" else y + 3
+            if inphoto is not None and not (0 <= q < h and inphoto[q, x] > 0):
+                continue
+            xs.append(x)
+            ys.append(y + (-0.5 if which == "top" else 0.5))   # 픽셀 경계
+        if len(xs) < max(8, OUTLINE_MIN * w / step):
+            continue
+        xs, ys = np.array(xs, float), np.array(ys, float)
+        _, keep = fit_line_poly(xs, ys, deg=4)
+        if keep.sum() >= max(8, OUTLINE_MIN * w / step):
+            out.append((xs[keep], ys[keep]))
+    return out
+
+
+def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_LINEAR, return_maps: bool = False,
+                   outlines: list | None = None):
+    """2D 곡면 dewarp. 라인이 부족하면 원본을 그대로 돌려준다. 반환: (dewarped, info)
+
+    outlines: (11차) 종이 위/아래 외곽선 [(xs, ys)]. 글자 줄과 함께 '펴지면 곧아야 할 선'으로 맞춘다.
+              글자 줄만 쓰면 여백(글자 없는 곳)의 곡면은 외삽이라 휜 종이 가장자리를 따르지 못한다.
+    """
     binary = scan_binarize(warped_bgr)
     lines = text_lines(binary)
     info = {"n_lines": len(lines), "applied": False, "method": "surface"}
     if len(lines) < min_lines:
         info["reason"] = "text_lines_insufficient"
         return (warped_bgr, info, None) if return_maps else (warped_bgr, info)
+    if outlines:
+        lines = lines + list(outlines)
+        info["n_outlines"] = len(outlines)
     maps, more = surface_dewarp_maps(warped_bgr.shape, lines)
     if maps is None:
         info["reason"] = "fit_failed"
