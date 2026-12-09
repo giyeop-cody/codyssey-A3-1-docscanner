@@ -62,6 +62,7 @@ class EnhanceInfo:
     speckles: int = 0                  # 지운 점 노이즈 덩어리 수
     crop: tuple | None = None          # (x0, y0, x1, y1), 원래 크기 기준
     fill_frac: float = 0.0             # 칠해진 면으로 살린 면적 비율
+    cells: int = 0                     # 표 칸 음영으로 살린 칸 수
     notes: list = field(default_factory=list)
 
 
@@ -308,10 +309,26 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         n, cc = cv2.connectedComponents(is_fill.astype(np.uint8), connectivity=8)
         touch = np.unique(cc[cv2.dilate(border, np.ones((5, 5), np.uint8)) > 0])
         is_fill &= ~np.isin(cc, touch[touch > 0])
+    div = tone.copy()
+    if keep_fills:
+        # 표 칸의 옅은 음영 (cells.py): 선 양쪽 밝기 비로 푼 칸 반사율. 경계로 찾은 면보다 우선한다.
+        from .cells import table_cells
+        cl, ccol, cinfo = table_cells(img)
+        info.cells = int(cinfo.get("cells", 0))
+        for i, col in enumerate(ccol, 1):
+            m = (cl == i) & (border == 0)
+            if not m.any():
+                continue
+            # 조명 shade 가 이 칸의 음영을 이미 흡수했을 수 있다: 칸 안 '글자 아닌' 픽셀의 r 수준으로 나눈다
+            ri = r[m]
+            lvl = np.percentile(ri, 75, axis=0)
+            tone[m] = col
+            div[m] = np.maximum(lvl, 0.05)
+            is_fill |= m
     info.fill_frac = float(is_fill.mean())
     lum_abs = cv2.cvtColor(np.clip(r, 0, 1) * 255, cv2.COLOR_BGR2GRAY) / 255
     if is_fill.any():
-        r = np.where(is_fill[..., None], r / np.maximum(tone, 0.05), r)
+        r = np.where(is_fill[..., None], r / np.maximum(div, 0.05), r)
     r = np.clip(r, 0, 1.2)
     lum = cv2.cvtColor(np.clip(r * 255 / 1.2, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32) * 1.2 / 255
 
