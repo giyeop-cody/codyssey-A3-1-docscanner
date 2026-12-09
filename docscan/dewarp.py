@@ -203,6 +203,9 @@ def fit_surface_cv(curves, size, max_P: int = 6, max_Q: int = 3, folds: int = 5,
     return c, (P, Q), e, flat_err
 
 
+EXTRAP_CAP = 1.0   # (10차) 지지 범위 밖 외삽 한도 = 라인 위 곡면 변화폭(1~99 분위)의 이 배
+
+
 def surface_dewarp_maps(shape, lines):
     """텍스트 라인으로 곡면 y = t_j + g(x, y) 를 맞추고 remap 좌표를 만든다.
 
@@ -218,12 +221,49 @@ def surface_dewarp_maps(shape, lines):
     cy, (Py, Qy), ey, e0 = fy
     info = {"model": [Py, Qy], "cv_err": round(ey, 3), "flat_err": round(e0, 3)}
     xs, ys = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
-    un = (2 * xs / w - 1).ravel()
+    lo, hi, y0, y1 = _support(lines, h, w)
+    # (10차) 라인 위에서의 곡면 변화폭. 라인이 없는 곳(여백, 그림자 영역)의 외삽은 이것의 EXTRAP_CAP 배까지만 허용한다.
+    # 교차검증은 라인 위의 오차만 보므로, 고차 곡면이 빈 영역에서 크게 휘는 것을 막지 못한다 (cv19_01 의 그림자 모서리).
+    # 매끈한 원통형 휨은 여백까지 이어지므로 외삽 자체를 막으면(상수 유지) 합성 곡률의 오차가 3~6배 커졌다.
+    su = np.concatenate([2 * l[0] / w - 1 for l in lines])
+    sv = np.concatenate([2 * l[1] / h - 1 for l in lines])
+    gs = _basis(su, sv, Py, Qy) @ cy
+    cap = EXTRAP_CAP * float(np.percentile(gs, 99) - np.percentile(gs, 1))
+    info["extrap_cap"] = round(cap, 2)
     Y = ys.copy()
     for _ in range(4):
-        g = (_basis(un, (2 * Y / h - 1).ravel(), Py, Qy) @ cy).reshape(h, w)
+        vn = (2 * Y / h - 1).ravel()
+        g = (_basis((2 * xs / w - 1).ravel(), vn, Py, Qy) @ cy).reshape(h, w)
+        Yc = np.clip(Y, y0, y1)
+        r = np.clip(np.round(Yc).astype(int), 0, h - 1)
+        xc = np.clip(xs, lo[r], hi[r])
+        gc = (_basis((2 * xc / w - 1).ravel(), (2 * Yc / h - 1).ravel(), Py, Qy) @ cy).reshape(h, w)
+        g = gc + np.clip(g - gc, -cap, cap)
         Y = ys + g
     return (xs.astype(np.float32), Y.astype(np.float32)), info
+
+
+def _support(lines, h, w, bins: int = 24):
+    """라인 표본이 덮는 범위: 행마다 x 의 [lo, hi], 전체 y 의 [y0, y1].
+
+    휜 라인은 여러 행 띠에 걸치므로, 라인 하나의 x 범위 전체를 그 라인이 걸친 모든 띠에 준다
+    (띠 안의 표본만 보면 휜 라인의 가운데만 들어가 범위가 좁아진다).
+    """
+    edges = np.linspace(0, h, bins + 1)
+    blo = np.full(bins, np.inf)
+    bhi = np.full(bins, -np.inf)
+    for xs, ys in lines:
+        i0 = int(np.clip(np.digitize(ys.min(), edges) - 1, 0, bins - 1))
+        i1 = int(np.clip(np.digitize(ys.max(), edges) - 1, 0, bins - 1))
+        blo[i0:i1 + 1] = np.minimum(blo[i0:i1 + 1], xs.min())
+        bhi[i0:i1 + 1] = np.maximum(bhi[i0:i1 + 1], xs.max())
+    ok = np.isfinite(blo)
+    c = (edges[:-1] + edges[1:]) / 2
+    rows = np.arange(h)
+    lo = np.interp(rows, c[ok], blo[ok])
+    hi = np.interp(rows, c[ok], bhi[ok])
+    y = np.concatenate([l[1] for l in lines])
+    return lo, hi, float(y.min()), float(y.max())
 
 
 def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_LINEAR, return_maps: bool = False):

@@ -121,6 +121,8 @@ def dewarp_set():
             row.update({"n_lines": n0, "bow_L1": r(b0, 2), "bow_forced_dewarp": r(b1, 2),
                         "L2_triggered": bool(res.dewarp_info.get("applied")),
                         "L2_accepted": bool(res.dewarp_info.get("accepted")),
+                        "L2_cv_gain": res.dewarp_info.get("cv_gain"),   # (10차) 보지 않은 라인의 곧기 이득
+                        "L2_cv_ok": res.dewarp_info.get("cv_ok"),
                         "boundary": ("accepted" if res.boundary_info.get("accepted") else
                                      "rejected" if res.boundary_info.get("applied") else "skipped"),
                         "bow_L2": r(res.straight_after.get("bow"), 2)})
@@ -134,7 +136,7 @@ def dewarp_set():
         rows.append(row)
         print(row)
     keys = ["id", "source", "stage", "found", "sec", "n_lines", "bow_L1", "bow_forced_dewarp", "L2_triggered",
-            "L2_accepted", "boundary", "bow_L2", "bow_learned_ref", "ref_lines", "measured_with"]
+            "L2_accepted", "L2_cv_gain", "L2_cv_ok", "boundary", "bow_L2", "bow_learned_ref", "ref_lines", "measured_with"]
     for x in rows:
         x["measured_with"] = "current"
     # DocUNet 원본이 없으면 (서버 인증서 만료 등으로 받지 못함) 이전 측정 행을 지우지 않고 남긴다.
