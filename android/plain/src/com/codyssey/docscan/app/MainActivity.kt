@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private var levels = arrayOfNulls<Pipeline.ScanResult>(4)   // L1~L4 (L2~L4 는 채택됐을 때만)
     private var burst: CameraController.Burst? = null
     private var lastL4: Pipeline.ScanResult? = null             // L4 시도 결과 (채택 안 됐어도 이유 표시용)
+    private var addingShot = false                               // '한 장 더' 로 돌아온 촬영인가 (프레임을 모은다)
     private var cvReady = false
     private var showingResult = false
     private val captureFile by lazy { File(File(cacheDir, "capture").apply { mkdirs() }, "capture.jpg") }
@@ -97,6 +98,7 @@ class MainActivity : Activity() {
             catch (e: Exception) { showError("갤러리를 열지 못했습니다: ${e.message}") }
         }
         v<Button>(R.id.btnRetake).setOnClickListener { showCamera() }
+        v<Button>(R.id.btnAddShot).setOnClickListener { addShot() }
         quadView.onChanged = { btnApply.isEnabled = input != null }
         btnApply.setOnClickListener { reRender() }
         mode.setOnCheckedChangeListener { _, _ -> showResult() }
@@ -129,7 +131,11 @@ class MainActivity : Activity() {
 
     @Deprecated("Activity API")
     override fun onBackPressed() {
-        if (showingResult) showCamera() else @Suppress("DEPRECATION") super.onBackPressed()
+        when {
+            addingShot -> { addingShot = false; showResultScreen() }   // '한 장 더' 를 취소하고 결과로 돌아간다
+            showingResult -> showCamera()
+            else -> @Suppress("DEPRECATION") super.onBackPressed()
+        }
     }
 
     // ------------------------------------------------------------------ 카메라
@@ -173,9 +179,53 @@ class MainActivity : Activity() {
         }, onBurst = { b ->
             runOnUiThread {
                 btnCamera.isEnabled = true
-                process(CacheProvider.uriFor(captureFile), b)
+                if (addingShot) { addingShot = false; addFrames(b) }
+                else process(CacheProvider.uriFor(captureFile), b)
             }
         })
+    }
+
+    /** '한 장 더': 결과 화면의 기준 사진과 L1~L3 은 그대로 두고, 프레임만 더 모아 L4 를 다시 계산한다. */
+    private fun addShot() {
+        if (burst == null || input == null) { toast(getString(R.string.need_frames)); return }
+        addingShot = true
+        showingResult = false
+        resultScreen.visibility = View.GONE
+        cameraScreen.visibility = View.VISIBLE
+        btnCamera.isEnabled = true
+        camStatus.text = getString(R.string.hint_add_shot)
+        startCamera()
+    }
+
+    /** 새로 찍은 묶음의 프레임을 모아 둔 뒤 L4 만 다시 돌린다. 기준 사진(jpegTime) 은 첫 촬영 그대로다. */
+    private fun addFrames(b: CameraController.Burst?) {
+        val base = burst
+        if (b == null || base == null) { showResultScreen(); status.text = getString(R.string.need_frames); return }
+        val seen = base.frames.map { it.t }.toHashSet()
+        val merged = base.frames + b.frames.filter { seen.add(it.t) }
+        burst = CameraController.Burst(merged, base.jpegTime, base.sensorOrientation, base.focalPx ?: b.focalPx)
+        showResultScreen()
+        rerunL4()
+    }
+
+    /** 모아 둔 프레임으로 L4 만 다시 계산한다 (L1~L3 결과는 재사용). */
+    private fun rerunL4() {
+        val m = input ?: return
+        val r3 = levels[2] ?: levels[1] ?: levels[0] ?: return
+        val q = r3.quad ?: return
+        busy(getString(R.string.working))
+        bg({ runL4(m, r3, q) }) { l4, e ->
+            busy(null)
+            if (e != null) { status.text = "오류: ${e.message}"; return@bg }
+            lastL4 = l4
+            levels[3] = if (l4?.mvAccepted == true) l4 else null
+            (levelGroup.findViewById(levelIds[3]) as View).isEnabled = levels[3] != null
+            if (l4?.mvAccepted == true) {
+                result = l4
+                if (levelGroup.checkedRadioButtonId != levelIds[3]) levelGroup.check(levelIds[3]) else showResult()
+            }
+            status.text = "프레임 ${burst?.frames?.size ?: 0}장 · " + levelText()
+        }
     }
 
     private fun showCamera() {
@@ -199,7 +249,9 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         when (requestCode) {
-            REQ_CAPTURE -> if (captureFile.length() > 0) process(CacheProvider.uriFor(captureFile), null)
+            // 시스템 카메라 앱으로 찍으면 앞뒤 프레임이 없다: '한 장 더' 에서는 결과를 덮어쓰지 않고 돌아간다
+            REQ_CAPTURE -> if (addingShot) { addingShot = false; showResultScreen(); toast(getString(R.string.need_frames)) }
+                           else if (captureFile.length() > 0) process(CacheProvider.uriFor(captureFile), null)
             REQ_PICK -> data?.data?.let { process(it, null) }
         }
     }

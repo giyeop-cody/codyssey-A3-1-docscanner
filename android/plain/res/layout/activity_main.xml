@@ -28,6 +28,8 @@
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
             <Button android:id="@+id/btnRetake" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:text="@string/retake" />
+            <Button android:id="@+id/btnAddShot" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="@string/add_shot" />
             <Button android:id="@+id/btnApply" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:enabled="false" android:text="@string/apply_corners" />
         </LinearLayout>
