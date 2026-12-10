@@ -8,6 +8,7 @@ import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -16,7 +17,8 @@ import kotlin.math.sqrt
  * 펴진 결과의 기본 후처리 (docscan/enhance.py 의 1단계 부분).
  * 조명(배경) 추정 -> 배경 띠·테두리 물체 지우기 -> 반사율 r = I / B (그림자 제거)
  * -> 글자/구김/노이즈 가르기 (히스테리시스) -> 대비 늘이기 -> 언샤프 -> 이진 스캔본 -> 여백 자르기.
- * (아직 없음: 칠해진 면·표 칸 음영 보존, 검은 섬, 그림 위주 모드, 잡음·흐림 진단)
+ * (11차) 칠해진 면(회색 표 칸·그라데이션·옅은 색 인쇄물)은 조명이 아니라 면으로 보고 색을 보존한다 (Fills.kt).
+ * (아직 없음: 검은 섬, 그림 위주 모드, 잡음·흐림 진단)
  */
 object Enhance {
     const val INK_CORE = 0.55
@@ -45,12 +47,14 @@ object Enhance {
     const val OBJ_WIN = 0.02
     const val OBJ_MIN = 0.002
     const val OBJ_PAPER = 0.95
+    const val DARK_FILL = 0.5
     private const val DIST_L2 = 2      // org.opencv.imgproc.Imgproc.DIST_L2 (openpnp 4.9.0 바인딩에 상수가 없다)
 
     class Info {
         var borderFrac = 0.0
         var objectsFrac = 0.0
         var creaseFrac = 0.0
+        var fillFrac = 0.0
         var speckles = 0
         var crop: IntArray? = null
         val notes = ArrayList<String>()
@@ -100,8 +104,8 @@ object Enhance {
     private fun ellipse(k: Int) = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(k.toDouble(), k.toDouble()))
     private fun sz(w: Int, h: Int) = Size(w.toDouble(), h.toDouble())
 
-    /** 채널마다 '글자 없는 종이 밝기' (원래 크기). (bg uint8, shade float h*w*3) */
-    fun estimateBackground(img: Mat, scale: Double = 0.25): Pair<Mat, FloatArray> {
+    /** 채널마다 '글자 없는 종이 밝기' (원래 크기). (bg uint8, 조명 shade float h*w*3, 면 색 tone u8 h*w*3) */
+    fun estimateBackground(img: Mat, scale: Double = 0.25): Triple<Mat, FloatArray, ByteArray> {
         val h = img.rows(); val w = img.cols()
         val small = Mat(); Imgproc.resize(img, small, sz(max(8, (w * scale).toInt()), max(8, (h * scale).toInt())), 0.0, 0.0, Imgproc.INTER_AREA)
         val sh = small.rows(); val sw = small.cols()
@@ -138,8 +142,31 @@ object Enhance {
         val bgUp = Mat(); Imgproc.resize(bg, bgUp, sz(w, h), 0.0, 0.0, Imgproc.INTER_LINEAR)
         val bgF = Mat(); bg.convertTo(bgF, CvType.CV_32F)
         val shUp = Mat(); Imgproc.resize(bgF, shUp, sz(w, h), 0.0, 0.0, Imgproc.INTER_LINEAR)
-        return bgUp to MatIO.floats(shUp)
+        // (11차) 칠해진 면을 조명에서 떼어 낸다: 조명 S 와 면 색 tone 으로 나눈다.
+        val bgS = MatIO.floats(bgF)
+        val ks = kodd(STROKE * max(sh, sw) * 1.5)
+        val fineM = Mat(); Imgproc.morphologyEx(small, fineM, Imgproc.MORPH_CLOSE, ellipse(ks))
+        Imgproc.medianBlur(fineM, fineM, 3)
+        val fine = MatIO.bytes(fineM)
+        val fineF = FloatArray(sh * sw * 3) { fine[it].u().toFloat() }
+        var (shadeS, ed) = Fills.separate(bgS, fine, sh, sw, k)
+        var tone = Fills.layer(fineF, shadeS, union(ed.first, ed.second), sh, sw)
+        // 면이 남은 곳의 경계만 다시 써서 조명을 한 번 더 정제한다
+        var keep = ByteArray(sh * sw) { i -> if (min(tone[3 * i], min(tone[3 * i + 1], tone[3 * i + 2])) < 1f) 1 else 0 }
+        val kd = Mat(); Imgproc.dilate(MatIO.u8(keep, sh, sw), kd, Mat.ones(7, 7, CvType.CV_8U))
+        keep = MatIO.bytes(kd)
+        val vx2 = ByteArray(sh * sw) { if (ed.first[it].toInt() != 0 && keep[it].toInt() != 0) 1 else 0 }
+        val vy2 = ByteArray(sh * sw) { if (ed.second[it].toInt() != 0 && keep[it].toInt() != 0) 1 else 0 }
+        val (shade2, _) = Fills.separate(bgS, fine, sh, sw, k, Pair(vx2, vy2))
+        tone = Fills.layer(fineF, shade2, union(vx2, vy2), sh, sw)
+        // 면 색은 메모리를 아끼려고 u8 (0..255 = 0..1) 로 원래 크기에 올린다
+        val toneM = MatIO.f32(tone, sh, sw, 3)
+        val tone8 = Mat(); toneM.convertTo(tone8, CvType.CV_8U, 255.0)
+        val toneUp = Mat(); Imgproc.resize(tone8, toneUp, sz(w, h), 0.0, 0.0, Imgproc.INTER_LINEAR)
+        return Triple(bgUp, MatIO.floats(shUp), MatIO.bytes(toneUp))
     }
+
+    private fun union(a: ByteArray, b: ByteArray) = ByteArray(a.size) { if (a[it].toInt() != 0 || b[it].toInt() != 0) 1 else 0 }
 
     /** 테두리에 닿은 덩어리 (stats 로) 를 out 에 1 로 칠한다. keep(i, x,y,w,h,area) 가 true 인 것만. */
     private fun components(m: ByteArray, h: Int, w: Int, keep: (Int, Int, Int, Int, Int, Int, IntArray) -> Boolean): ByteArray {
@@ -243,7 +270,7 @@ object Enhance {
             val frac = paperMask.count { it.toInt() != 0 }.toDouble() / n
             if (frac < PAPER_MIN) { info.notes.add("paper mask ${"%.0f".format(frac * 100)}% < 30%: ignored"); paperMask = null }
         }
-        val (bg, shade) = estimateBackground(img)
+        val (bg, shade, tone) = estimateBackground(img)
         val border = if (paperMask != null) borderFromPaperMask(paperMask, h, w) else borderBackground(bg)
         // 그림자 제거: 반사율 r = I / B
         val px = MatIO.bytes(img)
@@ -252,6 +279,55 @@ object Enhance {
         info.objectsFrac = obj.count { it.toInt() != 0 }.toDouble() / n
         for (i in 0 until n) if (obj[i].toInt() != 0) border[i] = 1
         info.borderFrac = border.count { it.toInt() != 0 }.toDouble() / n
+        // (11차) 칠해진 면: 면 색으로 한 번 더 나눠 글자만 가른 뒤, 마지막에 면 색을 다시 입힌다.
+        // 종이만 흰색으로 정규화되고 회색 표 칸·그라데이션·옅은 색 인쇄물은 색을 그대로 남긴다.
+        val isFill = BooleanArray(n) {
+            border[it].toInt() == 0 &&
+                min(tone[3 * it].u(), min(tone[3 * it + 1].u(), tone[3 * it + 2].u())) / 255f < 1f - Fills.TONE_MIN / 2
+        }
+        var anyFill = false
+        for (i in 0 until n) if (isFill[i]) { anyFill = true; break }
+        if (anyFill) {
+            var anyBorder = false
+            for (i in 0 until n) if (border[i].toInt() != 0) { anyBorder = true; break }
+            if (anyBorder) {
+                // 배경 띠에 둘레의 절반 이상이 닿은 면은 번진 것이므로 버린다
+                val fillB = ByteArray(n) { if (isFill[it]) 1 else 0 }
+                val lab = Mat(); val st = Mat(); val cen = Mat()
+                val m = Imgproc.connectedComponentsWithStats(MatIO.u8(fillB, h, w), lab, st, cen, 8, CvType.CV_32S)
+                val cc = IntArray(n); lab.get(0, 0, cc)
+                val sa = IntArray(m * 5); st.get(0, 0, sa)
+                val er = Mat(); Imgproc.erode(MatIO.u8(fillB, h, w), er, Mat.ones(3, 3, CvType.CV_8U))
+                val eb = MatIO.bytes(er)
+                val ring = ByteArray(n) { if (fillB[it].toInt() != 0 && eb[it].toInt() == 0) 1 else 0 }
+                val nearB = Mat()
+                Imgproc.dilate(MatIO.u8(ByteArray(n) { if (border[it].toInt() != 0) 1 else 0 }, h, w), nearB,
+                    Mat.ones(5, 5, CvType.CV_8U))
+                val nb = MatIO.bytes(nearB)
+                for (i in 1 until m) {
+                    val x = sa[5 * i]; val y = sa[5 * i + 1]; val ww = sa[5 * i + 2]; val hh = sa[5 * i + 3]
+                    var rc = 0; var rn = 0
+                    for (yy in y until y + hh) {
+                        val row = yy * w
+                        for (xx in x until x + ww) {
+                            val j = row + xx
+                            if (cc[j] == i && ring[j].toInt() != 0) { rc++; if (nb[j].toInt() != 0) rn++ }
+                        }
+                    }
+                    if (rc > 0 && rn.toDouble() / rc > 0.5) for (j in 0 until n) if (cc[j] == i) isFill[j] = false
+                }
+            }
+        }
+        var fillCnt = 0
+        for (i in 0 until n) if (isFill[i]) fillCnt++
+        info.fillFrac = fillCnt.toDouble() / n
+        // 이진 스캔본에서 '진한 면' 판정에 쓸 반사율 (면 색으로 나누기 전)
+        val lumAbs = FloatArray(n) {
+            0.114f * r[3 * it].coerceIn(0f, 1f) + 0.587f * r[3 * it + 1].coerceIn(0f, 1f) +
+                0.299f * r[3 * it + 2].coerceIn(0f, 1f)
+        }
+        val r0 = r
+        r = FloatArray(n * 3) { if (isFill[it / 3]) r0[it] / max(tone[it].u() / 255f, 0.05f) else r0[it] }
         r = FloatArray(n * 3) { r[it].coerceIn(0f, 1.2f) }
         val inkMid = 0.5 * (INK_CORE + FAINT)
         // lum = gray(uint8(r*255/1.2)) * 1.2/255
@@ -319,9 +395,18 @@ object Enhance {
                 out[3 * i + c] = floor(s * 255).toInt().toByte()
             }
         }
+        // 면 색을 다시 입힌다 (종이는 tone = 1 이라 그대로 흰색)
+        for (i in 0 until n) if (isFill[i]) for (c in 0 until 3) {
+            val v = out[3 * i + c].u() * (tone[3 * i + c].u() / 255f)
+            out[3 * i + c] = v.roundToInt().coerceIn(0, 255).toByte()
+        }
         var clean = MatIO.u8(out, h, w, 3)
         if (sharpen) clean = unsharp(clean, L, sw, SHARPEN)
-        val bin = ByteArray(n) { if (keep[it] && (lum[it] < inkMid || core[it].toInt() != 0)) 0 else -1 }
+        val bin = ByteArray(n) {
+            val inkText = keep[it] && (lum[it] < inkMid || core[it].toInt() != 0)
+            val inkFill = isFill[it] && lumAbs[it] < DARK_FILL
+            if (inkText || inkFill) 0 else -1
+        }
         var binary = MatIO.u8(bin, h, w)
         if (crop) {
             var x0 = w; var y0 = h; var x1 = -1; var y1 = -1
