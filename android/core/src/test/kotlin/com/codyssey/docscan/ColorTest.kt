@@ -56,14 +56,12 @@ class ColorTest {
         val g = gray(r.clean)
         val w = r.clean.cols()
         val mean = meanWhere(g, w, 160, 490, 160, 690, 120)
-        println("DIAG grayCell borderFrac=${r.info.borderFrac}")
         assertTrue(mean in 175.0..230.0, "gray cell -> $mean")
         assertTrue(g[50 * w + 50].u() > 245, "paper must stay white")
         assertTrue(r.info.fillFrac > 0.05, "fill frac ${r.info.fillFrac}")
     }
 
     @Test fun pageWideTableKeepsGray() {
-        Enhance.debug = true
         val img = blank()
         fill(img, 100, 700, 100, 1000, 180, 180, 180)
         for (i in 0 until 4) {
@@ -75,7 +73,6 @@ class ColorTest {
         val r = Enhance.enhance(img, null, crop = false)
         val g = gray(r.clean)
         val med = medianOf(g, r.clean.cols(), 200, 650, 150, 950)
-        println("DIAG pageWide med=$med fillFrac=${r.info.fillFrac} borderFrac=${r.info.borderFrac} objectsFrac=${r.info.objectsFrac}")
         assertTrue(med in 155.0..215.0, "page-wide gray table -> $med")
     }
 
@@ -159,42 +156,4 @@ class ColorTest {
         assertTrue(Stats.percentile(v.toFloatArray(), 99.0) > 240, "white text vanished")
     }
 
-    @Test fun diagFills() {
-        val img = blank()
-        fill(img, 100, 700, 100, 1000, 180, 180, 180)
-        for (i in 0 until 4) {
-            val y = 170 + i * 140
-            Imgproc.line(img, Point(100.0, y.toDouble()), Point(1000.0, y.toDouble()), Scalar(60.0, 60.0, 60.0), 2)
-        }
-        val h = img.rows(); val w = img.cols()
-        val small = Mat(); Imgproc.resize(img, small, Size((w * 0.25).toInt().toDouble(), (h * 0.25).toInt().toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
-        val sh = small.rows(); val sw = small.cols()
-        var ks = max(3, (0.008 * max(sh, sw) * 1.5).toInt()); if (ks % 2 == 0) ks++
-        val fineM = Mat(); Imgproc.morphologyEx(small, fineM, Imgproc.MORPH_CLOSE,
-            Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(ks.toDouble(), ks.toDouble())))
-        Imgproc.medianBlur(fineM, fineM, 3)
-        val fine = MatIO.bytes(fineM)
-        val (vx, vy) = Fills.edges(fine, sh, sw)
-        var nvx = 0; var nvy = 0
-        for (i in vx.indices) { if (vx[i].toInt() != 0) nvx++; if (vy[i].toInt() != 0) nvy++ }
-        val inside = Fills.regions(vx, vy, sh, sw)
-        var ins = 0
-        for (i in inside.indices) if (inside[i].toInt() != 0) ins++
-        var kb = max(3, (0.025 * max(sh, sw)).toInt()); if (kb % 2 == 0) kb++
-        val bgM = Mat(); Imgproc.morphologyEx(small, bgM, Imgproc.MORPH_CLOSE,
-            Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(kb.toDouble(), kb.toDouble())))
-        var kb2 = max(3, kb / 2); if (kb2 % 2 == 0) kb2++
-        Imgproc.medianBlur(bgM, bgM, kb2)
-        val bgF = Mat(); bgM.convertTo(bgF, CvType.CV_32F)
-        val (shade, _) = Fills.separate(MatIO.floats(bgF), fine, sh, sw, kb)
-        val fineF = FloatArray(sh * sw * 3) { fine[it].u().toFloat() }
-        var toneM = FloatArray(sh * sw * 3) { 1f }
-        toneM = Fills.layer(fineF, shade, Fills.orPublic(vx, vy), sh, sw)
-        val v = ArrayList<Float>()
-        for (y in 0 until sh) for (x in 0 until sw) {
-            val mn = minOf(toneM[3 * (y * sw + x)], toneM[3 * (y * sw + x) + 1], toneM[3 * (y * sw + x) + 2])
-            v.add(mn)
-        }
-        println("DIAG sh=$sh sw=$sw edges vx=$nvx vy=$nvy inside=" + (100.0 * ins / (sh * sw)).toInt() + "% toneMin=" + Stats.percentile(v.toFloatArray(), 50.0))
-    }
 }
