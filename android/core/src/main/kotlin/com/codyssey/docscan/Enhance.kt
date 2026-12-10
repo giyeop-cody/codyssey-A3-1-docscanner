@@ -202,9 +202,12 @@ object Enhance {
         val h = bg.rows(); val w = bg.cols()
         val labM = Mat(); Imgproc.cvtColor(bg, labM, Imgproc.COLOR_BGR2Lab)
         val lab = MatIO.bytes(labM)
-        val y0 = (0.25 * h).toInt(); val y1 = (0.75 * h).toInt(); val x0 = (0.25 * w).toInt(); val x1 = (0.75 * w).toInt()
-        val inC = { i: Int -> val y = i / w; val x = i % w; y in y0 until y1 && x in x0 until x1 }
-        val ref = DoubleArray(3) { c -> Stats.percentileU8(ByteArray(h * w) { lab[3 * it + c] }, 50.0, h * w, inC) }
+        // (11차) 기준색은 화면 중앙이 아니라 '가장 밝은 큰 면', 즉 종이다. 표가 페이지 대부분을 덮으면 중앙이
+        // 회색 면이 되고, 종이인 흰 여백이 기준과 달라 배경 띠로 몰린다. 그러면 면 전체가 배경에 닿은 것으로
+        // 보여 지워진다. 밝은 쪽(종이)을 기준으로 잡으면 어두운 배경(책상)만 배경 띠로 남는다.
+        val thr = Stats.percentileU8(ByteArray(h * w) { lab[3 * it] }, 70.0)
+        val bright = { i: Int -> lab[3 * i].u() >= thr }
+        val ref = DoubleArray(3) { c -> Stats.percentileU8(ByteArray(h * w) { lab[3 * it + c] }, 50.0, h * w, bright) }
         val m = ByteArray(h * w) {
             val dl = 0.35 * (lab[3 * it].u() - ref[0]); val da = lab[3 * it + 1].u() - ref[1]; val db = lab[3 * it + 2].u() - ref[2]
             if (sqrt(dl * dl + da * da + db * db) > BG_DIST) 1 else 0
