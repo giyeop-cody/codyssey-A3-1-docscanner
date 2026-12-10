@@ -42,6 +42,16 @@
             android:layout_weight="1" android:background="#DDDDDD" android:contentDescription="@null"
             android:scaleType="fitCenter" />
 
+        <RadioGroup android:id="@+id/level" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <RadioButton android:id="@+id/lvl1" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="@string/level_1" />
+            <RadioButton android:id="@+id/lvl2" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="@string/level_2" />
+            <RadioButton android:id="@+id/lvl3" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="@string/level_3" />
+        </RadioGroup>
+
         <RadioGroup android:id="@+id/mode" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal">
             <RadioButton android:id="@+id/modeColor" android:layout_width="0dp" android:layout_height="wrap_content"

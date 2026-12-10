@@ -16,8 +16,12 @@ import android.widget.ImageView
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
+import com.codyssey.docscan.MatIO
+import com.codyssey.docscan.P
 import com.codyssey.docscan.Pipeline
+import com.codyssey.docscan.Quad
 import org.opencv.android.OpenCVLoader
+import org.opencv.core.Core
 import org.opencv.core.Mat
 import java.io.File
 import java.io.PrintWriter
@@ -27,7 +31,9 @@ import java.util.concurrent.Executors
 /**
  * plain 판 앱 (androidx 없음).
  * 시작 화면 = 카메라 미리보기 (Camera2). [촬영] 또는 [갤러리] -> 자동 검출(Level 0/1 + GrabCut) -> 결과 화면에서
- * 꼭짓점 수정·모드 선택·저장/공유, [다시 찍기] 로 카메라 화면에 돌아간다.
+ * 꼭짓점 수정·레벨/모드 선택·저장/공유, [다시 찍기] 로 카메라 화면에 돌아간다.
+ * 레벨: L1 원근 변환, L2 글줄 곡면 펴기 (사진 한 장), L3 다중 프레임 시차 펴기 (촬영할 때 앞뒤 미리보기 프레임; 갤러리는 불가).
+ * 세 레벨을 모두 계산해 두고, 채택된 가장 높은 레벨을 먼저 보여 준다.
  */
 class MainActivity : Activity() {
     private lateinit var cameraScreen: View
@@ -40,11 +46,16 @@ class MainActivity : Activity() {
     private lateinit var btnApply: Button
     private lateinit var outButtons: List<Button>
     private lateinit var mode: RadioGroup
+    private lateinit var levelGroup: RadioGroup
+    private val levelIds = intArrayOf(R.id.lvl1, R.id.lvl2, R.id.lvl3)
     private lateinit var camera: CameraController
 
     private val worker = Executors.newSingleThreadExecutor()
     private var input: Mat? = null
     private var result: Pipeline.ScanResult? = null
+    private var levels = arrayOfNulls<Pipeline.ScanResult>(3)   // L1, L2, L3 (L3 는 채택됐을 때만)
+    private var burst: CameraController.Burst? = null
+    private var lastL3: Pipeline.ScanResult? = null             // L3 시도 결과 (채택 안 됐어도 이유 표시용)
     private var cvReady = false
     private var showingResult = false
     private val captureFile by lazy { File(File(cacheDir, "capture").apply { mkdirs() }, "capture.jpg") }
@@ -67,7 +78,7 @@ class MainActivity : Activity() {
         cameraScreen = v(R.id.cameraScreen); resultScreen = v(R.id.resultScreen)
         camStatus = v(R.id.camStatus); btnCamera = v(R.id.btnCamera)
         status = v(R.id.status); quadView = v(R.id.quadView); resultView = v(R.id.result)
-        btnApply = v(R.id.btnApply); mode = v(R.id.mode)
+        btnApply = v(R.id.btnApply); mode = v(R.id.mode); levelGroup = v(R.id.level)
         outButtons = listOf(v(R.id.btnJpg), v(R.id.btnPdf), v(R.id.btnShare))
         camera = CameraController(this, v<TextureView>(R.id.preview)) { msg -> runOnUiThread { camStatus.text = msg } }
 
@@ -88,6 +99,10 @@ class MainActivity : Activity() {
         quadView.onChanged = { btnApply.isEnabled = input != null }
         btnApply.setOnClickListener { reRender() }
         mode.setOnCheckedChangeListener { _, _ -> showResult() }
+        levelGroup.setOnCheckedChangeListener { _, id ->
+            val k = levelIds.indexOf(id)
+            if (k >= 0 && levels[k] != null) { result = levels[k]; showResult() }
+        }
         outButtons[0].setOnClickListener { current()?.let { b -> save { ImageIO.saveJpg(this, b) } } }
         outButtons[1].setOnClickListener { current()?.let { b -> save { ImageIO.savePdf(this, b) } } }
         outButtons[2].setOnClickListener { current()?.let { share(it) } }
@@ -95,7 +110,7 @@ class MainActivity : Activity() {
         showLastCrash()
         if (intent?.action == Intent.ACTION_SEND) {
             @Suppress("DEPRECATION")
-            (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { process(it) }
+            (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { process(it, null) }
         }
     }
 
@@ -150,17 +165,21 @@ class MainActivity : Activity() {
         }
         btnCamera.isEnabled = false
         camStatus.text = getString(R.string.working)
-        camera.capture { bytes ->
+        // 사진 + 앞뒤 미리보기 프레임 (Level 3). 사진이 찍히면 '살짝 움직이세요' 를 띄우고 뒤 프레임을 마저 모은다.
+        camera.captureBurst(onJpeg = { bytes ->
             captureFile.writeBytes(bytes)
+            runOnUiThread { if (camera.hasStream) camStatus.text = getString(R.string.hint_move) }
+        }, onBurst = { b ->
             runOnUiThread {
                 btnCamera.isEnabled = true
-                process(CacheProvider.uriFor(captureFile))
+                process(CacheProvider.uriFor(captureFile), b)
             }
-        }
+        })
     }
 
     private fun showCamera() {
         showingResult = false
+        burst = null; levels = arrayOfNulls(3); lastL3 = null; input = null; result = null
         resultScreen.visibility = View.GONE
         cameraScreen.visibility = View.VISIBLE
         btnCamera.isEnabled = true
@@ -179,8 +198,8 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         when (requestCode) {
-            REQ_CAPTURE -> if (captureFile.length() > 0) process(CacheProvider.uriFor(captureFile))
-            REQ_PICK -> data?.data?.let { process(it) }
+            REQ_CAPTURE -> if (captureFile.length() > 0) process(CacheProvider.uriFor(captureFile), null)
+            REQ_PICK -> data?.data?.let { process(it, null) }
         }
     }
 
@@ -208,43 +227,109 @@ class MainActivity : Activity() {
         outButtons.forEach { it.isEnabled = msg == null && result != null }
     }
 
-    private class Loaded(val bmp: Bitmap, val mat: Mat, val res: Pipeline.ScanResult)
+    private class Loaded(val bmp: Bitmap, val mat: Mat, val lv: Array<Pipeline.ScanResult?>, val l3: Pipeline.ScanResult?)
 
-    private fun process(uri: Uri) {
+    /** 사진 m 과 꼭짓점 quad (사진 좌표) 로 Level 3 를 돌린다. 프레임이 없거나 비율이 다르면 null. */
+    private fun runL3(m: Mat, base: Pipeline.ScanResult, quad: Quad?): Pipeline.ScanResult? {
+        val b = burst ?: return null
+        if (quad == null || b.frames.size < 3) return null
+        val rot = when ((b.sensorOrientation % 360 + 360) % 360) {
+            90 -> Core.ROTATE_90_CLOCKWISE; 180 -> Core.ROTATE_180; 270 -> Core.ROTATE_90_COUNTERCLOCKWISE; else -> -1
+        }
+        val frames = b.frames.map { f ->
+            val g = MatIO.u8(f.y, f.h, f.w)
+            if (rot < 0) g else Mat().also { Core.rotate(g, it, rot) }
+        }
+        val fw = frames[0].cols(); val fh = frames[0].rows()
+        if (Math.abs(m.cols().toDouble() / m.rows() - fw.toDouble() / fh) > 0.02) return null   // 사진과 흐름의 화각이 다름
+        val k = m.cols().toDouble() / fw
+        val ref = b.frames.indices.minByOrNull { Math.abs(b.frames[it].t - b.jpegTime) } ?: 0
+        return Pipeline.scanMultiview(base, frames, ref, quad.map { P(it.x / k, it.y / k) }, b.focalPx, m, k)
+    }
+
+    /** L1 (원근), L2 (글줄 곡면), L3 (시차). L2 가 펴지 않으면 L1 과 같은 결과. */
+    private fun allLevels(m: Mat, quad: Quad?, auto: Pipeline.ScanResult?): Pair<Array<Pipeline.ScanResult?>, Pipeline.ScanResult?> {
+        val r2: Pipeline.ScanResult
+        val r1: Pipeline.ScanResult
+        if (auto != null) {   // 자동 검출 (검출의 종이 마스크를 쓴다)
+            r2 = auto
+            r1 = if (auto.quad != null && auto.dewarp?.accepted == true)
+                Pipeline.render(m, auto.quad!!, auto.detection, auto.refine, auto.detection.paperMask) else auto
+        } else {              // 손으로 고친 꼭짓점
+            val det = result?.detection ?: levels.firstNotNullOfOrNull { it }!!.detection
+            r1 = Pipeline.render(m, quad!!, det)
+            r2 = Pipeline.render(m, quad, det, dewarp = true)
+        }
+        if (r2.quad == null) return Pair(arrayOf(r1, null, null), null)
+        val l3 = runL3(m, r2, r2.quad)
+        return Pair(arrayOf(r1, if (r2.dewarp?.accepted == true) r2 else null, if (l3?.mvAccepted == true) l3 else null), l3)
+    }
+
+    private fun process(uri: Uri, b: CameraController.Burst?) {
         if (!cvReady) { showError("OpenCV 가 없어 처리할 수 없습니다."); return }
+        burst = b
         showResultScreen()
         resultView.setImageBitmap(null)
         busy(getString(R.string.working))
         bg({
-            val b = ImageIO.load(this, uri)
-            val m = ImageIO.toMat(b)
-            Loaded(b, m, Pipeline.scan(m))
+            val bmp = ImageIO.load(this, uri)
+            val m = ImageIO.toMat(bmp)
+            val (lv, l3) = allLevels(m, null, Pipeline.scan(m, level = 2))
+            Loaded(bmp, m, lv, l3)
         }) { r, e ->
             if (r == null) {
                 busy(null); status.text = "오류: ${e?.message}"
                 showError("사진을 처리하지 못했습니다.\n\n" + (e?.let { stack(it) } ?: "").take(1500))
                 return@bg
             }
-            input = r.mat; result = r.res
-            quadView.set(ImageIO.preview(r.bmp), r.mat.cols(), r.mat.rows(), r.res.quad)
+            input = r.mat
+            quadView.set(ImageIO.preview(r.bmp), r.mat.cols(), r.mat.rows(), r.lv[0]?.quad)
             busy(null)
-            status.text = describe(r.res)
-            showResult()
+            setLevels(r.lv, r.l3)
+            status.text = describe(r.lv[0]!!)
         }
     }
 
     private fun reRender() {
         val m = input ?: return
-        val det = result?.detection ?: return
+        if (levels[0] == null) return
         val q = quadView.quad()
         busy(getString(R.string.working))
-        bg({ Pipeline.render(m, q, det) }) { r, e ->
+        bg({ allLevels(m, q, null) }) { r, e ->
             busy(null)
             if (r == null) { status.text = "오류: ${e?.message}"; return@bg }
-            result = r
-            status.text = "꼭짓점 수정 적용 · " + timings(r)
-            showResult()
+            setLevels(r.first, r.second)
+            status.text = "꼭짓점 수정 적용\n" + levelText()
         }
+    }
+
+    /** 레벨 결과를 넣고, 쓸 수 있는 레벨만 켜고, 가장 높은 레벨을 고른다. */
+    private fun setLevels(lv: Array<Pipeline.ScanResult?>, l3: Pipeline.ScanResult?) {
+        levels = lv; lastL3 = l3
+        for (k in 0 until 3) (levelGroup.findViewById(levelIds[k]) as View).isEnabled = lv[k] != null
+        val top = (2 downTo 0).first { lv[it] != null }
+        result = lv[top]
+        if (levelGroup.checkedRadioButtonId == levelIds[top]) showResult() else levelGroup.check(levelIds[top])
+    }
+
+    private fun levelText(): String {
+        val r1 = levels[0] ?: return ""
+        val src = levels[1] ?: levels[0]!!
+        val d = src.dewarp
+        val l2 = when {
+            r1.quad == null -> "L2 -"
+            d == null -> "L2 -"
+            d.accepted -> "L2 적용 (글줄 ${d.nLines}개)"
+            else -> "L2 안 함 (${d.reason}, 글줄 ${d.nLines}개)"
+        }
+        val mv = lastL3?.multiview
+        val l3 = when {
+            burst == null -> "L3 없음 (갤러리 사진·시스템 카메라는 앞뒤 프레임이 없음)"
+            mv == null -> "L3 없음 (사진과 미리보기 화각이 다르거나 꼭짓점 없음)"
+            lastL3?.mvAccepted == true -> "L3 채택 (시차 %.1fpx, 재투영 %.2fpx)".format(mv.info["parallax"] as? Double ?: 0.0, mv.info["ba_rms"] as? Double ?: 0.0)
+            else -> "L3 안 함 (${mv.reason}" + ((mv.info["parallax"] as? Double)?.let { ", 시차 %.1fpx".format(it) } ?: "") + ")"
+        }
+        return "$l2 · $l3"
     }
 
     private fun describe(r: Pipeline.ScanResult): String {
@@ -254,7 +339,7 @@ class MainActivity : Activity() {
             !d.valid -> "확신이 낮습니다 (${d.stage}). 꼭짓점을 확인하세요."
             else -> "검출: ${d.stage}  품질 %.2f".format(d.quality)
         }
-        return head + "\n" + timings(r)
+        return head + "\n" + levelText() + "\n" + timings(result ?: r)
     }
 
     private fun timings(r: Pipeline.ScanResult) = r.timings.entries.joinToString(" · ") { "${it.key} ${it.value}ms" }

@@ -267,6 +267,9 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
     return res
 
 
+MV_BOW_OK = 1.0   # (12차 보완) 이 아래면 '곧다' (휜 것으로 보는 기준 2.0 의 절반)
+
+
 def sharpest(frames) -> int:
     """(12차) 가장 선명한 프레임 번호 (라플라시안 분산, 가운데 절반에서 고른다: 앞뒤 프레임이 모두 있게)."""
     n = len(frames)
@@ -299,9 +302,11 @@ def scan_multiview(frames, ref: int | None = None, enhance_output: bool = True, 
             b3 = scan_binarize(out)
             s3, s2 = straightness(b3), res.straight_after
             bow3, bow2 = s3.get("bow"), s2.get("bow")
-            # 글줄이 없으면(그림·표) 비교 없이 채택. 있으면 Level 2 보다 1.2 배 넘게 휘지 않아야 한다
+            # 글줄이 없으면(그림·표) 비교 없이 채택. 있으면 Level 2 보다 1.2 배 넘게 휘지 않거나, 이미 곧아야(MV_BOW_OK) 한다.
+            # (12차 보완) Level 2 는 글줄 곧기 자체를 맞추므로 휨 비교에서는 늘 이긴다: 정답 오차가 Level 3 이 훨씬 작은
+            # 장면(wave_x: 5.43 -> 1.37)도 1.2 배 규칙만으로는 버려졌다. 휨은 실패(크게 휜 결과)를 거르는 데만 쓴다.
             mv["bow_L2"], mv["bow_L3"] = bow2, bow3
-            mv["accepted"] = bool(bow3 is None or bow2 is None or bow3 <= 1.2 * bow2 + 0.1)
+            mv["accepted"] = bool(bow3 is None or bow2 is None or bow3 <= max(1.2 * bow2 + 0.1, MV_BOW_OK))
             if mv["accepted"]:
                 res.warped, res.scan, res.straight_after = out, b3, s3
                 res.paper_warped = res.inphoto_warped = None
