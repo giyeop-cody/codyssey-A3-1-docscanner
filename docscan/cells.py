@@ -115,7 +115,14 @@ def table_cells(img: np.ndarray) -> tuple[np.ndarray, np.ndarray, dict]:
         return empty
     areas = np.bincount(lab.ravel(), minlength=nreg)
     areas[0] = 0
-    anchor = int(np.argmax(areas))                                      # 표 밖의 종이 바탕
+    # (11차) 바탕은 가장 넓은 영역이 아니라 가장 밝은 영역, 즉 종이다. 표가 페이지 대부분을 덮으면 표 칸이
+    # 가장 넓어서 기준이 되고, 그 칸의 색이 1 에 가깝게 나온다(회색 표가 하얗게 날아간다).
+    total = sh * sw
+    med = np.full(nreg, -np.inf, np.float32)
+    for r in range(1, nreg):
+        if areas[r] > 0.02 * total:
+            med[r] = float(np.median(lg[lab == r].mean(axis=1)))
+    anchor = int(np.argmax(med)) if np.isfinite(med).any() else int(np.argmax(areas))
     used = sorted({r[0] for r in rows} | {r[1] for r in rows} | {anchor})
     idx = {r: i for i, r in enumerate(used)}
     A = np.zeros((len(rows) + 1, len(used)), np.float32)
@@ -138,7 +145,6 @@ def table_cells(img: np.ndarray) -> tuple[np.ndarray, np.ndarray, dict]:
                 seen.add(v); stack.append(v)
     sel = np.zeros(nreg, np.int32)
     colors = []
-    total = sh * sw
     for r in used:
         if r == anchor or r not in seen:
             continue
