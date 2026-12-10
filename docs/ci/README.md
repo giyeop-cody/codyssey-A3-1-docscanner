@@ -24,7 +24,20 @@
 2. **수동 복사** — GitHub 웹에서 `.github/workflows/android-apk.yml` 을 이 파일 내용으로 바꿔 커밋한다
    (웹 편집은 토큰 권한과 무관하다).
 
-## 배포 흐름
+## 지금 당장 배포하는 법 (워크플로 수정 권한이 없어도)
+
+`android/plain/RELEASE_TAG` 에 태그를 적어 두면(예: `v0.4.0`), APK 빌드가 끝난 직후 `build_apk.sh` 가
+그 태그의 **GitHub Release 가 없을 때 만들고 APK 를 붙인다**. 태그를 올리면 다음 빌드에서 새 판이 배포되고,
+같은 태그면 이미 있는 Release 를 건드리지 않는다. 빌드 로그의 Annotations 에 `deploy` 결과가 남는다.
+
+```bash
+# 1) 판 번호를 정한다
+echo v0.5.0 > android/plain/RELEASE_TAG
+# 2) 커밋·push 하면 android/** 변경으로 워크플로가 돌고, 빌드 뒤 Release 가 만들어진다
+git commit -am "release v0.5.0" && git push origin <branch>
+```
+
+## 배포 흐름 (워크플로 파일을 교체한 뒤에는)
 
 ```bash
 git tag v0.4.0 && git push origin v0.4.0

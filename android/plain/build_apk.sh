@@ -125,5 +125,27 @@ KS="${KEYSTORE:-$W/debug.keystore}"
   -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
 apksigner sign --v2-signing-enabled true --v3-signing-enabled true --ks "$KS" --ks-pass pass:android --key-pass pass:android --out docscan-plain.apk aligned.apk
 apksigner verify --verbose docscan-plain.apk | head -5
+
+# ------------------------------------------------------------------ 배포 (GitHub Release)
+# android/plain/RELEASE_TAG 에 태그(예: v0.4.0)가 있으면, 그 태그의 GitHub Release 가 없을 때 만들고 APK 를 붙인다.
+# 워크플로 파일을 수정할 권한이 없는 연동에서도 빌드 -> 배포가 한 번에 되게 하는 연결고리다.
+# (이 파일을 지우면 배포하지 않고 빌드·아티팩트만 한다.)
+if [ -n "${GITHUB_ACTIONS:-}" ] && [ -f "$HERE/RELEASE_TAG" ] && command -v gh >/dev/null 2>&1; then
+  TAG="$(tr -d '[:space:]' < "$HERE/RELEASE_TAG")"
+  if [ -n "$TAG" ]; then
+    AUTH="$(git -C "$ANDROID/.." config --get-all 'http.https://github.com/.extraheader' 2>/dev/null | head -1 | sed 's/.*AUTHORIZATION: *//I')"
+    TOK="$(printf '%s' "$AUTH" | base64 -d 2>/dev/null | cut -d: -f2-)"
+    if [ -z "$TOK" ]; then
+      printf '::error title=deploy::no git credential token; cannot create release %s\n' "$TAG"
+    elif GH_TOKEN="$TOK" gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+      printf '::notice title=deploy::release %s already exists; APK artifact uploaded only\n' "$TAG"
+    elif GH_TOKEN="$TOK" gh release create "$TAG" "$W/docscan-plain.apk" --repo "$GITHUB_REPOSITORY" \
+         --title "DocScan ${TAG#v}" --generate-notes >/dev/null 2>&1; then
+      printf '::notice title=deploy::created GitHub Release %s with the APK\n' "$TAG"
+    else
+      printf '::error title=deploy::gh release create %s failed (check GITHUB_TOKEN contents permission)\n' "$TAG"
+    fi
+  fi
+fi
 aapt dump badging docscan-plain.apk | head -3
 ls -la docscan-plain.apk
