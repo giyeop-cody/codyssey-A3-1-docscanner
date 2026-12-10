@@ -1,4 +1,17 @@
 #!/usr/bin/env bash
+# [CI DEBUG - temporary] Re-exec with output captured so failures reach GitHub annotations.
+if [ -n "${GITHUB_ACTIONS:-}" ] && [ -z "${BUILD_APK_INNER:-}" ]; then
+  LOG="$(mktemp)"
+  BUILD_APK_INNER=1 "$0" "$@" > "$LOG" 2>&1
+  RC=$?
+  cat "$LOG"
+  if [ "$RC" -ne 0 ]; then
+    TAIL="$(tail -n 80 "$LOG" | sed 's/%/%25/g' | awk 'BEGIN{ORS=""} {print $0 "%0D%0A"}')"
+    printf '::error title=build-apk-failure::%s\n' "$TAIL"
+  fi
+  rm -f "$LOG"
+  exit "$RC"
+fi
 # AGP·androidx·Google Maven 없이 APK 를 만든다 (Ubuntu 패키지 도구 + Maven Central 만 사용).
 #   apt-get install -y aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 openjdk-17-jdk-headless
 # 사용: ./build_apk.sh [작업폴더]   -> 작업폴더/docscan-plain.apk
