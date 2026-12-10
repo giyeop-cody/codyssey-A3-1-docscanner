@@ -58,6 +58,44 @@ object Enhance {
     class Result(val clean: Mat, val binary: Mat, val info: Info)
 
     private fun kodd(k: Double): Int { val kk = max(3, k.toInt()); return if (kk % 2 == 1) kk else kk + 1 }
+
+    /** (획 두께 px) 어두운 픽셀의 연결 성분마다 거리 변환 최댓값으로 잰다. 낮은 분위(15%)를 써서
+     *  크기가 섞인 페이지에서 작은 글씨 쪽에 맞춘다. 잉크가 거의 없으면 0. */
+    private fun strokeWidth(lum: FloatArray, border: ByteArray, h: Int, w: Int): Double {
+        var cnt = 0
+        val ink = ByteArray(h * w)
+        for (i in 0 until h * w)
+            if (border[i].toInt() == 0 && lum[i] < 0.5 * (INK_CORE + FAINT)) { ink[i] = 1; cnt++ }
+        if (cnt < 64) return 0.0
+        val src = MatIO.u8(ink, h, w)
+        val dt = Mat(); Imgproc.distanceTransform(src, dt, Imgproc.DIST_L2, 5)
+        val dtf = MatIO.floats(dt)
+        val lab = Mat(); val st = Mat(); val cent = Mat()
+        val n = Imgproc.connectedComponentsWithStats(src, lab, st, cent, 8, CvType.CV_32S)
+        val lbl = IntArray(h * w); lab.get(0, 0, lbl)
+        val sta = IntArray(n * 5); st.get(0, 0, sta)
+        val widths = ArrayList<Float>()
+        for (i in 1 until n) {
+            val x = sta[i * 5]; val y = sta[i * 5 + 1]; val bw = sta[i * 5 + 2]; val bh = sta[i * 5 + 3]
+            if (sta[i * 5 + 4] < 4) continue
+            var mx = 0f
+            for (yy in y until y + bh) {
+                val row = yy * w
+                for (xx in x until x + bw) if (lbl[row + xx] == i && dtf[row + xx] > mx) mx = dtf[row + xx]
+            }
+            widths.add(2f * mx)
+        }
+        return if (widths.isEmpty()) 0.0 else Stats.percentile(widths.toFloatArray(), 15.0)
+    }
+
+    /** 언샤프 마스크: 시그마와 세기를 획 두께에 맞춘다 (가는 획에 σ≈1 블러는 헤일로를 만든다). */
+    private fun unsharp(img: Mat, L: Int, sw: Double, amount: Double): Mat {
+        val sig = max(0.5, min(max(0.8, L / 2000.0), 0.55 * sw))
+        val amt = amount * min(1.0, max(0.4, sw / 2.5))
+        val blur = Mat(); Imgproc.GaussianBlur(img, blur, Size(0.0, 0.0), sig)
+        val out = Mat(); Core.addWeighted(img, 1 + amt, blur, -amt, 0.0, out)
+        return out
+    }
     private fun ellipse(k: Int) = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(k.toDouble(), k.toDouble()))
     private fun sz(w: Int, h: Int) = Size(w.toDouble(), h.toDouble())
 
@@ -221,13 +259,17 @@ object Enhance {
         val gb = MatIO.bytes(g8)
         val lum = FloatArray(n) { gb[it].u() * 1.2f / 255f }
         val lumM = MatIO.f32(lum, h, w)
+        // (10차) 커널은 페이지 크기가 아니라 획 두께에 맞춘다: 작은 글씨(획 1~2px)에 긴 변 0.8% 닫힘과
+        // 0.4% 씨앗 확장을 걸면 옆 글자·구멍이 붙어 더 알아보기 어려워진다.
+        val sw0 = strokeWidth(lum, border, h, w)
+        val sw = max(1.0, if (sw0 > 0) sw0 else STROKE * L)
         // 국소 깊이 (작은 닫힘 - 원래): 좁고 깊은 획 = 글자
-        val sk = kodd(STROKE * L)
+        val sk = kodd(min(max(1.6 * sw, 3.0), STROKE * L))
         val cl = Mat(); Imgproc.morphologyEx(lumM, cl, Imgproc.MORPH_CLOSE, ellipse(sk))
         val clf = MatIO.floats(cl)
         val depth = FloatArray(n) { clf[it] - lum[it] }
         val faint = BooleanArray(n) { lum[it] < FAINT && border[it].toInt() == 0 }
-        val tk = kodd(THICK * L)
+        val tk = kodd(max(THICK * L, 2.5 * sw))
         val thM = Mat(); Imgproc.morphologyEx(MatIO.u8(ByteArray(n) { if (faint[it]) 1 else 0 }, h, w), thM, Imgproc.MORPH_OPEN, ellipse(tk))
         val thb = MatIO.bytes(thM)
         val thick = BooleanArray(n) { thb[it].toInt() != 0 }
@@ -245,7 +287,7 @@ object Enhance {
             var nSmall = 0
             core = components(c0, h, w) { _, _, _, _, _, area, _ -> if (area < minA) { nSmall++; false } else true }
             info.speckles = nSmall
-            val reach = kodd(2 * CORE_REACH * L + 1)
+            val reach = kodd(min(max(1.6 * sw, 3.0), 2 * CORE_REACH * L + 1))
             val nearM = Mat(); Imgproc.dilate(MatIO.u8(core, h, w), nearM, ellipse(reach))
             val nb = MatIO.bytes(nearM)
             var crease = 0
@@ -260,7 +302,7 @@ object Enhance {
         }
         // 대비 늘이기: 전역 [INK_CORE*0.5, FAINT] -> [0,1], 글자는 국소 최솟값(획 중심)을 검정으로
         val lo = INK_CORE * 0.5; val hi = FAINT
-        val lk = kodd(LOCAL_INK * L)
+        val lk = kodd(min(max(2.2 * sw, 3.0), LOCAL_INK * L))
         val er = Mat(); Imgproc.erode(lumM, er, ellipse(lk))
         Imgproc.GaussianBlur(er, er, Size(0.0, 0.0), lk / 2.0)
         val rmin = MatIO.floats(er)
@@ -277,11 +319,7 @@ object Enhance {
             }
         }
         var clean = MatIO.u8(out, h, w, 3)
-        if (sharpen) {
-            val blur = Mat(); Imgproc.GaussianBlur(clean, blur, Size(0.0, 0.0), max(0.8, L / 2000.0))
-            val sh = Mat(); Core.addWeighted(clean, 1 + SHARPEN, blur, -SHARPEN, 0.0, sh)
-            clean = sh
-        }
+        if (sharpen) clean = unsharp(clean, L, sw, SHARPEN)
         val bin = ByteArray(n) { if (keep[it] && (lum[it] < inkMid || core[it].toInt() != 0)) 0 else -1 }
         var binary = MatIO.u8(bin, h, w)
         if (crop) {

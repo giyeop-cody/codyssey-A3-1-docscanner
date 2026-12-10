@@ -84,6 +84,44 @@ class EnhanceInfo:
     notes: list = field(default_factory=list)
 
 
+def _stroke_scale(lum: np.ndarray, border: np.ndarray) -> tuple[float, float]:
+    """(획 두께, 글자 높이) px. 어두운 픽셀의 연결 성분마다 거리 변환 최댓값으로 획 두께를 잰다.
+
+    작은 글씨는 성분(글자) 수가 많아 중앙값이 작은 글씨 쪽으로 기운다. 사진·그림만 있으면 값이 커져
+    커널이 종전 크기(긴 변 비율)로 돌아간다. 잉크가 거의 없으면 (0, 0).
+    """
+    ink = ((lum < 0.5 * (INK_CORE + FAINT)) & (border == 0)).astype(np.uint8)
+    if int(ink.sum()) < 64:
+        return 0.0, 0.0
+    dt = cv2.distanceTransform(ink, cv2.DIST_L2, 5)
+    n, cc, st, _ = cv2.connectedComponentsWithStats(ink, 8)
+    widths, heights = [], []
+    for i in range(1, n):
+        x, y, w, h, a = st[i]
+        if a < 4:
+            continue
+        roi = cc[y:y + h, x:x + w] == i
+        widths.append(2.0 * float(dt[y:y + h, x:x + w][roi].max()))
+        heights.append(float(h))
+    if not widths:
+        return 0.0, 0.0
+    # 중앙값이 아니라 낮은 분위(15%)를 쓴다: 크기가 섞인 페이지에서 작은 글씨 쪽에 맞춰야
+    # 작은 글씨가 뭉개지지 않는다. 큰 글씨만 있는 페이지에서도 커널이 지나치게 작아지지 않는다.
+    return float(np.percentile(widths, 15)), float(np.percentile(heights, 15))
+
+
+def _unsharp(img: np.ndarray, L: int, sw: float, amount: float) -> np.ndarray:
+    """언샤프 마스크. 시그마와 세기는 획 두께에 맞춘다.
+
+    가는 획(1~2px)에 σ≈1 블러를 걸면 획 양옆으로 흰·검은 헤일로가 생겨 작은 글씨가 오히려 뭉개진다.
+    획이 얇을수록 시그마와 세기를 함께 줄인다.
+    """
+    sig = max(0.5, min(max(0.8, L / 2000), 0.55 * sw))
+    amt = amount * min(1.0, max(0.4, sw / 2.5))
+    blur = cv2.GaussianBlur(img, (0, 0), sig)
+    return cv2.addWeighted(img, 1 + amt, blur, -amt, 0)
+
+
 def _odd(k: int) -> int:
     k = max(3, int(k))
     return k if k % 2 else k + 1
@@ -409,8 +447,7 @@ def _enhance_graphic(img, paper_mask, crop, remove_border, sharpen, info):
     info.border_frac = float(border.mean())
     out = (r * 255).astype(np.uint8)
     if sharpen:
-        blur = cv2.GaussianBlur(out, (0, 0), max(0.8, L / 2000))
-        out = cv2.addWeighted(out, 1 + SHARPEN / 2, blur, -SHARPEN / 2, 0)
+        out = _unsharp(out, L, 0.008 * L, SHARPEN / 2)
     out[border > 0] = 255
     lum = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
     binary = np.where((lum < 128) & (border == 0), 0, 255).astype(np.uint8)
@@ -506,13 +543,19 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     lum = cv2.cvtColor(np.clip(r * 255 / 1.2, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32) * 1.2 / 255
 
     # 4. 글자 / 구김 / 노이즈
+    # (10차) 커널은 페이지 크기가 아니라 획 두께에 맞춘다. 긴 변 0.8% 닫힘(2000px 에서 16px)과
+    # 0.4% 씨앗 확장(8px)을 획 1~2px 짜리 작은 글씨에 걸면 옆 글자·구멍이 붙어 더 알아보기 어려워진다.
+    sw, _gh = _stroke_scale(lum, border)
+    sw = max(1.0, sw if sw > 0 else STROKE * L)          # 잉크가 없으면 종전 크기(긴 변 비율)
+    sk = _odd(min(max(1.6 * sw, 3), STROKE * L))          # 깊이를 재는 닫힘
+    reach = _odd(min(max(1.6 * sw, 3), 2 * CORE_REACH * L + 1))   # 씨앗에서 글자 가장자리까지
+    lk = _odd(min(max(2.2 * sw, 3), LOCAL_INK * L))       # 획 중심(국소 최솟값)을 찬 범위
     # 작은 글씨는 흐려서 반사율이 0.6~0.8 에 머문다. 대신 '좁고 깊은' 어두운 획이다:
     # 작은 닫힘(블랙햇)으로 잰 국소 깊이가 크면 씨앗으로 본다. 구김 자국은 넓고 얕아 깊이가 작다.
-    sk = _odd(STROKE * L)
     depth = cv2.morphologyEx(lum, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (sk, sk))) - lum
     faint = (lum < FAINT) & (border == 0)
     if remove_crease:
-        tk = _odd(THICK * L)
+        tk = _odd(max(THICK * L, 2.5 * sw))
         thick = cv2.morphologyEx(faint.astype(np.uint8), cv2.MORPH_OPEN,
                                  cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (tk, tk))) > 0
         colorful = (r.max(axis=2) - r.min(axis=2)) > CHROMA
@@ -529,7 +572,6 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         if not remove_crease:
             keep = faint
             break
-        reach = _odd(2 * CORE_REACH * L + 1)
         near = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (reach, reach))) > 0
         # 씨앗이 없어도 지우면 안 되는 것: 굵은 면(사진, 음영 상자)과 색이 있는 픽셀(색 글씨, 도표).
         # 구김 자국은 가늘고 무채색이다.
@@ -544,7 +586,6 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     stretched = np.clip((r - lo) / (hi - lo), 0, 1)
     # 글자는 국소 최솟값(획 중심)을 검정으로: 대비가 낮은 작은 글씨(d12)도 진하게 나온다.
     # 사진·색 내용은 위의 전역 늘이기를 그대로 써서 명암을 보존한다.
-    lk = _odd(LOCAL_INK * L)
     rmin = cv2.erode(lum, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (lk, lk)))
     rmin = cv2.GaussianBlur(rmin, (0, 0), lk / 2)
     lo_l = np.minimum(rmin, hi - 0.2)[..., None]
@@ -559,8 +600,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
 
     # 5. 글자 선명화 (언샤프 마스크) — 종이는 이미 255 라 변하지 않는다
     if sharpen:
-        blur = cv2.GaussianBlur(out, (0, 0), max(0.8, L / 2000))
-        out = cv2.addWeighted(out, 1 + sharpen_amt, blur, -sharpen_amt, 0)
+        out = _unsharp(out, L, sw, sharpen_amt)
 
     ink = keep & ((lum < ink_mid) | (core > 0))
     ink |= is_fill & (lum_abs < DARK_FILL)   # 이진 스캔본: 진한 면(빨간 상자 등)은 검게, 옅은 면은 희게
