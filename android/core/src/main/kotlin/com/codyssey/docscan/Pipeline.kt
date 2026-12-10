@@ -208,13 +208,13 @@ object Pipeline {
         val bow3 = Dewarp.bow(b3s); val bow2 = base.bow
         val accept = bow3 == null || bow2 == null || bow3 <= max(1.2 * bow2 + 0.1, MV_BOW_OK)   // Level 3 는 휨 비교에서 늘 이기므로 실패만 거른다
         if (!accept) return copyMv(base, r, false, base.bow, t)
-        if (!enhanceOutput) return ScanResult(base.detection, null, base.quad, base.refine, out, null, b3s, null, t, 4, base.dewarp, r, true, bow3)
+        if (!enhanceOutput) return ScanResult(base.detection, null, base.quad, base.refine, out, null, b3s, null, t, 4, base.dewarp, base.boundary, r, true, bow3)
         t0 = System.nanoTime()
         val e = Enhance.enhance(out, null, relaxFaint = relaxFaint)
         t["enhance"] = (System.nanoTime() - t0) / 1_000_000
-        return ScanResult(base.detection, null, base.quad, base.refine, out, e.clean, e.binary, e.info, t, 4, base.dewarp, r, true, bow3)
+        return ScanResult(base.detection, null, base.quad, base.refine, out, e.clean, e.binary, e.info, t, 4, base.dewarp, base.boundary, r, true, bow3)
     }
 
     private fun copyMv(b: ScanResult, r: MultiView.Result, acc: Boolean, bow: Double?, t: Map<String, Long>) =
-        ScanResult(b.detection, b.paperWarped, b.quad, b.refine, b.warped, b.clean, b.scan, b.enhance, t, b.level, b.dewarp, r, acc, bow)
+        ScanResult(b.detection, b.paperWarped, b.quad, b.refine, b.warped, b.clean, b.scan, b.enhance, t, b.level, b.dewarp, b.boundary, r, acc, bow)
 }

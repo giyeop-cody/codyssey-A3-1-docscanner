@@ -255,8 +255,8 @@ class MainActivity : Activity() {
         val r3: Pipeline.ScanResult
         if (auto != null && auto.quad != null) {   // 자동 검출 (검출의 종이 마스크를 쓴다)
             r3 = auto
-            r2 = Pipeline.render(m, auto.quad, auto.detection, auto.refine, auto.detection.paperMask, boundary = true)
-            r1 = Pipeline.render(m, auto.quad, auto.detection, auto.refine, auto.detection.paperMask)
+            r2 = Pipeline.render(m, auto.quad!!, auto.detection, auto.refine, auto.detection.paperMask, boundary = true)
+            r1 = Pipeline.render(m, auto.quad!!, auto.detection, auto.refine, auto.detection.paperMask)
         } else if (auto != null) {
             r1 = auto; r2 = auto; r3 = auto
         } else {              // 손으로 고친 꼭짓점
