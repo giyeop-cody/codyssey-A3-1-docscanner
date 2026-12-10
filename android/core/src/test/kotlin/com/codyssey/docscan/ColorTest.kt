@@ -56,12 +56,14 @@ class ColorTest {
         val g = gray(r.clean)
         val w = r.clean.cols()
         val mean = meanWhere(g, w, 160, 490, 160, 690, 120)
+        println("DIAG grayCell borderFrac=${r.info.borderFrac}")
         assertTrue(mean in 175.0..230.0, "gray cell -> $mean")
         assertTrue(g[50 * w + 50].u() > 245, "paper must stay white")
         assertTrue(r.info.fillFrac > 0.05, "fill frac ${r.info.fillFrac}")
     }
 
     @Test fun pageWideTableKeepsGray() {
+        Enhance.debug = true
         val img = blank()
         fill(img, 100, 700, 100, 1000, 180, 180, 180)
         for (i in 0 until 4) {
@@ -73,7 +75,7 @@ class ColorTest {
         val r = Enhance.enhance(img, null, crop = false)
         val g = gray(r.clean)
         val med = medianOf(g, r.clean.cols(), 200, 650, 150, 950)
-        println("DIAG pageWide med=$med fillFrac=${r.info.fillFrac}")
+        println("DIAG pageWide med=$med fillFrac=${r.info.fillFrac} borderFrac=${r.info.borderFrac} objectsFrac=${r.info.objectsFrac}")
         assertTrue(med in 155.0..215.0, "page-wide gray table -> $med")
     }
 

@@ -50,6 +50,8 @@ object Enhance {
     const val DARK_FILL = 0.5
     private const val DIST_L2 = 2      // org.opencv.imgproc.Imgproc.DIST_L2 (openpnp 4.9.0 바인딩에 상수가 없다)
 
+    var debug = false
+
     class Info {
         var borderFrac = 0.0
         var objectsFrac = 0.0
@@ -160,6 +162,13 @@ object Enhance {
         val (shade2, _) = Fills.separate(bgS, fine, sh, sw, k, Pair(vx2, vy2))
         tone = Fills.layer(fineF, shade2, union(vx2, vy2), sh, sw)
         // 면 색은 메모리를 아끼려고 u8 (0..255 = 0..1) 로 원래 크기에 올린다
+        if (debug) {
+            var mn = 9f
+            for (i in 0 until sh * sw) { val v = min(tone[3 * i], min(tone[3 * i + 1], tone[3 * i + 2])); if (v < mn) mn = v }
+            var k1 = 0
+            for (i in 0 until sh * sw) if (keep[i].toInt() != 0) k1++
+            println("DIAG estBg toneMin=$mn keep=" + (100.0 * k1 / (sh * sw)).toInt() + "%")
+        }
         val toneM = MatIO.f32(tone, sh, sw, 3)
         val tone8 = Mat(); toneM.convertTo(tone8, CvType.CV_8U, 255.0)
         val toneUp = Mat(); Imgproc.resize(tone8, toneUp, sz(w, h), 0.0, 0.0, Imgproc.INTER_LINEAR)
