@@ -6,7 +6,7 @@ import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-println("::error ::CONFIG-OK")
+println("::error::CONFIG-OK")
 
 plugins { kotlin("jvm"); `java-library` }
 
@@ -43,7 +43,7 @@ tasks.test {
             }
         }
         override fun afterSuite(suite: TestDescriptor, result: TestResult) {
-            if (suite.parent == null) println("::error ::TESTS-DONE ${result.resultType} failed=${result.failedTestCount} passed=${result.successfulTestCount}")
+            if (suite.parent == null) println("::error::TESTS-DONE ${result.resultType} failed=${result.failedTestCount} passed=${result.successfulTestCount}")
         }
     })
 }
