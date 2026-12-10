@@ -135,7 +135,8 @@ if [ -n "${GITHUB_ACTIONS:-}" ] && [ -f "$HERE/RELEASE_TAG" ] && command -v gh >
     set +e
     TAG="$(tr -d '[:space:]' < "$HERE/RELEASE_TAG")"
     [ -n "$TAG" ] || exit 0
-    AUTH="$(git -C "$ANDROID/.." config --get-all 'http.https://github.com/.extraheader' 2>/dev/null | head -1 | sed 's/.*AUTHORIZATION: *//I')"
+    AUTH="$(git -C "$ANDROID/.." config --get-all 'http.https://github.com/.extraheader' 2>/dev/null | head -1 \
+            | sed 's/.*AUTHORIZATION: *//I' | sed 's/^basic *//I' | tr -d '[:space:]')"
     TOK="$(printf '%s' "$AUTH" | base64 -d 2>/dev/null | tr -d '\r\n' | cut -d: -f2- | tr -d '[:space:]')"
     DEC="$(printf '%s' "$AUTH" | base64 -d 2>/dev/null)"
     if [ -z "$TOK" ]; then
