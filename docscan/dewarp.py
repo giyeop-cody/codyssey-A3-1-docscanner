@@ -209,6 +209,12 @@ OUTLINE_CONFLICT_PX = 0.3
 
 def _text_cv_err(text, extra, size, P, Q, folds: int = 5, seed: int = 0):
     """글자 줄만 시험한다: 학습 = (나머지 글자 줄 + extra), 시험 = 빠진 글자 줄. 라인별 중앙 |잔차| 의 평균."""
+    e = _cv_line_errs(text, extra, size, P, Q, folds, seed)
+    return float(np.mean(e)) if len(e) else None
+
+
+def _cv_line_errs(text, extra, size, P, Q, folds: int = 5, seed: int = 0):
+    """글자 줄마다, 그 줄을 빼고 맞춘 곡면이 그 줄을 얼마나 설명하는가 (중앙 |잔차|, 픽셀). 순서 = text."""
     L, A = size
     curves = list(text) + list(extra)
     n, nt = len(curves), len(text)
@@ -219,7 +225,7 @@ def _text_cv_err(text, extra, size, P, Q, folds: int = 5, seed: int = 0):
     k = min(folds, nt)
     fold_of = np.full(n, -1)
     fold_of[:nt] = np.random.default_rng(seed).permutation(nt) % k
-    err = []
+    err = {}
     for f in range(k):
         tr_lines = np.flatnonzero(fold_of != f)
         remap = -np.ones(n, int)
@@ -230,8 +236,8 @@ def _text_cv_err(text, extra, size, P, Q, folds: int = 5, seed: int = 0):
         res = y[te] - _basis(u[te], v[te], P, Q) @ c
         for j in np.unique(lid[te]):
             m = lid[te] == j
-            err.append(np.median(np.abs(res[m] - np.median(res[m]))))
-    return float(np.mean(err)) if err else None
+            err[j] = np.median(np.abs(res[m] - np.median(res[m])))
+    return np.array([err[j] for j in range(nt) if j in err])
 
 
 def check_outlines(text, outlines, shape):
@@ -356,6 +362,125 @@ def paper_outlines(paper: np.ndarray, inphoto: np.ndarray | None = None, step: i
     return out
 
 
+CONTINUED_LINES = True  # (11차) 곡면 펴기에 가림에 강한 줄 추출 + 흐름 이탈 줄 제거를 쓴다
+LINE_THICK_PCT = 80    # 글자 줄 두께 = 줄 덩어리 세로 폭의 이 분위수
+OCCLUDER_THICK = 1.8   # (11차) 글자 줄 두께의 이 배보다 두꺼운 세로 잉크(펜, 손가락 그림자)는 가림으로 보고 떼어 낸다
+LINK_GAP = 0.3         # 가림으로 끊긴 조각을 이을 수 있는 최대 틈 (폭 비율)
+LINK_DY = 0.5          # 두 조각의 추세를 틈 가운데로 연장했을 때 높이 차 한도 (글자 줄 두께 비율)
+LINK_SLOPE = 0.06      # 두 조각의 기울기 차 한도
+FLOW_OUTLIER = 3.0     # 나머지 줄로 맞춘 곡면에서 벗어난 정도가 중앙값의 이 배를 넘는 줄은 버린다
+FLOW_MIN_PX = 0.004    # (높이 비율) 이보다 작게 벗어나면 버리지 않는다
+
+
+def _centerline(sub, x0, y0, step, max_extent=None):
+    xs, ys = [], []
+    for cx in range(0, sub.shape[1], step):
+        col = np.nonzero(sub[:, cx])[0]
+        if len(col) and (max_extent is None or col[-1] - col[0] + 1 <= max_extent):
+            xs.append(x0 + cx)
+            ys.append(y0 + col.mean())
+    return np.array(xs, float), np.array(ys, float)
+
+
+def text_lines_continued(binary: np.ndarray, min_width_ratio: float = 0.2, step: int = 6):
+    """(11차) 가림에 강한 글자 줄 추출 (좋은 연속성).
+
+    text_lines 는 펜·손가락이 닿은 줄을 펜과 한 덩어리로 보고 덩어리째 버린다 (높이 > 6%). 그래서 펜 주변에
+    줄이 없어지고 곡면이 그곳에서 마음대로 휜다 (cv19_10). 여기서는
+      1. 글자 줄 두께(H)를 재고, H 의 1.8 배보다 긴 세로 잉크(가림)를 떼어 낸다,
+      2. 남은 조각 중 짧은 것도 모아, 추세(1차 직선)를 틈 너머로 연장했을 때 서로 이어지는 조각을 한 줄로 잇는다
+         (틈 ≤ 폭의 30%, 높이 차 ≤ 0.5H, 기울기 차 ≤ 0.06),
+      3. 이은 줄의 폭이 영상 폭의 20% 이상이면 쓴다.
+    """
+    h, w = binary.shape[:2]
+    ink = (binary < 128).astype(np.uint8) * 255
+    kx = max(9, w // 35)
+    merged = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (kx, 1)))
+    merged = cv2.morphologyEx(merged, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (kx // 2, 1)))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(merged, 8)
+    ext = []
+    for i in range(1, n):
+        x, y, bw, bh, _ = stats[i]
+        if bw < min_width_ratio * w or bh > 0.06 * h or bh < 2:
+            continue
+        sub = lab[y:y + bh, x:x + bw] == i
+        for cx in range(0, bw, step):
+            col = np.nonzero(sub[:, cx])[0]
+            if len(col):
+                ext.append(col[-1] - col[0] + 1)
+    if len(ext) < 20:
+        return text_lines(binary, min_width_ratio, step)
+    # 표 선(2~5px)이 많으면 중앙값은 표 선 두께가 되어 글자 줄까지 '두꺼운 가림' 이 된다 → 위쪽 분위수
+    H = float(np.percentile(ext, LINE_THICK_PCT))
+    T = int(np.ceil(OCCLUDER_THICK * H))
+    thick = cv2.morphologyEx(merged, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, T + 1)))
+    thick = cv2.dilate(thick, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)))
+    thin = cv2.bitwise_and(merged, cv2.bitwise_not(thick))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(thin, 8)
+    segs = []
+    for i in range(1, n):
+        x, y, bw, bh, _ = stats[i]
+        if bw < 0.04 * w or bh > 0.06 * h or bh < 2:
+            continue
+        xs, ys = _centerline(lab[y:y + bh, x:x + bw] == i, x, y, step, max_extent=T)
+        if len(xs) >= 3:
+            c = np.polyfit(xs, ys, 1)
+            segs.append({"xs": xs, "ys": ys, "c": c, "x0": xs[0], "x1": xs[-1]})
+    # 좋은 연속성: 왼쪽 조각의 오른쪽 끝에서 가장 잘 이어지는 오른쪽 조각을 잇는다 (한 번씩만)
+    segs.sort(key=lambda d: d["x0"])
+    nxt = {}
+    taken = set()
+    cand = []
+    for a, A in enumerate(segs):
+        for b, B in enumerate(segs):
+            gap = B["x0"] - A["x1"]
+            if b == a or gap < -step or gap > LINK_GAP * w:
+                continue
+            xm = (A["x1"] + B["x0"]) / 2
+            dy = abs(np.polyval(A["c"], xm) - np.polyval(B["c"], xm))
+            if dy <= LINK_DY * H and abs(A["c"][0] - B["c"][0]) <= LINK_SLOPE:
+                cand.append((dy / H + max(gap, 0) / w, a, b))
+    for _, a, b in sorted(cand):
+        if a in nxt or b in taken:
+            continue
+        nxt[a] = b
+        taken.add(b)
+    lines = []
+    for a in range(len(segs)):
+        if a in taken:
+            continue
+        chain = [a]
+        while chain[-1] in nxt and len(chain) <= len(segs):
+            chain.append(nxt[chain[-1]])
+        xs = np.concatenate([segs[k]["xs"] for k in chain])
+        ys = np.concatenate([segs[k]["ys"] for k in chain])
+        if xs.max() - xs.min() >= min_width_ratio * w and len(xs) >= 8:
+            o = np.argsort(xs)
+            lines.append((xs[o], ys[o]))
+    return lines
+
+
+def reject_flow_outliers(lines, shape, min_keep: int = 4):
+    """(11차) 다른 줄들이 정하는 흐름(곡면)을 잇지 않는 줄을 버린다: 펜, 손 그림자, 서명처럼 비스듬한 '가짜 줄'.
+
+    줄 단위 교차검증으로, 그 줄을 빼고 맞춘 곡면이 그 줄을 얼마나 설명하는지 잰다."""
+    h, w = shape[:2]
+    if len(lines) < min_keep + 1:
+        return lines, None
+    fy = fit_surface_cv(lines, (w, h))
+    if fy is None:
+        return lines, None
+    _, (P, Q), _, _ = fy
+    e = _cv_line_errs(lines, [], (w, h), P, Q)
+    if len(e) != len(lines):
+        return lines, None
+    lim = max(FLOW_OUTLIER * float(np.median(e)), FLOW_MIN_PX * h)
+    keep = [l for l, ei in zip(lines, e) if ei <= lim]
+    if len(keep) < min_keep:
+        return lines, None
+    return keep, {"dropped": len(lines) - len(keep), "limit": round(lim, 2), "max_err": round(float(e.max()), 2)}
+
+
 def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_LINEAR, return_maps: bool = False,
                    outlines: list | None = None, line_region: np.ndarray | None = None):
     """2D 곡면 dewarp. 라인이 부족하면 원본을 그대로 돌려준다. 반환: (dewarped, info)
@@ -366,8 +491,12 @@ def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_
     binary = scan_binarize(warped_bgr)
     if line_region is not None:   # (11차) 여백을 둔 영상: 종이 밖(배경, 옆 페이지)의 글자 줄은 쓰지 않는다
         binary = np.where(line_region > 0, binary, 255).astype(np.uint8)
-    lines = text_lines(binary)
-    info = {"n_lines": len(lines), "applied": False, "method": "surface"}
+    if CONTINUED_LINES:
+        lines = text_lines_continued(binary)
+        lines, info_flow = reject_flow_outliers(lines, warped_bgr.shape, min_lines)
+    else:
+        lines, info_flow = text_lines(binary), None
+    info = {"n_lines": len(lines), "applied": False, "method": "surface", "flow": info_flow}
     if len(lines) < min_lines:
         info["reason"] = "text_lines_insufficient"
         return (warped_bgr, info, None) if return_maps else (warped_bgr, info)

@@ -326,7 +326,11 @@ def _paper_crop(paper, inphoto, pad, wr_shape, info):
     return y0, y1, x0, x1
 
 
-def _photo_frame(shape, margin: int = 3) -> np.ndarray:
+def _photo_frame(shape, margin: int | None = None) -> np.ndarray:
+    # (11차) 사진 테두리 근처는 밖으로 본다: 종이가 사진 끝까지 이어진 곳의 마스크 경계는 외곽이 아니다.
+    # 3px 로는 부족했다 (cv19_10: 마스크가 사진 아래 끝 몇 px 위에서 끝나 사진 테두리가 '아래 외곽선' 이 됨).
+    if margin is None:
+        margin = max(3, int(round(0.01 * max(shape[:2]))))
     f = np.zeros(shape[:2], np.uint8)
     f[margin:-margin, margin:-margin] = 1
     return f
