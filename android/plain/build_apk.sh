@@ -136,7 +136,7 @@ if [ -n "${GITHUB_ACTIONS:-}" ] && [ -f "$HERE/RELEASE_TAG" ] && command -v gh >
     TAG="$(tr -d '[:space:]' < "$HERE/RELEASE_TAG")"
     [ -n "$TAG" ] || exit 0
     AUTH="$(git -C "$ANDROID/.." config --get-all 'http.https://github.com/.extraheader' 2>/dev/null | head -1 | sed 's/.*AUTHORIZATION: *//I')"
-    TOK="$(printf '%s' "$AUTH" | base64 -d 2>/dev/null | cut -d: -f2-)"
+    TOK="$(printf '%s' "$AUTH" | base64 -d 2>/dev/null | tr -d '\r\n' | cut -d: -f2- | tr -d '[:space:]')"
     DEC="$(printf '%s' "$AUTH" | base64 -d 2>/dev/null)"
     if [ -z "$TOK" ]; then
       printf '::error title=deploy::no git credential token; cannot create release %s (cfg=%s authlen=%s declen=%s user=%s)\n' \
@@ -149,7 +149,10 @@ if [ -n "${GITHUB_ACTIONS:-}" ] && [ -f "$HERE/RELEASE_TAG" ] && command -v gh >
              --target "${GITHUB_SHA:-HEAD}" --title "DocScan ${TAG#v}" --generate-notes 2>&1)"; then
         printf '::notice title=deploy::created GitHub Release %s with the APK\n' "$TAG"
       else
-        printf '::error title=deploy::gh release create %s failed: %s\n' "$TAG" "$(printf '%s' "$ERR" | tr -d '\r' | tr '\n' '|' | cut -c1-300)"
+        printf '::error title=deploy::gh release create %s failed: %s [toklen=%s api=%s ghuser=%s]\n' "$TAG" \
+        "$(printf '%s' "$ERR" | tr -d '\r' | tr '\n' '|' | cut -c1-200)" "${#TOK}" \
+        "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: token $TOK" "https://api.github.com/repos/$GITHUB_REPOSITORY" 2>/dev/null)" \
+        "$(GH_TOKEN="$TOK" gh api user --jq .login 2>&1 | tr -d '\n' | cut -c1-80)"
       fi
     fi
   ) || true
