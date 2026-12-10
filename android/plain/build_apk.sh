@@ -137,8 +137,11 @@ if [ -n "${GITHUB_ACTIONS:-}" ] && [ -f "$HERE/RELEASE_TAG" ] && command -v gh >
     [ -n "$TAG" ] || exit 0
     AUTH="$(git -C "$ANDROID/.." config --get-all 'http.https://github.com/.extraheader' 2>/dev/null | head -1 | sed 's/.*AUTHORIZATION: *//I')"
     TOK="$(printf '%s' "$AUTH" | base64 -d 2>/dev/null | cut -d: -f2-)"
+    DEC="$(printf '%s' "$AUTH" | base64 -d 2>/dev/null)"
     if [ -z "$TOK" ]; then
-      printf '::error title=deploy::no git credential token; cannot create release %s\n' "$TAG"
+      printf '::error title=deploy::no git credential token; cannot create release %s (cfg=%s authlen=%s declen=%s user=%s)\n' \
+        "$TAG" "$(git -C "$ANDROID/.." config --local --name-only --get-regexp 'extraheader' 2>/dev/null | head -2 | tr '\n' ',')" \
+        "${#AUTH}" "${#DEC}" "${DEC%%:*}"
     elif GH_TOKEN="$TOK" gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
       printf '::notice title=deploy::release %s already exists; APK artifact uploaded only\n' "$TAG"
     else
