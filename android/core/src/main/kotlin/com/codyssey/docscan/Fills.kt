@@ -37,6 +37,7 @@ object Fills {
     private fun u8(m: ByteArray, sh: Int, sw: Int): Mat = MatIO.u8(m, sh, sw, 1)
     private fun f32(a: FloatArray, sh: Int, sw: Int, ch: Int = 1): Mat = MatIO.f32(a, sh, sw, ch)
 
+    fun orPublic(a: ByteArray, b: ByteArray) = union(a, b)
     private fun union(a: ByteArray, b: ByteArray) = ByteArray(a.size) { if (a[it].toInt() != 0 || b[it].toInt() != 0) 1 else 0 }
     private fun intersect(a: ByteArray, b: ByteArray) = ByteArray(a.size) { if (a[it].toInt() != 0 && b[it].toInt() != 0) 1 else 0 }
 

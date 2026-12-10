@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins { kotlin("jvm"); `java-library` }
@@ -16,7 +17,14 @@ dependencies {
 }
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
-tasks.test { useJUnitPlatform(); maxHeapSize = "2g" }
+tasks.test {
+    useJUnitPlatform(); maxHeapSize = "2g"
+    testLogging {
+        events("failed")
+        exceptionFormat = TestExceptionFormat.FULL
+        showStandardStreams = true
+    }
+}
 
 // 네이티브 커널(src/main/cpp)을 PC 용으로 빌드해 시험에서 Kotlin 판과 비교한다. clang++ 가 없으면 건너뛴다 (Kotlin 판만 시험).
 val hostNative by tasks.registering(Exec::class) {
