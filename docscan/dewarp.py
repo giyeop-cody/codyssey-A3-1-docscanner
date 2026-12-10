@@ -365,23 +365,27 @@ def paper_outlines(paper: np.ndarray, inphoto: np.ndarray | None = None, step: i
 FLOW_REJECT = True     # (11차) 곡면 펴기 전에, 다른 줄들의 흐름을 잇지 않는 줄을 버린다
 FLOW_OUTLIER = 3.0     # 나머지 줄로 맞춘 곡면에서 벗어난 정도가 중앙값의 이 배를 넘는 줄은 버린다
 FLOW_MIN_PX = 0.004    # (높이 비율) 이보다 작게 벗어나면 버리지 않는다
+FLOW_MIN_LINES = 10    # 줄이 이보다 적으면 '나머지 줄의 흐름' 자체가 불안정하므로 버리지 않는다 (d03: 7개 중 1개를 버려 펴기가 꺼짐)
 
 
-def reject_flow_outliers(lines, shape, min_keep: int = 4):
+def reject_flow_outliers(lines, shape, min_keep: int = 4, witnesses=None):
     """(11차) 다른 줄들이 정하는 흐름(곡면)을 잇지 않는 줄을 버린다 (좋은 연속성).
 
     글자 줄 추출은 손가락 가장자리, 서명, 도장처럼 비스듬한 잉크도 '줄' 로 잡는다. 이런 가짜 줄 하나가
     곡면을 그쪽으로 끌어당기면, 줄이 없는 곳(펜 아래)의 곡면이 크게 휜다 (cv19_10: 종이 위에 놓인 펜이
     휘어 보임). 줄 단위 교차검증으로, 그 줄을 빼고 나머지 줄로 맞춘 곡면이 그 줄을 얼마나 설명하는지 재고,
-    중앙값의 3배 (그리고 높이의 0.4%) 를 넘게 벗어난 줄을 버린다."""
+    중앙값의 3배 (그리고 높이의 0.4%) 를 넘게 벗어난 줄을 버린다.
+
+    witnesses: 종이 외곽선. 학습에만 넣는다. 말린 모서리의 맨 아래 줄처럼 '혼자서만' 크게 휜 진짜 줄은
+    같은 쪽 외곽선이 같은 휨을 보여 주므로 버려지지 않는다 (d11: 외곽선 없이 재면 맨 아래 각주 두 줄이 버려짐)."""
     h, w = shape[:2]
-    if len(lines) < min_keep + 1:
+    if len(lines) < max(min_keep + 1, FLOW_MIN_LINES):
         return lines, None
     fy = fit_surface_cv(lines, (w, h))
     if fy is None:
         return lines, None
     _, (P, Q), _, _ = fy
-    e = _cv_line_errs(lines, [], (w, h), P, Q)
+    e = _cv_line_errs(lines, list(witnesses or []), (w, h), P, Q)
     if len(e) != len(lines):
         return lines, None
     lim = max(FLOW_OUTLIER * float(np.median(e)), FLOW_MIN_PX * h)
@@ -403,7 +407,7 @@ def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_
         binary = np.where(line_region > 0, binary, 255).astype(np.uint8)
     lines, info_flow = text_lines(binary), None
     if FLOW_REJECT:
-        lines, info_flow = reject_flow_outliers(lines, warped_bgr.shape, min_lines)
+        lines, info_flow = reject_flow_outliers(lines, warped_bgr.shape, min_lines, witnesses=outlines)
     info = {"n_lines": len(lines), "applied": False, "method": "surface", "flow": info_flow}
     if len(lines) < min_lines:
         info["reason"] = "text_lines_insufficient"
