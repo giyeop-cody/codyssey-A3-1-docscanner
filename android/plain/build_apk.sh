@@ -60,8 +60,9 @@ for it in src.infolist():
     out.writestr(it.filename, data, zipfile.ZIP_STORED if it.filename == "resources.arsc" else zipfile.ZIP_DEFLATED)
 out.write(os.path.join(w, "dex/classes.dex"), "classes.dex", zipfile.ZIP_DEFLATED)
 for a in abis:
-    p = os.path.join(w, "aar/jni", a, "libopencv_java5.so")
-    out.write(p, f"lib/{a}/libopencv_java5.so", zipfile.ZIP_STORED)
+    d = os.path.join(w, "aar/jni", a)
+    for so in sorted(os.listdir(d)):          # libopencv_java5.so + 의존하는 libc++_shared.so
+        out.write(os.path.join(d, so), f"lib/{a}/{so}", zipfile.ZIP_STORED)
 out.close()
 PY
 zipalign -f -p 4 unaligned.apk aligned.apk

@@ -1,51 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 두 화면: 시작은 카메라 미리보기(cameraScreen), 촬영/선택 뒤에는 결과(resultScreen). 보이기만 바꾼다. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="8dp">
+    android:background="#000000">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal">
-        <Button android:id="@+id/btnCamera" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:text="@string/take_photo" />
-        <Button android:id="@+id/btnGallery" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:text="@string/pick_photo" />
+    <FrameLayout android:id="@+id/cameraScreen" android:layout_width="match_parent" android:layout_height="match_parent">
+        <TextureView android:id="@+id/preview" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:layout_gravity="center" />
+        <TextView android:id="@+id/camStatus" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_gravity="top" android:background="#80000000" android:padding="8dp"
+            android:text="@string/hint" android:textColor="#FFFFFF" android:textSize="13sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_gravity="bottom" android:background="#80000000" android:gravity="center_vertical"
+            android:orientation="horizontal" android:padding="12dp">
+            <Button android:id="@+id/btnGallery" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="@string/pick_photo" />
+            <Button android:id="@+id/btnCamera" android:layout_width="0dp" android:layout_height="64dp"
+                android:layout_marginStart="12dp" android:layout_weight="1.4" android:text="@string/take_photo"
+                android:textSize="18sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <LinearLayout android:id="@+id/resultScreen" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="#FFFFFF" android:orientation="vertical" android:padding="8dp" android:visibility="gone">
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <Button android:id="@+id/btnRetake" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="@string/retake" />
+            <Button android:id="@+id/btnApply" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:enabled="false" android:text="@string/apply_corners" />
+        </LinearLayout>
+
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:padding="4dp" android:textColor="#222222" android:textSize="13sp" />
+
+        <com.codyssey.docscan.app.QuadEditView android:id="@+id/quadView"
+            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+
+        <ImageView android:id="@+id/result" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:background="#DDDDDD" android:contentDescription="@null"
+            android:scaleType="fitCenter" />
+
+        <RadioGroup android:id="@+id/mode" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <RadioButton android:id="@+id/modeColor" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:checked="true" android:text="@string/mode_color" />
+            <RadioButton android:id="@+id/modeBw" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="@string/mode_bw" />
+            <RadioButton android:id="@+id/modeRaw" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="@string/mode_raw" />
+        </RadioGroup>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <Button android:id="@+id/btnJpg" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:enabled="false" android:text="@string/save_jpg" />
+            <Button android:id="@+id/btnPdf" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:enabled="false" android:text="@string/save_pdf" />
+            <Button android:id="@+id/btnShare" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:enabled="false" android:text="@string/share" />
+        </LinearLayout>
     </LinearLayout>
-
-    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:padding="4dp" android:text="@string/hint" android:textSize="13sp" />
-
-    <!-- 위: 원본 + 꼭짓점 (끌어서 수정), 아래: 결과 -->
-    <com.codyssey.docscan.app.QuadEditView android:id="@+id/quadView"
-        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
-
-    <Button android:id="@+id/btnApply" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:enabled="false" android:text="@string/apply_corners" />
-
-    <ImageView android:id="@+id/result" android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1" android:background="#DDDDDD" android:contentDescription="@null"
-        android:scaleType="fitCenter" />
-
-    <RadioGroup android:id="@+id/mode" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal">
-        <RadioButton android:id="@+id/modeColor" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:checked="true" android:text="@string/mode_color" />
-        <RadioButton android:id="@+id/modeBw" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:text="@string/mode_bw" />
-        <RadioButton android:id="@+id/modeRaw" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:text="@string/mode_raw" />
-    </RadioGroup>
-
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal">
-        <Button android:id="@+id/btnJpg" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:enabled="false" android:text="@string/save_jpg" />
-        <Button android:id="@+id/btnPdf" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:enabled="false" android:text="@string/save_pdf" />
-        <Button android:id="@+id/btnShare" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:enabled="false" android:text="@string/share" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

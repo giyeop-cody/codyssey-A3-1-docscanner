@@ -1568,7 +1568,8 @@ Google Maven 이 막힌 환경에서도 APK 를 만들 수 있도록, 같은 앱
 
 | androidx 판 (`app/`) | plain 판 (`plain/`) |
 |---|---|
-| AppCompatActivity, ActivityResult API | `android.app.Activity` + `startActivityForResult` (ACTION_IMAGE_CAPTURE, ACTION_GET_CONTENT) |
+| 시스템 카메라 앱 촬영 | **시작 화면 = Camera2 미리보기** (`CameraController`: TextureView 미리보기 + ImageReader JPEG, 연속 AF). 권한이 없으면 시스템 카메라 앱으로 |
+| AppCompatActivity, ActivityResult API | `android.app.Activity` + `startActivityForResult` (갤러리 ACTION_GET_CONTENT) |
 | 코루틴 (lifecycleScope) | 단일 스레드 실행기 + `runOnUiThread` |
 | FileProvider | `CacheProvider` (cache/capture, cache/share 아래 파일만 내주는 작은 ContentProvider) |
 | ImageDecoder (API 28) | BitmapFactory(inSampleSize) + ExifInterface(경로) 회전 |
@@ -1581,6 +1582,8 @@ Google Maven 이 막힌 환경에서도 APK 를 만들 수 있도록, 같은 앱
 3. Kotlin 2.0.21 컴파일러(Gradle 캐시의 embeddable)로 코어 + 화면을 `-jvm-target 1.8 -Xlambdas=class -Xsam-conversions=class` 로 컴파일한다. dx 는 람다의 invokedynamic 을 못 다루기 때문이다. 클래스패스는 API 23 `android.jar` (API 29 상수는 문자열로 직접 적음).
 4. `dalvik-exchange` 로 앱 + OpenCV + kotlin-stdlib 를 하나의 classes.dex 로 만든다 (3.2 MB).
 5. `aapt package` 로 리소스를 묶고, `resources.arsc` 와 `lib/<abi>/libopencv_java5.so` 는 압축하지 않고 넣는다 (targetSdk 30 이상·`extractNativeLibs=false` 조건). `zipalign -p 4` → 디버그 키로 `apksigner` 서명.
+
+**첫 판의 실패 (v0.1)**: 카메라·갤러리 모두 동작하지 않았다. OpenCV 의 `libopencv_java5.so` 는 `libc++_shared.so` 에 의존하는데 AAR 의 `jni/<abi>/` 에서 앞의 것만 넣어 OpenCV 로딩이 실패했고, 그 뒤 모든 처리가 실패했다. v0.2 는 ABI 폴더의 `.so` 를 모두 넣고, `c++_shared` 를 먼저 올린다. 빌드 끝에 `jdeps` 로 dex·android.jar 어디에도 없는 클래스 참조가 없는지 검사한다. 기기에서 고칠 단서를 얻기 위해 처리 오류는 스택과 함께 대화상자로 보이고, 비정상 종료는 `crash.txt` 에 남겨 다음 실행 때 보인다.
 
 결과: minSdk 29 (Android 10), targetSdk 34. arm64 전용 34 MB, `ABIS="arm64-v8a armeabi-v7a x86_64"` 이면 129 MB. **한계**: 에뮬레이터 시스템 이미지도 Google 저장소에 있어서 실행해 보지는 못했다. 빌드·dex 변환·서명 검증(`apksigner verify`, `aapt dump badging`)까지만 확인했다. 디버그 키 서명이라 설치할 때 '출처를 알 수 없는 앱' 허용이 필요하다.
 

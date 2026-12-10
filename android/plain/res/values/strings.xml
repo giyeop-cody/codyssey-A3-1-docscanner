@@ -12,4 +12,7 @@
     <string name="save_pdf">PDF 저장</string>
     <string name="share">공유</string>
     <string name="working">처리 중…</string>
+    <string name="retake">다시 찍기</string>
+    <string name="cam_hint">문서를 화면에 담고 촬영을 누르세요.</string>
+    <string name="no_camera_perm">카메라 권한이 없습니다. 촬영을 누르면 시스템 카메라 앱으로 찍습니다.</string>
 </resources>
