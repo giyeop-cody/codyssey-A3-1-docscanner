@@ -129,32 +129,31 @@ apksigner verify --verbose docscan-plain.apk | head -5
 # ------------------------------------------------------------------ 배포 (GitHub Release)
 # android/plain/RELEASE_TAG 에 태그(예: v0.4.0)가 있으면, 그 태그의 GitHub Release 가 없을 때 만들고 APK 를 붙인다.
 # 워크플로 파일을 수정할 권한이 없는 연동에서도 빌드 -> 배포가 한 번에 되게 하는 연결고리다.
-# (이 파일을 지우면 배포하지 않고 빌드·아티팩트만 한다.) 배포 실패는 빌드를 막지 않고 Annotations 에 남긴다.
+# (RELEASE_TAG 를 지우면 배포하지 않고 빌드·아티팩트만 한다.) 배포 실패는 빌드를 막지 않고 Annotations 에 남긴다.
 if [ -n "${GITHUB_ACTIONS:-}" ] && [ -f "$HERE/RELEASE_TAG" ] && command -v gh >/dev/null 2>&1; then
   (
     set +e
     TAG="$(tr -d '[:space:]' < "$HERE/RELEASE_TAG")"
     [ -n "$TAG" ] || exit 0
+    # actions/checkout 이 남긴 인증 정보: "AUTHORIZATION: basic <base64(x-access-token:TOKEN)>"
     AUTH="$(git -C "$ANDROID/.." config --get-all 'http.https://github.com/.extraheader' 2>/dev/null | head -1 \
             | sed 's/.*AUTHORIZATION: *//I' | sed 's/^basic *//I' | tr -d '[:space:]')"
     TOK="$(printf '%s' "$AUTH" | base64 -d 2>/dev/null | tr -d '\r\n' | cut -d: -f2- | tr -d '[:space:]')"
-    DEC="$(printf '%s' "$AUTH" | base64 -d 2>/dev/null)"
     if [ -z "$TOK" ]; then
-      printf '::error title=deploy::no git credential token; cannot create release %s (cfg=%s authlen=%s declen=%s user=%s)\n' \
-        "$TAG" "$(git -C "$ANDROID/.." config --local --name-only --get-regexp 'extraheader' 2>/dev/null | head -2 | tr '\n' ',')" \
-        "${#AUTH}" "${#DEC}" "${DEC%%:*}"
+      printf '::warning title=deploy::no checkout credential; cannot publish release %s (APK artifact is still uploaded)\n' "$TAG"
     elif GH_TOKEN="$TOK" gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
       printf '::notice title=deploy::release %s already exists; APK artifact uploaded only\n' "$TAG"
-    else
-      if ERR="$(cd "$W" && GH_TOKEN="$TOK" gh release create "$TAG" docscan-plain.apk --repo "$GITHUB_REPOSITORY" \
+    elif ERR="$(cd "$W" && GH_TOKEN="$TOK" gh release create "$TAG" docscan-plain.apk --repo "$GITHUB_REPOSITORY" \
              --target "${GITHUB_SHA:-HEAD}" --title "DocScan ${TAG#v}" --generate-notes 2>&1)"; then
-        printf '::notice title=deploy::created GitHub Release %s with the APK\n' "$TAG"
-      else
-        printf '::error title=deploy::gh release create %s failed: %s [toklen=%s api=%s ghuser=%s]\n' "$TAG" \
-        "$(printf '%s' "$ERR" | tr -d '\r' | tr '\n' '|' | cut -c1-200)" "${#TOK}" \
-        "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: token $TOK" "https://api.github.com/repos/$GITHUB_REPOSITORY" 2>/dev/null)" \
-        "$(GH_TOKEN="$TOK" gh api user --jq .login 2>&1 | tr -d '\n' | cut -c1-80)"
-      fi
+      printf '::notice title=deploy::published GitHub Release %s with the APK\n' "$TAG"
+    else
+      MSG="$(printf '%s' "$ERR" | tr -d '\r' | tr '\n' '|' | cut -c1-200)"
+      case "$MSG" in
+        *"not accessible by integration"*|*"Resource not accessible"*)
+          printf '::warning title=deploy::cannot write releases: this repo gives GITHUB_TOKEN read-only contents. Fix: Settings > Actions > General > Workflow permissions > "Read and write permissions" (then re-run), or grant Contents:write to the app. Detail: %s\n' "$MSG" ;;
+        *)
+          printf '::error title=deploy::release %s failed: %s\n' "$TAG" "$MSG" ;;
+      esac
     fi
   ) || true
 fi
