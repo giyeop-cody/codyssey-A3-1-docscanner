@@ -67,7 +67,7 @@ object Boundary {
             val keptRes = res.filterIndexed { i, _ -> keep[i] }.toDoubleArray()
             val med = Lin.median(keptRes)
             val mad = 1.4826 * Lin.median(keptRes.map { abs(it - med) }.toDoubleArray()) + 1e-6
-            for (j in along.indices) keep[j] = ok[j] && abs(res[j] - med) <= 3.0 * mad + 1.0
+            for (j in 0 until along) keep[j] = ok[j] && abs(res[j] - med) <= 3.0 * mad + 1.0
             if (keep.count { it } < 8) break
         }
         if (keep.count { it } < 8) return Side(false, DoubleArray(along), valid, "few_inliers")
