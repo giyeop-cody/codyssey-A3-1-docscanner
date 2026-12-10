@@ -267,6 +267,56 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
     return res
 
 
+def sharpest(frames) -> int:
+    """(12차) 가장 선명한 프레임 번호 (라플라시안 분산, 가운데 절반에서 고른다: 앞뒤 프레임이 모두 있게)."""
+    n = len(frames)
+    lo, hi = n // 4, max(n // 4 + 1, n - n // 4)
+    def sharp(f):
+        g = to_gray(resize_max(f, 800)[0])
+        return float(cv2.Laplacian(g, cv2.CV_64F).var())
+    return max(range(lo, hi), key=lambda i: sharp(frames[i]))
+
+
+def scan_multiview(frames, ref: int | None = None, enhance_output: bool = True, focal=None, quad=None,
+                   **kw) -> ScanResult:
+    """(12차) Level 3: 기준 프레임을 Level 2 로 스캔한 뒤, 앞뒤 프레임의 시차로 잰 3차원 곡면으로 다시 편다.
+
+    시차가 없거나(카메라가 안 움직임) 품질 관문을 못 넘거나, 펴진 결과의 글줄이 Level 2 보다 더 휘었으면
+    Level 2 결과를 그대로 쓴다. res.dewarp_info["multiview"] 에 판단 근거를 남긴다.
+    quad: 기준 프레임의 꼭짓점을 직접 줄 때 (앱에서 손으로 고친 꼭짓점). 없으면 Level 2 검출 결과를 쓴다.
+    """
+    from .multiview import multiview_dewarp
+    ref = sharpest(frames) if ref is None else ref
+    res = scan(frames[ref], level=2, enhance_output=False, **kw)
+    res.level = 3
+    mv = {"ref": ref, "frames": len(frames)}
+    q = quad if quad is not None else (res.quad if res.valid else None)
+    if q is not None and len(frames) >= 2:
+        out, info, _ = multiview_dewarp(frames, ref, order_points(np.asarray(q, np.float32)), focal=focal,
+                                        return_maps=True)
+        mv.update(info)
+        if out is not None and info.get("ok"):
+            b3 = scan_binarize(out)
+            s3, s2 = straightness(b3), res.straight_after
+            bow3, bow2 = s3.get("bow"), s2.get("bow")
+            # 글줄이 없으면(그림·표) 비교 없이 채택. 있으면 Level 2 보다 1.2 배 넘게 휘지 않아야 한다
+            mv["bow_L2"], mv["bow_L3"] = bow2, bow3
+            mv["accepted"] = bool(bow3 is None or bow2 is None or bow3 <= 1.2 * bow2 + 0.1)
+            if mv["accepted"]:
+                res.warped, res.scan, res.straight_after = out, b3, s3
+                res.paper_warped = res.inphoto_warped = None
+        else:
+            mv["accepted"] = False
+    else:
+        mv["accepted"] = False
+        mv["reason"] = "no valid quad" if len(frames) >= 2 else "single frame"
+    res.dewarp_info = dict(res.dewarp_info, multiview=mv)
+    if enhance_output:
+        from .enhance import enhance
+        res.clean, res.scan, res.enhance_info = enhance(res.warped, paper_mask=res.paper_warped)
+    return res
+
+
 OUTLINE_PAD = 0.06   # (11차) 여백 (결과 긴 변 비율)
 CROP_MAX = 0.12      # 펴진 종이 외곽으로 자를 때 원래 테두리에서 이보다 멀리(짧은 변 비율) 옮기지 않는다
 
