@@ -104,7 +104,7 @@ def _synthetic_doc():
     return img, quad.astype(float)
 
 
-@pytest.mark.parametrize("level", [0, 1, 2])
+@pytest.mark.parametrize("level", [0, 1, 2, 3])
 def test_pipeline_finds_synthetic_document(level):
     img, quad = _synthetic_doc()
     res = scan(img, level=level)
@@ -112,6 +112,7 @@ def test_pipeline_finds_synthetic_document(level):
     err, _ = corner_error(res.quad, quad, img.shape)
     assert err < 0.01
     assert res.scan is not None and res.scan.ndim == 2
+    assert res.level == level
 
 
 def test_corner_error_is_rotation_agnostic():

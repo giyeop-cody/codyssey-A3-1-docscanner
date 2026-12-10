@@ -56,7 +56,7 @@ for ds, pattern in SETS:
             # 콜라주(cv19_20): 패널마다 따로 처리한 최종 결과를 패널 위치 순서로 2줄에 놓는다
             vis = img.copy()
             finals = []
-            for (x0, y0, x1, y1), r in scan_panels(img, level=2):
+            for (x0, y0, x1, y1), r in scan_panels(img, level=3):
                 cv2.rectangle(vis, (x0, y0), (x1 - 1, y1 - 1), (255, 0, 255), 3)
                 if r.quad is not None:
                     cv2.polylines(vis, [(np.asarray(r.quad, np.float32) + [x0, y0]).astype(np.int32)], True,

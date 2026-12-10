@@ -50,6 +50,8 @@
                 android:layout_weight="1" android:text="@string/level_2" />
             <RadioButton android:id="@+id/lvl3" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:text="@string/level_3" />
+            <RadioButton android:id="@+id/lvl4" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="@string/level_4" />
         </RadioGroup>
 
         <RadioGroup android:id="@+id/mode" android:layout_width="match_parent" android:layout_height="wrap_content"

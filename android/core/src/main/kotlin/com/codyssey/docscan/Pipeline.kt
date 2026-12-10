@@ -8,7 +8,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 파이프라인 (docscan/pipeline.py 의 Level 0/1 + 정밀화 + 원근 변환 + Level 2 글줄 곡면 + Level 3 다중 프레임 + 기본 후처리).
+ * 파이프라인 (docscan/pipeline.py 의 Level 0/1 + 정밀화 + 원근 변환 + Level 2 종이 외곽선 곡선 +
+ * Level 3 글줄 곡면 + Level 4 다중 프레임 시차 + 기본 후처리).
  * 싸고 확실한 방법부터 쓰고 게이트(사각형 검증 + 지지율·색 대비)를 통과하면 멈춘다.
  */
 object Pipeline {
@@ -30,8 +31,9 @@ object Pipeline {
         val enhance: Enhance.Info?,
         val timings: Map<String, Long>,
         val level: Int = 1,
-        val dewarp: Dewarp.Info? = null,          // Level 2 글줄 곡면 펴기 판단
-        val multiview: MultiView.Result? = null,  // Level 3 시도 결과 (채택 여부는 mvAccepted)
+        val dewarp: Dewarp.Info? = null,          // Level 3 글줄 곡면 펴기 판단
+        val boundary: Boundary.Info? = null,      // Level 2 종이 외곽선 곡선 보정 판단
+        val multiview: MultiView.Result? = null,  // Level 4 시도 결과 (채택 여부는 mvAccepted)
         val mvAccepted: Boolean = false,
         val bow: Double? = null,                  // 결과의 글줄 휨 (높이 1000 기준, 줄이 3개 미만이면 null)
     )
@@ -115,7 +117,7 @@ object Pipeline {
             t["refine"] = (System.nanoTime() - t0) / 1_000_000
         }
         return render(img, quad, det, rinfo, if (level >= 1 && enhanceOutput) det.paperMask else null,
-            level >= 1 && enhanceOutput, aspectMode, relaxFaint, t, dewarp = level >= 2)
+            level >= 1 && enhanceOutput, aspectMode, relaxFaint, t, dewarp = level >= 3, boundary = level >= 2)
     }
 
     /**
@@ -124,16 +126,30 @@ object Pipeline {
      */
     fun render(img: Mat, quad0: Quad, det: Detection, rinfo: Refine.Info? = null, paperMaskSmall: Mat? = null,
                enhanceOutput: Boolean = true, aspectMode: String = "auto", relaxFaint: Boolean = true,
-               t: MutableMap<String, Long> = LinkedHashMap(), dewarp: Boolean = false): ScanResult {
+               t: MutableMap<String, Long> = LinkedHashMap(), dewarp: Boolean = false,
+               boundary: Boolean = false): ScanResult {
         val quad = Geo.orderPoints(quad0)
         var t0 = System.nanoTime()
         val (warped, _) = Geo.warp(img, quad, mode = aspectMode)
         var (wr, _) = Pre.resizeMax(warped, OUT_SIDE)
         t["warp"] = (System.nanoTime() - t0) / 1_000_000
         var paperW = if (enhanceOutput) paperInWarped(img, quad, paperMaskSmall, wr.rows(), wr.cols()) else null
+        var binfo: Boundary.Info? = null
+        if (boundary && paperW != null) {   // Level 2: 종이 외곽선 곡선으로 휜 가장자리를 편다 (Boundary.kt)
+            t0 = System.nanoTime()
+            val b = Boundary.warp(wr, paperW)
+            binfo = b.info
+            if (b.out != null && b.maps != null) {
+                val m = Mat(); Imgproc.remap(MatIO.u8(paperW, wr.rows(), wr.cols()), m,
+                    b.maps.first, b.maps.second, Imgproc.INTER_NEAREST, org.opencv.core.Core.BORDER_REPLICATE)
+                paperW = MatIO.bytes(m)
+                wr = b.out
+            }
+            t["boundary"] = (System.nanoTime() - t0) / 1_000_000
+        }
         var dinfo: Dewarp.Info? = null
-        val level = if (dewarp) 2 else 1
-        if (dewarp) {   // Level 2: 글줄이 곧게 펴지도록 2차원 곡면으로 다시 읽기 (교차검증으로 이득이 있을 때만)
+        val level = if (dewarp) 3 else if (binfo?.applied == true) 2 else 1
+        if (dewarp) {   // Level 3: 글줄이 곧게 펴지도록 2차원 곡면으로 다시 읽기 (교차검증으로 이득이 있을 때만)
             t0 = System.nanoTime()
             val (out, maps, info) = Dewarp.dewarp(wr)
             dinfo = info
@@ -148,11 +164,12 @@ object Pipeline {
             t["dewarp"] = (System.nanoTime() - t0) / 1_000_000
         }
         val bow = if (dewarp) Dewarp.bow(Pre.scanBinarize(wr)) else null
-        if (!enhanceOutput) return ScanResult(det, null, quad, rinfo, wr, null, Pre.scanBinarize(wr), null, t, level, dinfo, bow = bow)
+        if (!enhanceOutput) return ScanResult(det, null, quad, rinfo, wr, null, Pre.scanBinarize(wr), null, t, level, dinfo,
+                                              boundary = binfo, bow = bow)
         t0 = System.nanoTime()
         val e = Enhance.enhance(wr, paperW, relaxFaint = relaxFaint)
         t["enhance"] = (System.nanoTime() - t0) / 1_000_000
-        return ScanResult(det, paperW, quad, rinfo, wr, e.clean, e.binary, e.info, t, level, dinfo, bow = bow)
+        return ScanResult(det, paperW, quad, rinfo, wr, e.clean, e.binary, e.info, t, level, dinfo, boundary = binfo, bow = bow)
     }
 
     /** 가장 선명한 프레임 (라플라시안 분산, 가운데 절반에서: 앞뒤 프레임이 모두 있게). */
@@ -169,10 +186,10 @@ object Pipeline {
     }
 
     /**
-     * Level 3: 여러 프레임의 시차로 잰 3차원 곡면으로 편다. base = 같은 장면의 Level 2 결과 (사진 한 장 기준).
+     * Level 4: 여러 프레임의 시차로 잰 3차원 곡면으로 편다. base = 같은 장면의 Level 3 결과 (사진 한 장 기준).
      * frames: 미리보기 흐름 프레임 (BGR, 같은 크기), ref: 사진과 같은 순간의 프레임, quadFrames: 프레임 좌표의 꼭짓점.
      * outImg / outScale: 결과를 고해상도 사진에서 읽는다 (사진 좌표 = 프레임 좌표 × outScale). focal: 프레임 해상도 초점거리 (px).
-     * 관문을 못 넘거나 결과 글줄이 Level 2 보다 1.2 배 넘게, 그리고 MV_BOW_OK 보다 더 휘면 base 를 그대로 돌려준다 (multiview 에 근거).
+     * 관문을 못 넘거나 결과 글줄이 Level 3 보다 1.2 배 넘게, 그리고 MV_BOW_OK 보다 더 휘면 base 를 그대로 돌려준다 (multiview 에 근거).
      */
     fun scanMultiview(base: ScanResult, frames: List<Mat>, ref: Int, quadFrames: Quad, focal: Double? = null,
                       outImg: Mat? = null, outScale: Double = 1.0, enhanceOutput: Boolean = true, relaxFaint: Boolean = true): ScanResult {
@@ -189,13 +206,13 @@ object Pipeline {
         if (out == null || !r.ok) return copyMv(base, r, false, base.bow, t)
         val b3s = Pre.scanBinarize(out)
         val bow3 = Dewarp.bow(b3s); val bow2 = base.bow
-        val accept = bow3 == null || bow2 == null || bow3 <= max(1.2 * bow2 + 0.1, MV_BOW_OK)   // Level 2 는 휨 비교에서 늘 이기므로 실패만 거른다
+        val accept = bow3 == null || bow2 == null || bow3 <= max(1.2 * bow2 + 0.1, MV_BOW_OK)   // Level 3 는 휨 비교에서 늘 이기므로 실패만 거른다
         if (!accept) return copyMv(base, r, false, base.bow, t)
-        if (!enhanceOutput) return ScanResult(base.detection, null, base.quad, base.refine, out, null, b3s, null, t, 3, base.dewarp, r, true, bow3)
+        if (!enhanceOutput) return ScanResult(base.detection, null, base.quad, base.refine, out, null, b3s, null, t, 4, base.dewarp, r, true, bow3)
         t0 = System.nanoTime()
         val e = Enhance.enhance(out, null, relaxFaint = relaxFaint)
         t["enhance"] = (System.nanoTime() - t0) / 1_000_000
-        return ScanResult(base.detection, null, base.quad, base.refine, out, e.clean, e.binary, e.info, t, 3, base.dewarp, r, true, bow3)
+        return ScanResult(base.detection, null, base.quad, base.refine, out, e.clean, e.binary, e.info, t, 4, base.dewarp, r, true, bow3)
     }
 
     private fun copyMv(b: ScanResult, r: MultiView.Result, acc: Boolean, bow: Double?, t: Map<String, Long>) =

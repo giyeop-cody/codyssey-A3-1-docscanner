@@ -37,10 +37,10 @@ class PortCompareTest {
             val (_, maps, info) = Dewarp.dewarp(Imgcodecs.imread(File(d, "warped.png").path))
             val t2 = (System.nanoTime() - t0) / 1e9
             maps?.let { save(it.first, File(d, "l2_mx.f32")); save(it.second, File(d, "l2_my.f32")) }
-            val base = Pipeline.scan(frames[ref], level = 2)
+            val base = Pipeline.scan(frames[ref], level = 3)
             val mv = Pipeline.scanMultiview(base, frames, ref, quad)
             r.out?.let { println("  bow3 direct ${Dewarp.bow(Pre.scanBinarize(it))} size ${it.cols()}x${it.rows()} lines ${Dewarp.textLines(Pre.scanBinarize(it)).size}") }
-            println("${d.name}: pipeline L2 quad ${base.quad != null} -> level ${mv.level} accepted ${mv.mvAccepted} ${mv.multiview?.reason} bow2 ${base.bow} bow3 ${mv.bow} ${mv.timings}")
+            println("${d.name}: pipeline L3 quad ${base.quad != null} -> level ${mv.level} accepted ${mv.mvAccepted} ${mv.multiview?.reason} bow3 ${base.bow} bow4 ${mv.bow} ${mv.timings}")
             println("${d.name}: L3 ${r.ok} ${r.reason} ${"%.2f".format(t3)}s ${r.info} | L2 ${info.accepted} ${info.reason} model ${info.model?.toList()} lines ${info.nLines} cv ${"%.3f".format(info.cvErr)} flat ${"%.3f".format(info.flatErr)} drop ${info.dropped} ${"%.2f".format(t2)}s")
         }
     }

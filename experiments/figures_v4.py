@@ -49,7 +49,7 @@ def expand_figure():
         f = glob.glob(os.path.join(DATA, "extra", "dewarp", key + ".*"))[0]
         img = cv2.imread(f)
         before = scan(img, level=1, rules=no_expand)
-        after = scan(img, level=2)
+        after = scan(img, level=3)
         rows.append(np.hstack([
             label(fit(overlay(img, before.quad, (0, 0, 255))), f"{key[3:]} before (3rd)"),
             label(fit(overlay(img, after.quad, (0, 200, 0))), "after: expand"),
@@ -64,7 +64,7 @@ def boundary_figure():
     for key, sub in items:
         img = load_image(key) if sub is None else cv2.imread(glob.glob(os.path.join(DATA, "extra", sub, key + ".*"))[0])
         r1 = scan(img, level=1)
-        r2 = scan(img, level=2)
+        r2 = scan(img, level=3)
         b1 = r1.straight_before.get("bow")
         b2 = r2.straight_after.get("bow")
         rows.append(np.hstack([

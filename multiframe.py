@@ -1,4 +1,4 @@
-"""(12차) Level 3 스캔: 동영상 또는 프레임 폴더에서 여러 장의 시차로 휜 종이를 편다.
+"""(12차) Level 4 스캔: 동영상 또는 프레임 폴더에서 여러 장의 시차로 휜 종이를 편다.
 
     python multiframe.py clip.mp4 [--ref 15] [--n 9] [--step 2] [--focal 3000] [--out output/app]
     python multiframe.py output/webcam/frames_20261210_101500
@@ -55,7 +55,7 @@ def main(argv=None) -> int:
     res = scan_multiview(frames, ref=ref, focal=args.focal)
     mv = res.dewarp_info.get("multiview", {})
     os.makedirs(args.out, exist_ok=True)
-    stem = os.path.splitext(os.path.basename(os.path.normpath(args.src)))[0] + "_L3"
+    stem = os.path.splitext(os.path.basename(os.path.normpath(args.src)))[0] + "_L4"
     if res.warped is not None:
         cv2.imwrite(os.path.join(args.out, f"{stem}_warped.jpg"), res.warped)
         if res.clean is not None:
@@ -63,7 +63,7 @@ def main(argv=None) -> int:
         cv2.imwrite(os.path.join(args.out, f"{stem}_scan.png"), res.scan)
     print(json.dumps({k: (v if isinstance(v, (int, float, str, bool, type(None))) else str(v)) for k, v in mv.items()},
                      ensure_ascii=False, indent=1))
-    print("결과:", "Level 3 (시차 깊이)" if mv.get("accepted") else "Level 2 (한 장)", "->", args.out)
+    print("결과:", "Level 4 (시차 깊이)" if mv.get("accepted") else "Level 3 (한 장)", "->", args.out)
     return 0
 
 

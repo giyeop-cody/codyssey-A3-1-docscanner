@@ -1,15 +1,15 @@
 """웹캠 보드 (선택 과제).
 
-    python webcam.py [--camera 0] [--level 0] [--save-level 3] [--window 9]
+    python webcam.py [--camera 0] [--level 0] [--save-level 4] [--window 9]
 
 실시간 프레임에서 문서를 검출해 윤곽선을 표시한다.
     s       현재 프레임을 캡처해 변환 결과를 output/webcam/ 에 저장
     q, ESC  종료
 
-실시간성을 위해 기본은 Level 0 (Canny + 윤곽선)이고, 저장할 때는 --save-level (기본 3) 로 한 번 더 처리한다.
+실시간성을 위해 기본은 Level 0 (Canny + 윤곽선)이고, 저장할 때는 --save-level (기본 4) 로 한 번 더 처리한다.
 (12차) 미리보기 동안 최근 프레임을 항상 window 장 들고 있다가(링 버퍼), s 를 누르면 뒤로 window/2 장을 더 받아
-누른 순간의 프레임을 기준으로 앞뒤 프레임의 시차로 종이의 3차원 모양을 재서 편다 (Level 3).
-카메라가 거의 안 움직였으면 시차가 없어 Level 2 결과를 쓴다. 프레임은 frames_<시각>/ 에도 저장해 다시 돌려 볼 수 있다
+누른 순간의 프레임을 기준으로 앞뒤 프레임의 시차로 종이의 3차원 모양을 재서 편다 (Level 4).
+카메라가 거의 안 움직였으면 시차가 없어 Level 3 결과를 쓴다. 프레임은 frames_<시각>/ 에도 저장해 다시 돌려 볼 수 있다
 (python multiframe.py output/webcam/frames_<시각>).
 macOS 는 터미널 앱에 카메라 권한을 허용해야 할 수 있다.
 """
@@ -30,8 +30,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--camera", type=int, default=0)
     ap.add_argument("--level", type=int, default=0, choices=[0, 1])
-    ap.add_argument("--save-level", type=int, default=3, choices=[1, 2, 3])
-    ap.add_argument("--window", type=int, default=9, help="(Level 3) 링 버퍼 프레임 수: 누르기 전 절반 + 후 절반")
+    ap.add_argument("--save-level", type=int, default=4, choices=[1, 2, 3, 4])
+    ap.add_argument("--window", type=int, default=9, help="(Level 4) 링 버퍼 프레임 수: 누르기 전 절반 + 후 절반")
     ap.add_argument("--out", default="output/webcam")
     args = ap.parse_args(argv)
 
@@ -57,7 +57,7 @@ def main(argv=None) -> int:
             break
         if key == ord("s"):
             ts = time.strftime("%Y%m%d_%H%M%S")
-            if args.save_level == 3:
+            if args.save_level == 4:
                 # 누른 뒤 window/2 장을 더 받는다 (기준 = 누른 순간의 프레임)
                 frames = list(ring)
                 ref = len(frames) - 1
@@ -75,7 +75,7 @@ def main(argv=None) -> int:
                     cv2.imwrite(os.path.join(fdir, f"{i:03d}{'_ref' if i == ref else ''}.jpg"), f2)
                 res = scan_multiview(frames, ref=ref)
                 mv = res.dewarp_info.get("multiview", {})
-                print("Level 3:", "accepted" if mv.get("accepted") else f"Level 2 사용 ({mv.get('reason')})",
+                print("Level 4:", "accepted" if mv.get("accepted") else f"Level 3 사용 ({mv.get('reason')})",
                       {k: mv.get(k) for k in ("tracks", "parallax", "ba_rms")})
             else:
                 res = scan(frame, level=args.save_level)

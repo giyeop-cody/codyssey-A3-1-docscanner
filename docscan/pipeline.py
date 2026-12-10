@@ -150,10 +150,14 @@ OUTLINE_LINES = True      # (11차) 곡면 맞춤에 종이 위/아래 외곽선
 OUTLINE_PADDED = True     # (11차) 여백을 두고 펴고 종이 외곽으로 자른다
 
 
-def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, high: int = 150,
+def scan(image_bgr: np.ndarray, level: int = 3, blur_k: int = 5, low: int = 50, high: int = 150,
          aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES,
          enhance_output: bool = True) -> ScanResult:
-    """이미지 한 장을 지정 레벨까지 처리한다."""
+    """이미지 한 장을 지정 레벨까지 처리한다.
+
+    레벨: 0 = 윤곽선만, 1 = 평탄화·폴백·원본 해상도 정밀화, 2 = 종이 외곽선 경계 보정(boundary warp),
+    3 = 텍스트 라인 2D 곡면으로 펴기(한 장 기준 최고 품질), 4 = 여러 프레임의 시차로 펴기(scan_multiview).
+    """
     small, s = resize_max(image_bgr, WORK_SIDE)
     quad_s, stage, sup, valid, reason, steps, cands = detect_quad(small, level, blur_k, low, high, rules)
     res = ScanResult(level=level, quad=None, stage=stage, support=sup, valid=valid, reason=reason,
@@ -201,7 +205,7 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
     res.warped = wr
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)
-    if level >= 2:
+    if level >= 3:   # Level 3: 텍스트 라인 2D 곡면으로 펴기 (Level 2 는 경계 보정까지만)
         sb = res.straight_before
         # (11차) 여백을 두고 편다: 종이가 사각형 밖으로 볼록하게 나간 곳의 외곽선도 보이도록.
         # 종이 위/아래 외곽선을 글자 줄과 함께 '펴지면 곧아야 할 선'으로 맞추고, 펴진 뒤 종이 외곽으로 자른다.
@@ -282,16 +286,16 @@ def sharpest(frames) -> int:
 
 def scan_multiview(frames, ref: int | None = None, enhance_output: bool = True, focal=None, quad=None,
                    **kw) -> ScanResult:
-    """(12차) Level 3: 기준 프레임을 Level 2 로 스캔한 뒤, 앞뒤 프레임의 시차로 잰 3차원 곡면으로 다시 편다.
+    """(12차) Level 4: 기준 프레임을 Level 3 으로 스캔한 뒤, 앞뒤 프레임의 시차로 잰 3차원 곡면으로 다시 편다.
 
-    시차가 없거나(카메라가 안 움직임) 품질 관문을 못 넘거나, 펴진 결과의 글줄이 Level 2 보다 더 휘었으면
-    Level 2 결과를 그대로 쓴다. res.dewarp_info["multiview"] 에 판단 근거를 남긴다.
-    quad: 기준 프레임의 꼭짓점을 직접 줄 때 (앱에서 손으로 고친 꼭짓점). 없으면 Level 2 검출 결과를 쓴다.
+    시차가 없거나(카메라가 안 움직임) 품질 관문을 못 넘거나, 펴진 결과의 글줄이 Level 3 보다 더 휘었으면
+    Level 3 결과를 그대로 쓴다. res.dewarp_info["multiview"] 에 판단 근거를 남긴다.
+    quad: 기준 프레임의 꼭짓점을 직접 줄 때 (앱에서 손으로 고친 꼭짓점). 없으면 Level 3 검출 결과를 쓴다.
     """
     from .multiview import multiview_dewarp
     ref = sharpest(frames) if ref is None else ref
-    res = scan(frames[ref], level=2, enhance_output=False, **kw)
-    res.level = 3
+    res = scan(frames[ref], level=3, enhance_output=False, **kw)
+    res.level = 4
     mv = {"ref": ref, "frames": len(frames)}
     q = quad if quad is not None else (res.quad if res.valid else None)
     if q is not None and len(frames) >= 2:
@@ -302,10 +306,10 @@ def scan_multiview(frames, ref: int | None = None, enhance_output: bool = True, 
             b3 = scan_binarize(out)
             s3, s2 = straightness(b3), res.straight_after
             bow3, bow2 = s3.get("bow"), s2.get("bow")
-            # 글줄이 없으면(그림·표) 비교 없이 채택. 있으면 Level 2 보다 1.2 배 넘게 휘지 않거나, 이미 곧아야(MV_BOW_OK) 한다.
-            # (12차 보완) Level 2 는 글줄 곧기 자체를 맞추므로 휨 비교에서는 늘 이긴다: 정답 오차가 Level 3 이 훨씬 작은
+            # 글줄이 없으면(그림·표) 비교 없이 채택. 있으면 Level 3 보다 1.2 배 넘게 휘지 않거나, 이미 곧아야(MV_BOW_OK) 한다.
+            # (12차 보완) Level 3 는 글줄 곧기 자체를 맞추므로 휨 비교에서는 늘 이긴다: 정답 오차가 Level 4 가 훨씬 작은
             # 장면(wave_x: 5.43 -> 1.37)도 1.2 배 규칙만으로는 버려졌다. 휨은 실패(크게 휜 결과)를 거르는 데만 쓴다.
-            mv["bow_L2"], mv["bow_L3"] = bow2, bow3
+            mv["bow_L3"], mv["bow_L4"] = bow2, bow3
             mv["accepted"] = bool(bow3 is None or bow2 is None or bow3 <= max(1.2 * bow2 + 0.1, MV_BOW_OK))
             if mv["accepted"]:
                 res.warped, res.scan, res.straight_after = out, b3, s3

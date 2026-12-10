@@ -110,7 +110,7 @@ def dewarp_set():
     for key, path, src in items:
         img = cv2.imread(path)
         t = time.perf_counter()
-        res = scan(img, level=2)
+        res = scan(img, level=3)
         dt = time.perf_counter() - t
         row = {"id": key, "source": src, "stage": res.stage, "found": res.quad is not None, "sec": round(dt, 2)}
         if res.quad is not None:

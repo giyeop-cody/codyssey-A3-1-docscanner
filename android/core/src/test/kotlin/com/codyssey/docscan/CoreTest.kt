@@ -53,9 +53,9 @@ class CoreTest {
         assertTrue(org.opencv.core.Core.countNonZero(scan) > 0.5 * scan.total())   // 대부분 흰 종이
     }
 
-    @Test fun level2Pipeline() {
-        val r = Pipeline.scan(synthetic(), level = 2)
-        assertEquals(2, r.level)
+    @Test fun level3Pipeline() {
+        val r = Pipeline.scan(synthetic(), level = 3)
+        assertEquals(3, r.level)
         val d = assertNotNull(r.dewarp)
         assertTrue(d.nLines >= 4, "lines ${d.nLines}")
         assertTrue(!d.accepted || (r.bow ?: 0.0) < 2.0)   // 곧은 줄: 펴지 않거나, 펴도 곧게

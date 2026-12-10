@@ -20,7 +20,7 @@ def run(path, off):
     for k in off:
         setattr(D, k, False)
     try:
-        return P.scan(cv2.imread(path), level=2, enhance_output=False).warped
+        return P.scan(cv2.imread(path), level=3, enhance_output=False).warped
     finally:
         for k, v in old.items():
             setattr(D, k, v)

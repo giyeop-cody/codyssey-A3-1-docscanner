@@ -3,7 +3,7 @@
 사용 예:
     python scanner.py data/images/cv19_08.png              # GUI: 단계별 창 5개 + 트랙바
     python scanner.py photo.jpg --no-gui --out output/demo  # GUI 없는 환경(Colab 등): 파일로 저장
-    python scanner.py photo.jpg --level 2 --pdf             # 곡률 보정까지 + PDF 내보내기
+    python scanner.py photo.jpg --level 3 --pdf             # 곡률 보정까지 + PDF 내보내기
 
 GUI 조작:
     트랙바  Blur Kernel / Canny Low / Canny High / Level 을 바꾸면 즉시 다시 처리한다.
@@ -56,7 +56,7 @@ def run_gui(image, stem: str, out_dir: str, level: int, blur: int, low: int, hig
     cv2.createTrackbar("Blur Kernel", PANEL, blur, 31, lambda v: None)
     cv2.createTrackbar("Canny Low", PANEL, low, 255, lambda v: None)
     cv2.createTrackbar("Canny High", PANEL, high, 255, lambda v: None)
-    cv2.createTrackbar("Level", PANEL, level, 2, lambda v: None)
+    cv2.createTrackbar("Level", PANEL, level, 4, lambda v: None)
     for i, name in enumerate(STEP_NAMES):
         cv2.namedWindow(name, cv2.WINDOW_NORMAL)
         cv2.moveWindow(name, 40 + (i % 3) * 420, 40 + (i // 3) * 520)
@@ -90,7 +90,8 @@ def run_gui(image, stem: str, out_dir: str, level: int, blur: int, low: int, hig
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="OpenCV 문서 스캐너")
     ap.add_argument("image", nargs="?", help="입력 이미지 경로 (생략하면 입력을 묻는다)")
-    ap.add_argument("--level", type=int, default=1, choices=[0, 1, 2], help="0=기본, 1=평탄화+폴백, 2=+곡률 보정")
+    ap.add_argument("--level", type=int, default=3, choices=[0, 1, 2, 3, 4],
+                help="0=윤곽선, 1=+평탄화·폴백, 2=+경계 곡선 보정, 3=+글줄 곡면 보정, 4=+시차(여러 장)")
     ap.add_argument("--blur", type=int, default=5, help="가우시안 커널 크기 (홀수)")
     ap.add_argument("--low", type=int, default=50, help="Canny low threshold")
     ap.add_argument("--high", type=int, default=150, help="Canny high threshold")

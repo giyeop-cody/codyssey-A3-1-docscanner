@@ -49,7 +49,7 @@ def side_data(image_shape, quad, mask_full, size, pad_ratio=0.06):
 def analyze(item):
     key, path = item
     img = cv2.imread(path)
-    res = scan(img, level=2, enhance_output=False)
+    res = scan(img, level=3, enhance_output=False)
     row = {"id": key, "stage": res.stage}
     pm = res.steps.get("paper_mask")
     if res.quad is None or pm is None:
@@ -149,7 +149,7 @@ def final_outline(paper, inphoto, step=4):
 def analyze_final(item):
     key, path = item
     img = cv2.imread(path)
-    res = scan(img, level=2, enhance_output=False)
+    res = scan(img, level=3, enhance_output=False)
     if res.paper_warped is None:
         return {"id": key, "stage": res.stage, "skip": "no_mask"}
     fo = final_outline(res.paper_warped, res.inphoto_warped)
@@ -181,7 +181,7 @@ def figure(ids, out="figures/outline_follow.jpg", dataset="dewarp"):
     for key in ids:
         path = glob.glob(f"data/extra/{dataset}/{key.replace('docunet_', '')}.*")[0]
         img = cv2.imread(path)
-        res = scan(img, level=2, enhance_output=False)
+        res = scan(img, level=3, enhance_output=False)
         pm = res.steps.get("paper_mask")
         mfull = upsample_mask((pm > 0).astype(np.uint8), img.shape)
         w0, h0 = output_size(res.quad, img.shape)
@@ -245,7 +245,7 @@ def figure_v11(ids, out="figures/outline_follow_v11.jpg"):
         pair = []
         for lines in (False, True):
             P.OUTLINE_PADDED, P.OUTLINE_LINES = True, lines
-            res = scan(img, level=2, enhance_output=False)
+            res = scan(img, level=3, enhance_output=False)
             vis = res.warped.copy()
             if res.paper_warped is not None:
                 cs, _ = cv2.findContours((res.paper_warped > 0).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)

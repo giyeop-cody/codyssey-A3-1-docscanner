@@ -13,10 +13,11 @@
     <string name="share">공유</string>
     <string name="working">처리 중…</string>
     <string name="retake">다시 찍기</string>
-    <string name="cam_hint">문서를 화면에 담고 촬영을 누르세요. 누른 뒤 휴대폰을 살짝 옆으로 움직이면 L3 (시차) 펴기를 씁니다.</string>
+    <string name="cam_hint">문서를 화면에 담고 촬영을 누르세요. 누른 뒤 휴대폰을 살짝 옆으로 움직이면 L4 (시차) 펴기를 씁니다.</string>
     <string name="hint_move">찍었습니다. 휴대폰을 살짝 옆으로 움직이세요…</string>
     <string name="level_1">L1 원근</string>
-    <string name="level_2">L2 글줄</string>
-    <string name="level_3">L3 시차</string>
+    <string name="level_2">L2 외곽선</string>
+    <string name="level_3">L3 글줄</string>
+    <string name="level_4">L4 시차</string>
     <string name="no_camera_perm">카메라 권한이 없습니다. 촬영을 누르면 시스템 카메라 앱으로 찍습니다.</string>
 </resources>
