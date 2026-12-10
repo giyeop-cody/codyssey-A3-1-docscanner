@@ -248,4 +248,19 @@ eval "set -- $(
         tr '\n' ' '
     )" '"$@"'
 
+# [CI DEBUG - temporary] Capture Gradle output and surface failures as GitHub annotations.
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  OUT="$(mktemp)"
+  "$JAVACMD" "$@" > "$OUT" 2>&1
+  RC=$?
+  cat "$OUT"
+  if [ "$RC" -ne 0 ]; then
+    # Escape %, CR, LF for workflow commands, keep the tail (errors are at the end).
+    TAIL="$(tail -n 80 "$OUT" | sed 's/%/%25/g' | awk 'BEGIN{ORS=""} {print $0 "%0D%0A"}')"
+    printf '::error title=gradle-failure::%s\n' "$TAIL"
+  fi
+  rm -f "$OUT"
+  exit "$RC"
+fi
+
 exec "$JAVACMD" "$@"
