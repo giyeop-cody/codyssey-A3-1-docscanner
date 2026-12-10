@@ -172,11 +172,8 @@ class MainActivity : Activity() {
         }
         btnCamera.isEnabled = false
         camStatus.text = getString(R.string.working)
-        // 사진 + 앞뒤 미리보기 프레임 (Level 3). 사진이 찍히면 '살짝 움직이세요' 를 띄우고 뒤 프레임을 마저 모은다.
-        camera.captureBurst(onJpeg = { bytes ->
-            captureFile.writeBytes(bytes)
-            runOnUiThread { if (camera.hasStream) camStatus.text = getString(R.string.hint_move) }
-        }, onBurst = { b ->
+        // 사진 + 누르기 '전' 미리보기 프레임 (Level 4). 누른 뒤는 기다리지 않으므로 결과가 바로 나온다.
+        camera.captureBurst(onJpeg = { bytes -> captureFile.writeBytes(bytes) }, onBurst = { b ->
             runOnUiThread {
                 btnCamera.isEnabled = true
                 if (addingShot) { addingShot = false; addFrames(b) }
