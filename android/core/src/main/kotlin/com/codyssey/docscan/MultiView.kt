@@ -165,10 +165,20 @@ object MultiView {
             return c
         }
 
-        var res = residuals(Rs, ts, rho)
-        var c0 = cost(res)
-        var lam = 1e-2
+        var res: List<DoubleArray>
+        var c0: Double
         var it = -1
+        if (Native.use) {   // 같은 LM 반복을 C++ 로
+            val obs = DoubleArray(F * 2 * N).also { a -> for (k in 0 until F) System.arraycopy(t.obs[k], 0, a, k * 2 * N, 2 * N) }
+            val pz = DoubleArray(F * 12).also { a -> for (k in 0 until F) { System.arraycopy(Rs[k], 0, a, 12 * k, 9); System.arraycopy(ts[k], 0, a, 12 * k + 9, 3) } }
+            val r = Native.bundle(b, obs, rho, pz, f, cx, cy, iters, HUBER)
+            Rs = List(F) { k -> pz.copyOfRange(12 * k, 12 * k + 9) }; ts = List(F) { k -> pz.copyOfRange(12 * k + 9, 12 * k + 12) }
+            c0 = r[0]; it = r[1].toInt() - 1
+            res = residuals(Rs, ts, rho)
+        } else {
+        res = residuals(Rs, ts, rho)
+        c0 = cost(res)
+        var lam = 1e-2
         val nc = 6 * F
         for (iter in 0 until iters) {
             it = iter
@@ -253,6 +263,7 @@ object MultiView {
                 lam *= 5
             }
             if (!improved || rel < 1e-6) break
+        }
         }
         val fmed = DoubleArray(F) { k ->
             val e = (0 until N).filter { !res[k][2 * it].isNaN() }.map { hypot(res[k][2 * it], res[k][2 * it + 1]) }
@@ -482,7 +493,8 @@ object MultiView {
         val bw = 2 * (gc + 1) + 1
         val m = 2 * n
         val meanL = L.average()
-        repeat(iters) {
+        if (Native.use) Native.flattenGN(q, IntArray(2 * E.size) { E[it / 2][it % 2] }, L, bw, iters)
+        else for (iter in 0 until iters) {
             val band = DoubleArray(m * (bw + 1)); val g = DoubleArray(m)
             for ((ei, e) in E.withIndex()) {
                 val a = e[0]; val b = e[1]
@@ -501,10 +513,10 @@ object MultiView {
                 }
             }
             for (i in 0 until m) band[i * (bw + 1)] += 1e-6
-            val dq = Lin.solveBand(band, DoubleArray(m) { -g[it] }, m, bw) ?: return@repeat
+            val dq = Lin.solveBand(band, DoubleArray(m) { -g[it] }, m, bw) ?: break
             var mx = 0.0
             for (i in 0 until m) { q[i] += dq[i]; mx = max(mx, abs(dq[i])) }
-            if (mx < 1e-4 * meanL) return@repeat
+            if (mx < 1e-4 * meanL) break
         }
         val strain = Lin.median(DoubleArray(E.size) { ei ->
             val a = E[ei][0]; val b = E[ei][1]
@@ -518,6 +530,7 @@ object MultiView {
     /** 평면(출력 픽셀) 좌표 fp 와 원본 좌표 ip 가 짝인 격자를 삼각형마다 뒤집어 remap 지도 (없는 곳 -1). */
     fun meshMaps(ip: DoubleArray, fp: DoubleArray, gr: Int, gc: Int, ow: Int, oh: Int): Pair<Mat, Mat> {
         val mx = FloatArray(ow * oh) { -1f }; val my = FloatArray(ow * oh) { -1f }
+        if (Native.use) { Native.meshMaps(ip, fp, gr, gc, ow, oh, mx, my); return Pair(MatIO.f32(mx, oh, ow), MatIO.f32(my, oh, ow)) }
         val tris = ArrayList<IntArray>()
         for (r in 0 until gr - 1) for (c in 0 until gc - 1) {
             val i = r * gc + c

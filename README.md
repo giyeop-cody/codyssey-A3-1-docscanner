@@ -1616,6 +1616,25 @@ L3 는 소수 넷째 자리까지 같다 (Schur 소거·축척 고정 방식이 
 - 결과 화면에 **레벨 선택(L1 원근 · L2 글줄 · L3 시차)** 이 있다. 세 레벨을 모두 계산해 두고, 채택된 가장 높은 레벨을 먼저 보여 준다. 채택되지 않은 레벨은 꺼지고, 이유(글줄 수, 시차 px, 관문)를 상태 줄에 쓴다. 꼭짓점을 고치면 세 레벨을 다시 계산한다. 갤러리 사진과 시스템 카메라 앱 사진은 앞뒤 프레임이 없어 L3 를 쓸 수 없다.
 - **한계**: 기기에서 실행해 보지 못했다 (빌드·dex·서명·`jdeps` 까지만). 휴대폰에서의 시간, 실제 손떨림 시차가 관문(0.5 px)을 넘는지, 롤링 셔터·자동 초점 변화의 영향은 재 보지 않았다.
 
+### 20.4d C++ 네이티브 커널과 GitHub Actions 빌드 (v0.4)
+
+OpenCV 5 호출(KLT, findEssentialMat, solvePnP, remap, GrabCut, 이진화 …)은 Java 바인딩을 거쳐 이미 `libopencv_java5.so` 안에서 네이티브로 돈다. 남은 것은 Kotlin 으로 직접 짠 수치 반복이라, 이것을 C++ 로 옮겼다 (`android/core/src/main/cpp/docscan_native.cpp`, JNI `Native.kt`).
+
+| 커널 | 쓰는 곳 |
+|---|---|
+| `surfaceFit`, `surfaceCvErrs` | Level 2 곡면 맞춤과 줄 단위 교차검증 (모델 24 개 × 5 겹) |
+| `bundle` | Level 3 번들 조정 (LM, 점 변수 Schur 소거) |
+| `flattenGN` | Level 3 등거리 펼치기 (띠 행렬 Cholesky) |
+| `meshMaps` | Level 3 삼각형 격자 → remap 지도 |
+
+- 표준 C++ 만 쓰고 OpenCV C++ API 에는 링크하지 않는다. libc++ 는 정적으로 넣어 OpenCV 의 `libc++_shared.so` 와 판이 엮이지 않게 했다. 16 KB 페이지 기기를 위해 `max-page-size=16384` 로 링크한다.
+- 라이브러리가 없으면(NDK 없이 만든 APK, PC 검증) Kotlin 판으로 돈다. 상태 줄 끝에 `계산 C++` / `계산 Kotlin` 이 보인다.
+- **같은 답인지**: PC 에서 같은 C++ 를 호스트용으로 빌드해 `NativeParityTest` 로 Kotlin 판과 비교한다 (`:core:test` 가 clang++ 이 있으면 자동으로 빌드). 합성 장면 5 개에서 모델·관문 판단이 같고 remap 지도 차이는 0.0001 px 이하다.
+- **PC 시간 (Kotlin → C++)**: Level 3 말림 2098 → 460 ms, 나머지 장면 1.0~1.9 배. Level 2 0.9~1.3 배 (나머지는 OpenCV 호출·글줄 추출). 휴대폰 ART 에서는 차이가 더 클 것으로 보지만 재 보지 않았다.
+- Kotlin `flatten` 의 수렴 확인이 `return@repeat` (= continue) 라 멈추지 않던 것을 고쳤다 (결과 차이는 수렴 허용치 이하).
+
+**빌드**: NDK 는 Google 서버에서만 받을 수 있어 이 작업 환경에서는 쓸 수 없다. 그래서 NDK 가 미리 깔린 GitHub Actions 에서 빌드한다 (`.github/workflows/android-apk.yml`): Ubuntu 도구 설치 → `:core:test` (Kotlin + 호스트 C++ 비교) → `build_apk.sh` (NDK clang 으로 `libdocscan_native.so`, `REQUIRE_NATIVE=1`) → `.so` 가 aarch64 이고 JNI 함수 6 개를 내보내는지 확인 → APK 를 Artifacts 로 올린다. `build_apk.sh` 는 Gradle 캐시가 없으면 Kotlin 컴파일러 jar 를 Maven Central 에서 받는다. 저장소 Secret `APK_KEYSTORE_B64` 가 있으면 그 키로 서명한다 (없으면 실행마다 새 디버그 키라, 판을 올릴 때 이전 판을 지우고 설치해야 한다).
+
 ### 20.5 다음 단계 (아직 옮기지 않은 것)
 
 | 단계 | 내용 | Python |

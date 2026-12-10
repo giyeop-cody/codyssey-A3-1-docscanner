@@ -126,6 +126,7 @@ object Dewarp {
      * 큰 잔차는 MAD 로 버리고 다시 맞춘다 (iters 번). sel: 쓸 표본, lidMap: 표본의 줄 번호 -> 맞춤용 번호 (-1 은 제외).
      */
     private fun fitSurface(s: Samples, sel: BooleanArray, nLines: Int, P: Int, Q: Int, iters: Int = 3): DoubleArray {
+        if (Native.use) return Native.surfaceFit(s.u, s.v, s.y, s.lid, ByteArray(sel.size) { if (sel[it]) 1 else 0 }, nLines, P, Q, iters)
         val k = P * (Q + 1)
         val B = DoubleArray(k)
         val n = s.y.size
@@ -173,6 +174,7 @@ object Dewarp {
         // Python 과 같은 묶음: fold_of = default_rng(0).permutation(n) % k (표에 없으면 java Random)
         val perm = FoldPerm.perm(n) ?: (0 until n).toMutableList().also { it.shuffle(java.util.Random(0)) }.toIntArray()
         val foldOf = IntArray(n) { perm[it] % k }
+        if (Native.use) return Native.surfaceCvErrs(s.u, s.v, s.y, s.lid, n, P, Q, foldOf, k)
         val err = DoubleArray(n) { Double.NaN }
         val B = DoubleArray(P * (Q + 1))
         for (f in 0 until k) {

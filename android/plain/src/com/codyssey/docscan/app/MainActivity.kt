@@ -17,6 +17,7 @@ import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import com.codyssey.docscan.MatIO
+import com.codyssey.docscan.Native
 import com.codyssey.docscan.P
 import com.codyssey.docscan.Pipeline
 import com.codyssey.docscan.Quad
@@ -342,7 +343,8 @@ class MainActivity : Activity() {
         return head + "\n" + levelText() + "\n" + timings(result ?: r)
     }
 
-    private fun timings(r: Pipeline.ScanResult) = r.timings.entries.joinToString(" · ") { "${it.key} ${it.value}ms" }
+    private fun timings(r: Pipeline.ScanResult) =
+        r.timings.entries.joinToString(" · ") { "${it.key} ${it.value}ms" } + if (Native.loaded) " · 계산 C++" else " · 계산 Kotlin"
 
     private fun current(): Bitmap? {
         val r = result ?: return null

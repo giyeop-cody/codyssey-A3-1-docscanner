@@ -17,3 +17,19 @@ dependencies {
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 tasks.test { useJUnitPlatform(); maxHeapSize = "2g" }
+
+// 네이티브 커널(src/main/cpp)을 PC 용으로 빌드해 시험에서 Kotlin 판과 비교한다. clang++ 가 없으면 건너뛴다 (Kotlin 판만 시험).
+val hostNative by tasks.registering(Exec::class) {
+    val src = file("src/main/cpp/docscan_native.cpp")
+    val out = layout.buildDirectory.file("native/libdocscan_native.so").get().asFile
+    val jh = File(System.getProperty("java.home"))
+    inputs.file(src); outputs.file(out)
+    onlyIf { listOf("/usr/bin/clang++", "/usr/local/bin/clang++").any { File(it).exists() } }
+    doFirst { out.parentFile.mkdirs() }
+    commandLine("clang++", "-std=c++17", "-O3", "-fPIC", "-shared", "-I${jh}/include", "-I${jh}/include/linux",
+        src.absolutePath, "-o", out.absolutePath)
+}
+tasks.test {
+    dependsOn(hostNative)
+    systemProperty("java.library.path", layout.buildDirectory.dir("native").get().asFile.absolutePath)
+}

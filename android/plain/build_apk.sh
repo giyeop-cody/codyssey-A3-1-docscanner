@@ -3,6 +3,9 @@
 #   apt-get install -y aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 openjdk-17-jdk-headless
 # 사용: ./build_apk.sh [작업폴더]   -> 작업폴더/docscan-plain.apk
 #   ABIS="arm64-v8a armeabi-v7a x86_64" 로 넣을 네이티브 라이브러리를 고른다.
+#   NDK (ANDROID_NDK_HOME / ANDROID_NDK_LATEST_HOME / ANDROID_NDK_ROOT) 가 있으면 C++ 커널(libdocscan_native.so)도 넣는다.
+#   없으면 Kotlin 판으로 돈다. REQUIRE_NATIVE=1 이면 NDK 가 없을 때 실패한다 (CI).
+#   KEYSTORE=<경로> 로 서명 키를 줄 수 있다 (같은 키로 서명해야 덮어 설치된다). 없으면 작업폴더에 디버그 키를 만든다.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ANDROID="$HERE/.."
@@ -11,10 +14,20 @@ ABIS="${ABIS:-arm64-v8a armeabi-v7a x86_64}"
 PLATFORM="${PLATFORM:-/usr/lib/android-sdk/platforms/android-23/android.jar}"
 CV=5.1.0
 M2=https://repo1.maven.org/maven2/org/opencv/opencv/$CV
-GC=/root/.gradle/caches/modules-2/files-2.1
+GC="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 KV=2.0.21
+MC=https://repo1.maven.org/maven2
 
-jar_of() { find "$GC/$1" -name "*.jar" ! -name "*sources*" 2>/dev/null | sort | tail -1; }
+# Kotlin 컴파일러와 의존 jar: Gradle 캐시에 있으면 쓰고, 없으면 Maven Central 에서 받는다 (그룹/이름/판)
+jar_of() {
+  local g="${1%%/*}" rest="${1#*/}"; local a="${rest%%/*}" v="${rest#*/}"
+  local f; f="$(find "$GC/$g/$a/$v" -name "$a-$v.jar" 2>/dev/null | head -1)"
+  if [ -z "$f" ]; then
+    f="$W/kc/$a-$v.jar"
+    [ -f "$f" ] || { mkdir -p "$W/kc"; curl -fsSL -o "$f" "$MC/${g//.//}/$a/$v/$a-$v.jar"; }
+  fi
+  echo "$f"
+}
 
 # 1) OpenCV AAR + 소스. AAR 의 classes.jar 는 Java 17 바이트코드라 dx 가 못 읽으므로 소스를 Java 8 로 다시 컴파일한다.
 cd "$W"
@@ -34,10 +47,11 @@ aapt package -f -m -J gen -M "$HERE/AndroidManifest.xml" -S "$HERE/res" -I "$PLA
 javac -nowarn -source 8 -target 8 -bootclasspath "$PLATFORM" -d classes $(find gen -name "*.java") 2>&1 | grep -v "^warning" || true
 
 # 3) Kotlin (코어 + 화면). dx/ART 가 invokedynamic 람다를 못 다루므로 람다·SAM 을 클래스로 만든다.
-KCP="$(for a in org.jetbrains.kotlin/kotlin-compiler-embeddable org.jetbrains.kotlin/kotlin-stdlib org.jetbrains.kotlin/kotlin-script-runtime \
-  org.jetbrains.kotlin/kotlin-reflect org.jetbrains.kotlin/kotlin-daemon-embeddable org.jetbrains.intellij.deps/trove4j \
-  org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm org.jetbrains/annotations; do jar_of $a; done | paste -sd:)"
-STDLIB="$(find "$GC/org.jetbrains.kotlin/kotlin-stdlib/$KV" -name "kotlin-stdlib-$KV.jar")"
+KCP="$(for a in org.jetbrains.kotlin/kotlin-compiler-embeddable/$KV org.jetbrains.kotlin/kotlin-stdlib/$KV \
+  org.jetbrains.kotlin/kotlin-script-runtime/$KV org.jetbrains.kotlin/kotlin-reflect/1.6.10 org.jetbrains.kotlin/kotlin-daemon-embeddable/$KV \
+  org.jetbrains.intellij.deps/trove4j/1.0.20200330 org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.9.0 org.jetbrains/annotations/23.0.0
+  do jar_of $a; done | paste -sd:)"
+STDLIB="$(jar_of org.jetbrains.kotlin/kotlin-stdlib/$KV)"
 java -cp "$KCP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-jdk -no-stdlib -no-reflect -jvm-target 1.8 \
   -Xlambdas=class -Xsam-conversions=class -Xstring-concat=inline -nowarn \
   -classpath "$PLATFORM:$STDLIB:$W/cv8:$W/classes" -d classes \
@@ -47,6 +61,28 @@ java -cp "$KCP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-jdk -no-stdlib -n
 # 4) dex (앱 + OpenCV + Kotlin 표준 라이브러리; module-info 와 Java 9+ 판은 뺀다)
 rm -rf stdlib && mkdir stdlib && (cd stdlib && unzip -q "$STDLIB" -x "META-INF/*")
 dalvik-exchange --dex --min-sdk-version=26 --output=dex/classes.dex classes cv8 stdlib
+
+# 4b) C++ 커널 (NDK 가 있을 때). 표준 C++ 만 쓰고 libc++ 는 정적으로 넣는다 (OpenCV 의 libc++_shared 와 엮이지 않게).
+#     16 KB 페이지 기기를 위해 max-page-size=16384.
+NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-}}}"
+rm -rf native && mkdir native
+if [ -n "$NDK" ] && [ -d "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin" ]; then
+  for a in $ABIS; do
+    case "$a" in
+      arm64-v8a) T=aarch64-linux-android29 ;; armeabi-v7a) T=armv7a-linux-androideabi29 ;;
+      x86_64) T=x86_64-linux-android29 ;; x86) T=i686-linux-android29 ;; *) echo "unknown ABI $a"; exit 1 ;;
+    esac
+    mkdir -p "native/$a"
+    "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --target=$T -std=c++17 -O3 -fPIC -shared -s \
+      -static-libstdc++ -Wl,-z,max-page-size=16384 -Wl,--no-undefined \
+      "$ANDROID/core/src/main/cpp/docscan_native.cpp" -o "native/$a/libdocscan_native.so"
+    echo "native $a: $(stat -c %s native/$a/libdocscan_native.so) bytes"
+  done
+elif [ "${REQUIRE_NATIVE:-0}" = 1 ]; then
+  echo "NDK not found (REQUIRE_NATIVE=1)"; exit 1
+else
+  echo "NDK 없음: C++ 커널 없이 Kotlin 판으로 만든다"
+fi
 
 # 5) APK 조립: resources.arsc 와 .so 는 압축하지 않는다 (targetSdk 30+ / extractNativeLibs=false 요구)
 aapt package -f -F base.apk -M "$HERE/AndroidManifest.xml" -S "$HERE/res" -I "$PLATFORM"
@@ -63,14 +99,18 @@ for a in abis:
     d = os.path.join(w, "aar/jni", a)
     for so in sorted(os.listdir(d)):          # libopencv_java5.so + 의존하는 libc++_shared.so
         out.write(os.path.join(d, so), f"lib/{a}/{so}", zipfile.ZIP_STORED)
+    nd = os.path.join(w, "native", a, "libdocscan_native.so")   # C++ 커널 (있으면)
+    if os.path.exists(nd):
+        out.write(nd, f"lib/{a}/libdocscan_native.so", zipfile.ZIP_STORED)
 out.close()
 PY
 zipalign -f -p 4 unaligned.apk aligned.apk
 
 # 6) 서명 (디버그 키, 없으면 만든다)
-[ -f debug.keystore ] || keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey \
+KS="${KEYSTORE:-$W/debug.keystore}"
+[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias androiddebugkey \
   -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
-apksigner sign --v2-signing-enabled true --v3-signing-enabled true --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out docscan-plain.apk aligned.apk
+apksigner sign --v2-signing-enabled true --v3-signing-enabled true --ks "$KS" --ks-pass pass:android --key-pass pass:android --out docscan-plain.apk aligned.apk
 apksigner verify --verbose docscan-plain.apk | head -5
 aapt dump badging docscan-plain.apk | head -3
 ls -la docscan-plain.apk
