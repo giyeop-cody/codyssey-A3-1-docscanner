@@ -141,11 +141,13 @@ if [ -n "${GITHUB_ACTIONS:-}" ] && [ -f "$HERE/RELEASE_TAG" ] && command -v gh >
       printf '::error title=deploy::no git credential token; cannot create release %s\n' "$TAG"
     elif GH_TOKEN="$TOK" gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
       printf '::notice title=deploy::release %s already exists; APK artifact uploaded only\n' "$TAG"
-    elif GH_TOKEN="$TOK" gh release create "$TAG" "$W/docscan-plain.apk" --repo "$GITHUB_REPOSITORY" \
-         --title "DocScan ${TAG#v}" --generate-notes >/dev/null 2>&1; then
-      printf '::notice title=deploy::created GitHub Release %s with the APK\n' "$TAG"
     else
-      printf '::error title=deploy::gh release create %s failed (check GITHUB_TOKEN contents permission)\n' "$TAG"
+      if ERR="$(cd "$W" && GH_TOKEN="$TOK" gh release create "$TAG" docscan-plain.apk --repo "$GITHUB_REPOSITORY" \
+             --target "${GITHUB_SHA:-HEAD}" --title "DocScan ${TAG#v}" --generate-notes 2>&1)"; then
+        printf '::notice title=deploy::created GitHub Release %s with the APK\n' "$TAG"
+      else
+        printf '::error title=deploy::gh release create %s failed: %s\n' "$TAG" "$(printf '%s' "$ERR" | tr -d '\r' | tr '\n' '|' | cut -c1-300)"
+      fi
     fi
   ) || true
 fi
