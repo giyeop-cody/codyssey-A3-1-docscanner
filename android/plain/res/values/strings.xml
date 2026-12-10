@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">문서 스캐너</string>
+    <string name="take_photo">촬영</string>
+    <string name="pick_photo">갤러리</string>
+    <string name="hint">문서를 찍거나 사진을 고르세요.\n찾은 꼭짓점은 끌어서 고칠 수 있습니다.</string>
+    <string name="apply_corners">꼭짓점 적용</string>
+    <string name="mode_color">컬러</string>
+    <string name="mode_bw">흑백</string>
+    <string name="mode_raw">보정 없음</string>
+    <string name="save_jpg">JPG 저장</string>
+    <string name="save_pdf">PDF 저장</string>
+    <string name="share">공유</string>
+    <string name="working">처리 중…</string>
+    <string name="retake">다시 찍기</string>
+    <string name="cam_hint">문서를 화면에 담고 촬영을 누르세요. 누른 뒤 휴대폰을 살짝 옆으로 움직이면 L3 (시차) 펴기를 씁니다.</string>
+    <string name="hint_move">찍었습니다. 휴대폰을 살짝 옆으로 움직이세요…</string>
+    <string name="level_1">L1 원근</string>
+    <string name="level_2">L2 글줄</string>
+    <string name="level_3">L3 시차</string>
+    <string name="no_camera_perm">카메라 권한이 없습니다. 촬영을 누르면 시스템 카메라 앱으로 찍습니다.</string>
+</resources>

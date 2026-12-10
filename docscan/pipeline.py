@@ -18,8 +18,9 @@ import numpy as np
 
 from . import detect
 from .refine import refine_quad_fullres
-from .dewarp import dewarp_surface, straightness, text_lines
-from .geometry import order_points, polygon_area, validate_quad, warp
+from .dewarp import dewarp_surface, paper_outlines, straightness, text_lines
+from .boundary import upsample_mask
+from .geometry import order_points, output_size, polygon_area, validate_quad, warp
 from .preprocess import resize_max, scan_binarize, to_gray
 
 DEFAULTS = dict(blur_k=5, low=50, high=150)
@@ -43,6 +44,10 @@ class ScanResult:
     refine_info: dict = field(default_factory=dict)
     boundary_info: dict = field(default_factory=dict)
     expand_info: dict = field(default_factory=dict)
+    paper_warped: np.ndarray | None = None   # (11차) 결과 좌표의 종이 마스크 (0/1)
+    inphoto_warped: np.ndarray | None = None  # (11차) 결과 좌표에서 원래 사진 안인 곳 (0/1)
+    paper_padded: np.ndarray | None = None   # (11차) 자르기 전 여백 결과 좌표의 종이 마스크 (평가용)
+    inphoto_padded: np.ndarray | None = None
     clean: np.ndarray | None = None  # (7차) 후처리한 컬러 (그림자·배경·구김·노이즈 제거, 선명화, 여백 자르기)
     enhance_info: object = None
     steps: dict = field(default_factory=dict)  # 시각화용 중간 산출물 (작업 좌표)
@@ -128,7 +133,10 @@ def _boundary_step(image_bgr, small, s, quad, mask_small, wr):
     out, info = boundary_warp(image_bgr, quad, mfull, (wr.shape[1], wr.shape[0]), sides=sides)
     pw, _ = boundary_warp(mfull * 255, quad, mfull, (wr.shape[1], wr.shape[0]), interp=cv2.INTER_NEAREST,
                           sides=sides, border=0)
-    info.update(applied=True, iou=round(iou, 3), n_lines=n_lines, sides=list(sides), paper_w=(pw > 127).astype(np.uint8))
+    fr, _ = boundary_warp(_photo_frame(image_bgr.shape) * 255, quad, mfull, (wr.shape[1], wr.shape[0]),
+                          interp=cv2.INTER_NEAREST, sides=sides, border=0)
+    info.update(applied=True, iou=round(iou, 3), n_lines=n_lines, sides=list(sides), paper_w=(pw > 127).astype(np.uint8),
+                inphoto_w=(fr > 127).astype(np.uint8), mask_full=mfull)
     return out, info
 
 
@@ -138,6 +146,8 @@ BOUNDARY_BOW_SLACK = 0.05  # 처짐 측정 잡음 (같은 이미지 재측정 �
 # 처짐(bow, 라인마다 2차식)만 보면 물결처럼 요동치는 줄과 다단 편집의 짧은 줄은 거의 0 으로 재져 켜지지 않았다.
 DEWARP_GAIN = 1.6         # flat_err / cv_err 비
 DEWARP_MIN_GAIN = 0.4     # flat_err - cv_err (높이 1000 기준 px)
+OUTLINE_LINES = True      # (11차) 곡면 맞춤에 종이 위/아래 외곽선을 더한다
+OUTLINE_PADDED = True     # (11차) 여백을 두고 펴고 종이 외곽으로 자른다
 
 
 def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, high: int = 150,
@@ -169,6 +179,7 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
     # 출력이 너무 크면 줄인다 (긴 변 2000px)
     wr, _ = resize_max(warped, 2000)
     paper_w = _paper_in_warped(image_bgr, s, quad, steps.get("paper_mask"), wr.shape, aspect_mode)
+    inphoto_w = _inphoto_warped(image_bgr.shape, quad, wr.shape, aspect_mode)
     if level >= 2:
         wb, binfo = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
         if binfo.get("applied"):
@@ -182,21 +193,52 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
                 binfo["accepted"] = True
                 wr = wb
                 paper_w = binfo.pop("paper_w", None)
+                inphoto_w = binfo.pop("inphoto_w", None)
         binfo.pop("paper_w", None)  # 거부됐으면 버린다 (결과 기록에 큰 배열을 남기지 않음)
+        binfo.pop("inphoto_w", None)
+        bmask = binfo.pop("mask_full", None)
         res.boundary_info = binfo
     res.warped = wr
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)
     if level >= 2:
         sb = res.straight_before
-        dw, info, maps = dewarp_surface(wr, return_maps=True)
+        # (11차) 여백을 두고 편다: 종이가 사각형 밖으로 볼록하게 나간 곳의 외곽선도 보이도록.
+        # 종이 위/아래 외곽선을 글자 줄과 함께 '펴지면 곧아야 할 선'으로 맞추고, 펴진 뒤 종이 외곽으로 자른다.
+        pv = None
+        if OUTLINE_PADDED and steps.get("paper_mask") is not None:
+            mfull = bmask if (bmask is not None and res.boundary_info.get("accepted")) else \
+                upsample_mask((steps["paper_mask"] > 0).astype(np.uint8), image_bgr.shape)
+            pv = _padded_views(image_bgr, quad, wr.shape, aspect_mode, mfull,
+                               res.boundary_info.get("sides") if res.boundary_info.get("accepted") else None)
+        if pv is not None:
+            outl = paper_outlines(pv["paper"], pv["inphoto"]) if OUTLINE_LINES else None
+            res.paper_padded, res.inphoto_padded = pv["paper"], pv["inphoto"]
+            H0, W0 = wr.shape[:2]
+            lim = CROP_MAX * min(W0, H0)
+            box = (pv["pad"] - lim, pv["pad"] - lim, pv["pad"] + W0 - 1 + lim, pv["pad"] + H0 - 1 + lim)
+            dw, info, maps = dewarp_surface(pv["img"], return_maps=True, outlines=outl, line_region=pv["region"],
+                                            keep_box=box)
+        else:
+            dw, info, maps = dewarp_surface(wr, return_maps=True)
         if info.get("applied"):
-            b2 = scan_binarize(dw)
-            after = straightness(b2)
             k = 1000.0 / wr.shape[0]
             e1, e0 = info["cv_err"] * k, info["flat_err"] * k
             # (10차) 보지 않은 라인에서 곧기가 확실히 나아지면 채택 (자기 채점이 아님).
             cv_ok = e0 >= DEWARP_GAIN * e1 and e0 - e1 >= DEWARP_MIN_GAIN
+            if pv is not None:
+                # 여백 영상 맵과 원본 읽기 맵을 합쳐 원본에서 한 번만 읽고, 펴진 종이 외곽으로 자른다.
+                mx = cv2.remap(pv["mx"], maps[0], maps[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                my = cv2.remap(pv["my"], maps[0], maps[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                pd = cv2.remap(pv["paper"], maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT)
+                ipd = cv2.remap(pv["inphoto"], maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT)
+                full = (pd, ipd)
+                y0, y1, x0, x1 = _paper_crop(pd, ipd, pv["pad"], wr.shape, info)
+                dw = cv2.remap(image_bgr, mx[y0:y1, x0:x1], my[y0:y1, x0:x1], cv2.INTER_LINEAR,
+                               borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
+                pd, ipd = pd[y0:y1, x0:x1], ipd[y0:y1, x0:x1]
+            b2 = scan_binarize(dw)
+            after = straightness(b2)
             # 예전 기준: 처짐이 크고 (straight_thr) 펴서 줄어들면 채택.
             bow_ok = (sb["bow"] is not None and sb["bow"] > straight_thr
                       and after["bow"] is not None and after["bow"] < sb["bow"])
@@ -206,16 +248,156 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
             info["accepted"] = bool(cv_ok or bow_ok)
             if info["accepted"]:
                 res.warped, binary = dw, b2
-                if paper_w is not None:
-                    paper_w = cv2.remap(paper_w, maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_REPLICATE)
+                if pv is not None:
+                    paper_w, inphoto_w = pd, ipd
+                    res.paper_padded, res.inphoto_padded = full
+                else:
+                    if paper_w is not None:
+                        paper_w = cv2.remap(paper_w, maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_REPLICATE)
+                    if inphoto_w is not None:
+                        inphoto_w = cv2.remap(inphoto_w, maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT)
         res.dewarp_info = info
     res.straight_after = straightness(binary)
     res.scan = binary
+    res.paper_warped, res.inphoto_warped = paper_w, inphoto_w
     if enhance_output and level >= 1:
         # 판정(처짐 등)은 위의 이진화로 끝났다. 출력만 후처리한다.
         from .enhance import enhance
         res.clean, res.scan, res.enhance_info = enhance(res.warped, paper_mask=paper_w)
     return res
+
+
+MV_BOW_OK = 1.0   # (12차 보완) 이 아래면 '곧다' (휜 것으로 보는 기준 2.0 의 절반)
+
+
+def sharpest(frames) -> int:
+    """(12차) 가장 선명한 프레임 번호 (라플라시안 분산, 가운데 절반에서 고른다: 앞뒤 프레임이 모두 있게)."""
+    n = len(frames)
+    lo, hi = n // 4, max(n // 4 + 1, n - n // 4)
+    def sharp(f):
+        g = to_gray(resize_max(f, 800)[0])
+        return float(cv2.Laplacian(g, cv2.CV_64F).var())
+    return max(range(lo, hi), key=lambda i: sharp(frames[i]))
+
+
+def scan_multiview(frames, ref: int | None = None, enhance_output: bool = True, focal=None, quad=None,
+                   **kw) -> ScanResult:
+    """(12차) Level 3: 기준 프레임을 Level 2 로 스캔한 뒤, 앞뒤 프레임의 시차로 잰 3차원 곡면으로 다시 편다.
+
+    시차가 없거나(카메라가 안 움직임) 품질 관문을 못 넘거나, 펴진 결과의 글줄이 Level 2 보다 더 휘었으면
+    Level 2 결과를 그대로 쓴다. res.dewarp_info["multiview"] 에 판단 근거를 남긴다.
+    quad: 기준 프레임의 꼭짓점을 직접 줄 때 (앱에서 손으로 고친 꼭짓점). 없으면 Level 2 검출 결과를 쓴다.
+    """
+    from .multiview import multiview_dewarp
+    ref = sharpest(frames) if ref is None else ref
+    res = scan(frames[ref], level=2, enhance_output=False, **kw)
+    res.level = 3
+    mv = {"ref": ref, "frames": len(frames)}
+    q = quad if quad is not None else (res.quad if res.valid else None)
+    if q is not None and len(frames) >= 2:
+        out, info, _ = multiview_dewarp(frames, ref, order_points(np.asarray(q, np.float32)), focal=focal,
+                                        return_maps=True)
+        mv.update(info)
+        if out is not None and info.get("ok"):
+            b3 = scan_binarize(out)
+            s3, s2 = straightness(b3), res.straight_after
+            bow3, bow2 = s3.get("bow"), s2.get("bow")
+            # 글줄이 없으면(그림·표) 비교 없이 채택. 있으면 Level 2 보다 1.2 배 넘게 휘지 않거나, 이미 곧아야(MV_BOW_OK) 한다.
+            # (12차 보완) Level 2 는 글줄 곧기 자체를 맞추므로 휨 비교에서는 늘 이긴다: 정답 오차가 Level 3 이 훨씬 작은
+            # 장면(wave_x: 5.43 -> 1.37)도 1.2 배 규칙만으로는 버려졌다. 휨은 실패(크게 휜 결과)를 거르는 데만 쓴다.
+            mv["bow_L2"], mv["bow_L3"] = bow2, bow3
+            mv["accepted"] = bool(bow3 is None or bow2 is None or bow3 <= max(1.2 * bow2 + 0.1, MV_BOW_OK))
+            if mv["accepted"]:
+                res.warped, res.scan, res.straight_after = out, b3, s3
+                res.paper_warped = res.inphoto_warped = None
+        else:
+            mv["accepted"] = False
+    else:
+        mv["accepted"] = False
+        mv["reason"] = "no valid quad" if len(frames) >= 2 else "single frame"
+    res.dewarp_info = dict(res.dewarp_info, multiview=mv)
+    if enhance_output:
+        from .enhance import enhance
+        res.clean, res.scan, res.enhance_info = enhance(res.warped, paper_mask=res.paper_warped)
+    return res
+
+
+OUTLINE_PAD = 0.06   # (11차) 여백 (결과 긴 변 비율)
+CROP_MAX = 0.12      # 펴진 종이 외곽으로 자를 때 원래 테두리에서 이보다 멀리(짧은 변 비율) 옮기지 않는다
+
+
+def _padded_views(image_bgr, quad, wr_shape, aspect_mode, mask_full, boundary_sides=None, pad_ratio=OUTLINE_PAD):
+    """결과 좌표 바깥에 여백 pad 를 둔 영상·종이 마스크·사진 안 마스크와, 각 픽셀이 원본에서 읽는 좌표 (mx, my)."""
+    H, W = wr_shape[:2]
+    pad = int(round(pad_ratio * max(W, H)))
+    if boundary_sides is not None:
+        from .boundary import boundary_maps
+        mx, my, _ = boundary_maps(image_bgr.shape, quad, mask_full, (W, H), sides=boundary_sides, out_pad=pad)
+    else:
+        w0, h0 = output_size(order_points(quad), image_bgr.shape, aspect_mode)
+        dst = np.array([[0, 0], [w0 - 1, 0], [w0 - 1, h0 - 1], [0, h0 - 1]], np.float32)
+        Hinv = np.linalg.inv(cv2.getPerspectiveTransform(order_points(quad).astype(np.float32), dst))
+        u, v = np.meshgrid(np.arange(-pad, W + pad, dtype=np.float64), np.arange(-pad, H + pad, dtype=np.float64))
+        xw, yw = (u + 0.5) * w0 / W - 0.5, (v + 0.5) * h0 / H - 0.5
+        den = Hinv[2, 0] * xw + Hinv[2, 1] * yw + Hinv[2, 2]
+        mx = ((Hinv[0, 0] * xw + Hinv[0, 1] * yw + Hinv[0, 2]) / den).astype(np.float32)
+        my = ((Hinv[1, 0] * xw + Hinv[1, 1] * yw + Hinv[1, 2]) / den).astype(np.float32)
+    img = cv2.remap(image_bgr, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
+    paper = cv2.remap(mask_full.astype(np.uint8), mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    inphoto = cv2.remap(_photo_frame(image_bgr.shape), mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT,
+                        borderValue=0)
+    # 글자 줄은 원래 결과 영역 또는 종이 위에서만 찾는다 (여백의 배경 무늬, 옆 페이지 글자 제외)
+    region = paper.copy()
+    region[pad:pad + H, pad:pad + W] = 1
+    return {"img": img, "paper": paper, "inphoto": inphoto, "region": region, "mx": mx, "my": my, "pad": pad}
+
+
+def _paper_crop(paper, inphoto, pad, wr_shape, info):
+    """펴진 여백 영상에서 자를 범위. 변마다 종이 외곽(가운데 60% 구간의 중앙값)이 보이면 그곳, 아니면 원래 테두리."""
+    H, W = wr_shape[:2]
+    Hp, Wp = paper.shape
+    lim = CROP_MAX * min(W, H)
+    box = {"top": pad, "bottom": pad + H, "left": pad, "right": pad + W}
+    how = {}
+    for which in box:
+        P, V = (paper, inphoto) if which in ("top", "bottom") else (paper.T, inphoto.T)
+        n = P.shape[1]
+        vals = []
+        for x in range(int(0.2 * n), int(0.8 * n), 4):
+            col = np.flatnonzero(P[:, x] > 0)
+            if not len(col):
+                continue
+            first = which in ("top", "left")
+            y = int(col[0]) if first else int(col[-1]) + 1
+            q = y - 3 if first else y + 2
+            if 2 <= y <= P.shape[0] - 2 and 0 <= q < P.shape[0] and V[q, x] > 0:
+                vals.append(y)
+        if len(vals) >= 0.3 * (0.6 * n / 4):
+            y = float(np.median(vals))
+            if abs(y - box[which]) <= lim:
+                box[which] = int(round(y))
+                how[which] = "outline"
+                continue
+        how[which] = "frame"
+    info["crop"] = how
+    y0, y1 = max(0, box["top"]), min(Hp, box["bottom"])
+    x0, x1 = max(0, box["left"]), min(Wp, box["right"])
+    return y0, y1, x0, x1
+
+
+def _photo_frame(shape, margin: int = 3) -> np.ndarray:
+    f = np.zeros(shape[:2], np.uint8)
+    f[margin:-margin, margin:-margin] = 1
+    return f
+
+
+def _inphoto_warped(image_shape, quad, shape, aspect_mode):
+    """펴진 결과 좌표에서 '원래 사진 안'인 곳 (1). 사진 테두리 3px 은 밖으로 본다."""
+    fr = _photo_frame(image_shape)
+    fw, _ = warp(fr * 255, quad, size=output_size(order_points(quad), image_shape, aspect_mode),
+                 interp=cv2.INTER_NEAREST, border=0)
+    fw = cv2.resize(fw, (shape[1], shape[0]), interpolation=cv2.INTER_NEAREST)
+    return (fw > 127).astype(np.uint8)
 
 
 def _paper_in_warped(image_bgr, s, quad, mask_small, shape, aspect_mode):

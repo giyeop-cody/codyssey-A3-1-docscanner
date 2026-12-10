@@ -485,3 +485,65 @@ def test_enhance_graphic_page_keeps_color_regions():
     lab_out = cv2.cvtColor(clean, cv2.COLOR_BGR2LAB).astype(float)
     assert np.abs(lab_out[100, 60, 1:] - lab_in[100, 60, 1:]).max() < 15     # 바탕 색이 유지된다
     assert np.abs(lab_out[210, 250, 1:] - lab_in[210, 250, 1:]).max() < 15
+
+
+def test_cubic_sheet_identity_and_recovery():
+    """(11차) 3차 곡면: θ = 0 이면 항등 맵, 3차원으로 휜 페이지의 줄에서 휨(α, β)을 되찾는다."""
+    from docscan.cubic_sheet import Sheet, fit_sheet, invert, sheet_maps
+    shape = (600, 450)
+    mx, my = sheet_maps(np.zeros(7), shape)
+    u, v = np.meshgrid(np.arange(450), np.arange(600))
+    assert np.abs(mx - u).max() < 1e-3 and np.abs(my - v).max() < 1e-3
+    th = np.array([0, 0, 0, 0, 0, 0.05, -0.55])            # 오른쪽이 말린 페이지
+    sh = Sheet(shape)
+    lines = []
+    for Y in np.linspace(-240, 240, 14):
+        X = np.linspace(-200, 200, 60)
+        x, y = sh.project(th, X, np.full_like(X, Y))
+        lines.append((x, y))
+    tf, _ = fit_sheet(lines, shape)
+    assert abs(tf[6] - th[6]) < 0.1 and abs(tf[5] - th[5]) < 0.1
+    # 되돌린 페이지 좌표에서 줄이 수평이다
+    X, Y = invert(sh, tf, lines[3][0], lines[3][1])
+    assert np.ptp(Y) < 1.0
+
+
+def test_multiview_bundle_and_flatten():
+    """(12차) 휜 종이 위 점을 움직이는 카메라 4대로 투영 -> 번들 조정이 깊이를 되찾고, 원기둥 격자를 펴면 호 길이가 나온다."""
+    import docscan.multiview as mv
+    rng = np.random.default_rng(1)
+    shape = (900, 700)
+    K = mv.intrinsics(shape)
+    # 원기둥 면: 깊이 Z = 1 - 0.08 cos(pi x)  (카메라 좌표, 기준 카메라 = 원점)
+    N = 300
+    X = rng.uniform(-0.25, 0.25, N); Y = rng.uniform(-0.3, 0.3, N)
+    Z = 1.0 - 0.08 * np.cos(np.pi * X / 0.5)
+    P = np.stack([X, Y, Z], 1)
+    def proj(R, t):
+        Q = P @ R.T + t
+        return np.stack([K[0, 0] * Q[:, 0] / Q[:, 2] + K[0, 2], K[1, 1] * Q[:, 1] / Q[:, 2] + K[1, 2]], 1)
+    x = proj(np.eye(3), np.zeros(3))
+    obs = []
+    for k in range(4):
+        a = 2 * np.pi * k / 4
+        t = 0.03 * np.array([np.cos(a), np.sin(a), 0.2])
+        R = mv._rod(rng.normal(0, 0.02, 3))
+        obs.append(proj(R, t) + rng.normal(0, 0.2, (N, 2)))
+    par = mv.plane_parallax(x, obs)
+    assert max(par) > mv.MIN_PARALLAX
+    best = mv.reconstruct(x, obs, K)
+    Ze = 1.0 / best[0]
+    Z = Z[best[4]]
+    assert np.corrcoef(Ze, Z)[0, 1] > 0.98
+    assert best[3]["ba_rms"] < 0.5
+    # 펼치기: 반원기둥 (반지름 1, 호 길이 pi) 격자
+    gr, gc = 8, 25
+    th = np.linspace(0, np.pi, gc)
+    yy = np.linspace(0, 2, gr)
+    T, Yg = np.meshgrid(th, yy)
+    P3 = np.stack([np.cos(T), Yg, np.sin(T)], -1).reshape(-1, 3)
+    q, strain = mv.flatten(P3, gr, gc)
+    g = q.reshape(gr, gc, 2)
+    width = np.linalg.norm(g[:, -1] - g[:, 0], axis=1).mean()
+    assert strain < 0.01
+    assert abs(width - np.pi) / np.pi < 0.02

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- androidx 없이 플랫폼 테마만 쓴다 -->
+    <style name="Theme.DocScan" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#2F5D8A</item>
+        <item name="android:colorAccent">#E0533D</item>
+    </style>
+</resources>
