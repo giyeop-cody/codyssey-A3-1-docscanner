@@ -7,6 +7,7 @@ import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -154,6 +155,96 @@ class ColorTest {
         val v = ArrayList<Float>()
         for (y in 150 until 400) for (x in 150 until 700) v.add(g[y * r.clean.cols() + x].u().toFloat())
         assertTrue(Stats.percentile(v.toFloatArray(), 99.0) > 240, "white text vanished")
+    }
+
+    /** 실사진(공부방 시간표) 의 구조: 굵은 색 제목, 민트 머리줄과 분홍 칸이 있는 표, 왼쪽에서 들어온 손 그림자. */
+    private fun shadowedTablePage(): Mat {
+        val img = blank(1000, 1200, 248)
+        Imgproc.putText(img, "SUMMER CLASS", Point(250.0, 250.0), Imgproc.FONT_HERSHEY_SIMPLEX, 3.4,
+            Scalar(200.0, 120.0, 40.0), 15, Imgproc.LINE_AA)
+        for (i in 0 until 4) {   // ㅂ·ㅁ 같은 막힌 글자 (굵은 획의 사각형)
+            val x = 130 + i * 70
+            fill(img, 150, 240, x, x + 50, 200, 120, 40)
+            fill(img, 168, 222, x + 14, x + 36, 248, 248, 248)
+        }
+        Imgproc.putText(img, " timetable 2026 ", Point(330.0, 330.0), Imgproc.FONT_HERSHEY_SIMPLEX, 1.1,
+            Scalar(40.0, 40.0, 40.0), 2, Imgproc.LINE_AA)
+        fill(img, 420, 500, 200, 1000, 225, 240, 238)   // 연한 민트 머리줄
+        fill(img, 540, 640, 200, 1000, 215, 205, 240)   // 분홍 칸
+        for (y in listOf(420, 500, 540, 640, 720, 800))
+            Imgproc.line(img, Point(200.0, y.toDouble()), Point(1000.0, y.toDouble()), Scalar(60.0, 60.0, 60.0), 3)
+        for (x in listOf(200, 600, 1000))
+            Imgproc.line(img, Point(x.toDouble(), 420.0), Point(x.toDouble(), 800.0), Scalar(60.0, 60.0, 60.0), 3)
+        Imgproc.putText(img, "season 07:00", Point(240.0, 600.0), Imgproc.FONT_HERSHEY_SIMPLEX, 1.0, Scalar(40.0, 20.0, 90.0), 2, Imgproc.LINE_AA)
+        Imgproc.putText(img, "23:00", Point(700.0, 600.0), Imgproc.FONT_HERSHEY_SIMPLEX, 1.0, Scalar(40.0, 20.0, 90.0), 2, Imgproc.LINE_AA)
+        for (y in listOf(690, 770, 870, 920))
+            Imgproc.putText(img, "row text 11:00 - 22:00", Point(240.0, y.toDouble()), Imgproc.FONT_HERSHEY_SIMPLEX, 1.0,
+                Scalar(30.0, 30.0, 30.0), 2, Imgproc.LINE_AA)
+        val px = MatIO.bytes(img)
+        val w = 1200
+        for (y in 0 until 1000) for (x in 0 until w) {   // 왼쪽 가장자리에서 들어온 손
+            val sh = exp(-(((x - 60) / 300.0) * ((x - 60) / 300.0) + ((y - 600) / 380.0) * ((y - 600) / 380.0)))
+            val f = 1 - 0.5 * sh
+            val i = 3 * (y * w + x)
+            for (c in 0 until 3) px[i + c] = (px[i + c].u() * f).toInt().coerceIn(0, 255).toByte()
+        }
+        return MatIO.u8(px, 1000, w, 3)
+    }
+
+    /** (12차) 굵은 색 제목은 면이 아니다. 면으로 인정하면 조명이 글자를 삼켜 속이 비고 회색 테두리만 남는다. */
+    @Test fun coloredTitleIsNotHollowedByFillDetection() {
+        val img = shadowedTablePage()
+        val r = Enhance.enhance(img, null, crop = false)
+        val gIn = gray(img); val gOut = gray(r.clean)
+        val w = img.cols()
+        var inkIn = 0; var inkOut = 0; var mid = 0; var cnt = 0
+        for (y in 120 until 260) for (x in 120 until 1150) {
+            val a = gIn[y * w + x].u(); val b = gOut[y * w + x].u()
+            if (a < 128) inkIn++
+            if (b < 128) inkOut++
+            if (b > 128 && b < 235) mid++
+            cnt++
+        }
+        assertTrue(inkIn > 500, "title ink $inkIn")
+        assertTrue(inkOut >= 0.9 * inkIn, "title erased: $inkOut / $inkIn")
+        assertTrue(mid.toDouble() / cnt < 0.03, "gray/colour halo around the title: ${"%.3f".format(mid.toDouble() / cnt)}")
+    }
+
+    /** (12차) 손·머리카락 그림자는 표 줄 안의 종이를 어둡게 해도 면이 아니다. 얼룩 없이 흰 종이가 되고 분홍 칸은 분홍으로 남는다. */
+    @Test fun handShadowOnTableAndMarginLeavesNoPatches() {
+        val img = shadowedTablePage()
+        val r = Enhance.enhance(img, null, crop = false)
+        val gIn = gray(img); val gOut = gray(r.clean)
+        val c = MatIO.bytes(r.clean)
+        val w = img.cols()
+        // 그림자가 든 표 안 흰 칸과 표 밖 여백: 글자 근처(15px)를 빼고는 흰 종이. 칠해진 두 줄은 제외.
+        fun far(y: Int, x: Int): Boolean {
+            val inTable = y in 400 until 820 && x in 180 until 1020
+            val inMargin = y in 100 until 380 && x in 150 until 1100
+            if (!inTable && !inMargin) return false
+            if (y in 410 until 510 && x in 190 until 1010) return false
+            if (y in 530 until 650 && x in 190 until 1010) return false
+            for (dy in -7..7) for (dx in -7..7) {
+                val yy = y + dy; val xx = x + dx
+                if (yy < 0 || yy >= 1000 || xx < 0 || xx >= w) continue
+                if (gIn[yy * w + xx].u() < 140) return false
+            }
+            return true
+        }
+        var leftSum = 0.0; var leftN = 0; var marginSum = 0.0; var marginN = 0
+        for (y in 420 until 800) for (x in 205 until 590) if (far(y, x)) { leftSum += gOut[y * w + x].u(); leftN++ }
+        for (y in 560 until 800) for (x in 20 until 195) if (far(y, x)) { marginSum += gOut[y * w + x].u(); marginN++ }
+        val left = if (leftN > 0) leftSum / leftN else 0.0
+        val margin = if (marginN > 0) marginSum / marginN else 0.0
+        assertTrue(leftN > 0 && left > 240, "shadowed paper inside the table left gray patches: $left")
+        assertTrue(marginN > 0 && margin > 240, "margin shadow remained: $margin")
+        var bSum = 0.0; var rSum = 0.0; var pn = 0
+        for (y in 560 until 630) for (x in 230 until 990) {
+            val i = 3 * (y * w + x)
+            if (minOf(c[i].u(), c[i + 1].u(), c[i + 2].u()) > 120) { bSum += c[i].u(); rSum += c[i + 2].u(); pn++ }
+        }
+        assertTrue(pn > 0 && bSum / pn - rSum / pn > 20, "pink cell lost its colour: B ${bSum / max(pn, 1)} R ${rSum / max(pn, 1)}")
+        assertTrue(r.info.fillFrac > 0.05, "fill frac ${r.info.fillFrac}")
     }
 
 }
