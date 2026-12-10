@@ -253,7 +253,12 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
   OUT="$(mktemp)"
   "$JAVACMD" "$@" > "$OUT" 2>&1
   RC=$?
-  cat "$OUT"
+  # 성공한 빌드는 끝부분만 보여 준다. 전체를 출력하면 수천 줄이 로그를 밀어 실제 오류를 가린다.
+  if [ "$RC" -eq 0 ]; then
+    tail -n 40 "$OUT"
+  else
+    cat "$OUT"
+  fi
   if [ "$RC" -ne 0 ]; then
     # Escape %, CR, LF for workflow commands, keep the tail (errors are at the end).
     TAIL="$(tail -n 80 "$OUT" | sed 's/%/%25/g' | awk 'BEGIN{ORS=""} {print $0 "%0D%0A"}')"
