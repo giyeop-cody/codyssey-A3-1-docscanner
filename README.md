@@ -1561,6 +1561,28 @@ $$e_{\text{flat}} = \operatorname{mean}_j \operatorname{median}_i |y_{ij} - \ope
 
 빌드: Android Studio(Ladybug 이상)에서 `android/` 열기 → SDK 35 · JDK 17 → 실행. Android Gradle 플러그인 8.7.3, Kotlin 2.0.21, Gradle 8.14.3 (래퍼 포함). `:app` 모듈은 SDK 가 있을 때만 포함되므로, SDK 가 없는 PC 에서도 `:core`, `:verify` 는 빌드된다.
 
+### 20.4b APK 직접 빌드 (`android/plain`, AGP·androidx 없이)
+
+Google Maven 이 막힌 환경에서도 APK 를 만들 수 있도록, 같은 앱을 **플랫폼 API 만 쓰는 판**으로 따로 두고 손으로 빌드한다. 코어(`android/core`)와 꼭짓점 편집 뷰(`QuadEditView.kt`)는 그대로 공유하고, 화면 코드 세 개만 바꾼다.
+
+| androidx 판 (`app/`) | plain 판 (`plain/`) |
+|---|---|
+| AppCompatActivity, ActivityResult API | `android.app.Activity` + `startActivityForResult` (ACTION_IMAGE_CAPTURE, ACTION_GET_CONTENT) |
+| 코루틴 (lifecycleScope) | 단일 스레드 실행기 + `runOnUiThread` |
+| FileProvider | `CacheProvider` (cache/capture, cache/share 아래 파일만 내주는 작은 ContentProvider) |
+| ImageDecoder (API 28) | BitmapFactory(inSampleSize) + ExifInterface(경로) 회전 |
+| AppCompat 테마 | `android:Theme.Material.Light.NoActionBar` |
+
+빌드 순서 (`android/plain/build_apk.sh`, Ubuntu 패키지 `aapt apksigner zipalign dalvik-exchange android-sdk-platform-23` + Maven Central):
+
+1. OpenCV 5.1.0 AAR·소스를 Maven Central 에서 받는다. AAR 의 `classes.jar` 는 Java 17 바이트코드라 dx 가 못 읽으므로, **Java 소스를 Java 8 로 다시 컴파일**한다 (184 클래스, invokedynamic 없음).
+2. `aapt` 로 R.java 생성 → javac.
+3. Kotlin 2.0.21 컴파일러(Gradle 캐시의 embeddable)로 코어 + 화면을 `-jvm-target 1.8 -Xlambdas=class -Xsam-conversions=class` 로 컴파일한다. dx 는 람다의 invokedynamic 을 못 다루기 때문이다. 클래스패스는 API 23 `android.jar` (API 29 상수는 문자열로 직접 적음).
+4. `dalvik-exchange` 로 앱 + OpenCV + kotlin-stdlib 를 하나의 classes.dex 로 만든다 (3.2 MB).
+5. `aapt package` 로 리소스를 묶고, `resources.arsc` 와 `lib/<abi>/libopencv_java5.so` 는 압축하지 않고 넣는다 (targetSdk 30 이상·`extractNativeLibs=false` 조건). `zipalign -p 4` → 디버그 키로 `apksigner` 서명.
+
+결과: minSdk 29 (Android 10), targetSdk 34. arm64 전용 34 MB, `ABIS="arm64-v8a armeabi-v7a x86_64"` 이면 129 MB. **한계**: 에뮬레이터 시스템 이미지도 Google 저장소에 있어서 실행해 보지는 못했다. 빌드·dex 변환·서명 검증(`apksigner verify`, `aapt dump badging`)까지만 확인했다. 디버그 키 서명이라 설치할 때 '출처를 알 수 없는 앱' 허용이 필요하다.
+
 ### 20.5 다음 단계 (아직 옮기지 않은 것)
 
 | 단계 | 내용 | Python |
