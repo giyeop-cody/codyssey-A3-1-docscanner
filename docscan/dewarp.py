@@ -362,6 +362,89 @@ def paper_outlines(paper: np.ndarray, inphoto: np.ndarray | None = None, step: i
     return out
 
 
+CUBIC_SHEET = True     # (11차) 3차 곡면(cubic sheet, page_dewarp) 모델도 맞추고 교차검증 오차로 고른다
+CUBIC_PREFER = 1.15    # 3차 곡면 오차가 2D 곡면의 이 배 이하면 3차 곡면 (가로 눌림까지 펴고, 전역 모델이라 여백에서 안정적)
+CUBIC_FOLDS = 3
+
+
+CUBIC_TILT_MAX = 0.12  # 가로축 기울기(rx) 한도. 사각형으로 원근을 이미 바로잡았으므로 크게 남을 수 없다.
+                       # 크게 맞춰지면 접힌 전단지를 위아래 폭이 다른 사다리꼴로 '펴서' 모서리가 잘렸다 (d09: rx -0.23)
+CUBIC_LOSS = 0.005     # 페이지 영역이 3차 곡면 출력 밖으로 이 비율 넘게 밀려나면 3차 곡면을 쓰지 않는다
+
+
+def _cubic_loss(th, shape, region, keep_box=None):
+    """페이지 영역(여백 영상이면 line_region = 원래 결과 영역 ∪ 종이, 아니면 영상 안쪽 98%)이 남는 상자
+    (keep_box = 파이프라인이 마지막에 자를 수 있는 가장 넓은 범위, 없으면 출력 전체) 밖으로 나가는 비율."""
+    from .cubic_sheet import sheet_forward
+    h, w = shape[:2]
+    if region is None:
+        region = np.zeros((h, w), np.uint8)
+        region[int(.01 * h):int(.99 * h), int(.01 * w):int(.99 * w)] = 1
+    ys, xs = np.nonzero(region[::8, ::8])
+    if not len(xs):
+        return 0.0
+    u, v = sheet_forward(th, shape, xs * 8.0, ys * 8.0)
+    x0, y0, x1, y1 = keep_box if keep_box is not None else (0, 0, w - 1, h - 1)
+    out = (u < x0) | (u > x1) | (v < y0) | (v > y1)
+    return float(out.mean())
+
+
+def _choose_cubic(shape, lines, maps, info, region=None, keep_box=None):
+    """2D 곡면 / 3차 곡면 / 3차 곡면 + 남은 휨을 2D 곡면 중 줄 단위 교차검증 오차가 작은 쪽.
+
+    3차 곡면은 전역 모델(변수 6개)이라 책의 휨과 가로 눌림은 펴지만, 물결·접힘 같은 국소 휨은 못 따른다.
+    그래서 3차 곡면으로 편 좌표로 줄을 옮긴 뒤 남은 휨을 2D 곡면으로 한 번 더 맞춘 것도 후보로 둔다.
+    3차 곡면이 들어간 후보는 가로 눌림까지 펴므로, 오차가 2D 곡면의 CUBIC_PREFER 배 이하면 고른다."""
+    from .cubic_sheet import fit_sheet, fit_sheet_cv, sheet_forward, sheet_maps
+    h, w = shape[:2]
+    th, _ = fit_sheet(lines, shape)
+    if th is None:
+        return maps
+    e_c = fit_sheet_cv(lines, shape, folds=CUBIC_FOLDS, th_full=th)
+    moved = []
+    for xs, ys in lines:
+        u, v = sheet_forward(th, shape, xs, ys)
+        moved.append((u, v))
+    fs = fit_surface_cv(moved, (w, h))
+    e_cs = None if fs is None else fs[2]
+    info["cubic"] = {"cv_err": None if e_c is None else round(e_c, 3),
+                     "cubic_surface_cv_err": None if e_cs is None else round(e_cs, 3),
+                     "theta": [round(float(t), 4) for t in th]}
+    e_s = info["cv_err"]
+    cands = [("surface", e_s)]
+    # 3차 곡면 자체가 맞지 않으면 (오차가 2D 곡면보다 확실히 크거나 회전이 한도에 걸림) 둘 다 후보에서 뺀다.
+    # 교차검증은 줄의 곧기만 보므로, 잘못 맞춘 3차 곡면이 만든 가로 왜곡·기울어짐을 뒤의 2D 곡면이 가려 버린다
+    # (d13: 3차 곡면 단독 6.45 vs 2D 2.15 인데 3차+2D 1.95 로 골라져 페이지가 사다리꼴로 기울었다).
+    from .cubic_sheet import ROT_MAX
+    ok = (e_c is not None and e_c <= CUBIC_PREFER * e_s and float(np.abs(th[:3]).max()) < 0.9 * ROT_MAX
+          and abs(float(th[0])) < CUBIC_TILT_MAX)
+    if ok:
+        # 호 길이로 늘린 페이지나 회전 보정이 페이지 일부를 출력 밖으로 밀어내면 잘린다 (d09 오른쪽 위 '40% OFF').
+        loss = _cubic_loss(th, shape, region, keep_box)
+        info["cubic"]["loss"] = round(loss, 4)
+        ok = loss <= CUBIC_LOSS
+    info["cubic"]["ok"] = bool(ok)
+    if ok:
+        cands.append(("cubic", e_c / CUBIC_PREFER))
+        if e_cs is not None:
+            cands.append(("cubic+surface", e_cs / CUBIC_PREFER))
+    best = min(cands, key=lambda t: t[1])[0]
+    if best == "surface":
+        return maps
+    cmx, cmy = sheet_maps(th, shape)
+    info.update(surface_cv_err=e_s)
+    if best == "cubic":
+        info.update(method="cubic", cv_err=round(e_c, 3))
+        return cmx, cmy
+    m2, more = surface_dewarp_maps(shape, moved)
+    if m2 is None:
+        info.update(method="cubic", cv_err=round(e_c, 3))
+        return cmx, cmy
+    info.update(method="cubic+surface", cv_err=round(e_cs, 3), residual_model=more.get("model"))
+    return (cv2.remap(cmx, m2[0], m2[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE),
+            cv2.remap(cmy, m2[0], m2[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))
+
+
 FLOW_REJECT = True     # (11차) 곡면 펴기 전에, 다른 줄들의 흐름을 잇지 않는 줄을 버린다
 FLOW_OUTLIER = 3.0     # 나머지 줄로 맞춘 곡면에서 벗어난 정도가 중앙값의 이 배를 넘는 줄은 버린다
 FLOW_MIN_PX = 0.004    # (높이 비율) 이보다 작게 벗어나면 버리지 않는다
@@ -396,9 +479,10 @@ def reject_flow_outliers(lines, shape, min_keep: int = 4, witnesses=None):
 
 
 def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_LINEAR, return_maps: bool = False,
-                   outlines: list | None = None, line_region: np.ndarray | None = None):
+                   outlines: list | None = None, line_region: np.ndarray | None = None, keep_box=None):
     """2D 곡면 dewarp. 라인이 부족하면 원본을 그대로 돌려준다. 반환: (dewarped, info)
 
+    keep_box: (11차) 결과를 마지막에 자를 수 있는 가장 넓은 범위 (x0, y0, x1, y1). 3차 곡면이 페이지를 이 밖으로 밀면 쓰지 않는다.
     outlines: (11차) 종이 위/아래 외곽선 [(xs, ys)]. 글자 줄과 함께 '펴지면 곧아야 할 선'으로 맞춘다.
               글자 줄만 쓰면 여백(글자 없는 곳)의 곡면은 외삽이라 휜 종이 가장자리를 따르지 못한다.
     """
@@ -421,6 +505,8 @@ def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_
         info["reason"] = "fit_failed"
         return (warped_bgr, info, None) if return_maps else (warped_bgr, info)
     info.update(more)
+    if CUBIC_SHEET:
+        maps = _choose_cubic(warped_bgr.shape, lines, maps, info, line_region, keep_box)
     out = cv2.remap(warped_bgr, maps[0], maps[1], interp, borderMode=cv2.BORDER_REPLICATE)
     info.update(applied=True, max_delta=float(np.abs(maps[1] - np.arange(maps[1].shape[0])[:, None]).max()))
     if return_maps:

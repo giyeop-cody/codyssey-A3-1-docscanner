@@ -214,7 +214,11 @@ def scan(image_bgr: np.ndarray, level: int = 2, blur_k: int = 5, low: int = 50, 
         if pv is not None:
             outl = paper_outlines(pv["paper"], pv["inphoto"]) if OUTLINE_LINES else None
             res.paper_padded, res.inphoto_padded = pv["paper"], pv["inphoto"]
-            dw, info, maps = dewarp_surface(pv["img"], return_maps=True, outlines=outl, line_region=pv["region"])
+            H0, W0 = wr.shape[:2]
+            lim = CROP_MAX * min(W0, H0)
+            box = (pv["pad"] - lim, pv["pad"] - lim, pv["pad"] + W0 - 1 + lim, pv["pad"] + H0 - 1 + lim)
+            dw, info, maps = dewarp_surface(pv["img"], return_maps=True, outlines=outl, line_region=pv["region"],
+                                            keep_box=box)
         else:
             dw, info, maps = dewarp_surface(wr, return_maps=True)
         if info.get("applied"):
