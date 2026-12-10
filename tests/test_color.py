@@ -99,3 +99,63 @@ def test_shaded_box_with_white_text_keeps_both():
     lum = _gray(clean)[150:400, 150:700]
     assert 180 < np.median(lum) < 230, "회색 상자가 하얗게 날아갔다"
     assert np.percentile(lum, 99) > 240, "상자 안 흰 글자가 사라졌다"
+
+
+def _shadowed_table_page() -> np.ndarray:
+    """실사진(공부방 시간표) 의 구조: 굵은 색 제목, 민트 머리줄과 분홍 칸이 있는 표, 왼쪽에서 들어온 손 그림자."""
+    img = _page(1000, 1200, 248)
+    cv2.putText(img, "SUMMER CLASS", (250, 250), cv2.FONT_HERSHEY_SIMPLEX, 3.4, (200, 120, 40), 15, cv2.LINE_AA)
+    for i in range(4):                                                         # ㅂ·ㅁ 같은 막힌 글자 (굵은 획의 사각형)
+        x = 130 + i * 70
+        cv2.rectangle(img, (x, 150), (x + 50, 240), (200, 120, 40), -1)
+        cv2.rectangle(img, (x + 14, 168), (x + 36, 222), (248, 248, 248), -1)
+    cv2.putText(img, " timetable 2026 ", (330, 330), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (40, 40, 40), 2, cv2.LINE_AA)
+    img[420:500, 200:1000] = (225, 240, 238)                                 # 연한 민트 머리줄
+    img[540:640, 200:1000] = (215, 205, 240)                                 # 분홍 칸
+    for y in (420, 500, 540, 640, 720, 800):
+        cv2.line(img, (200, y), (1000, y), (60, 60, 60), 3)
+    for x in (200, 600, 1000):
+        cv2.line(img, (x, 420), (x, 800), (60, 60, 60), 3)
+    cv2.putText(img, "season 07:00", (240, 600), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (40, 20, 90), 2, cv2.LINE_AA)
+    cv2.putText(img, "23:00", (700, 600), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (40, 20, 90), 2, cv2.LINE_AA)
+    for y in (690, 770, 870, 920):
+        cv2.putText(img, "row text 11:00 - 22:00", (240, y), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (30, 30, 30), 2, cv2.LINE_AA)
+    yy, xx = np.mgrid[0:1000, 0:1200].astype(np.float32)
+    sh = np.exp(-(((xx - 60) / 300) ** 2 + ((yy - 600) / 380) ** 2))          # 왼쪽 가장자리에서 들어온 손
+    return (img.astype(np.float32) * (1 - 0.5 * sh)[..., None]).clip(0, 255).astype(np.uint8)
+
+
+def test_colored_title_is_not_hollowed_by_fill_detection():
+    """(12차) 굵은 색 제목은 면이 아니다. 면으로 인정하면 조명이 글자를 삼켜 속이 비고 회색 테두리만 남는다."""
+    img = _shadowed_table_page()
+    clean, _binary, _info = enhance(img, crop=False)
+    box = (slice(120, 260), slice(120, 1150))
+    g_in, g_out = _gray(img)[box], _gray(clean)[box]
+    ink_in = (g_in < 128).sum()
+    assert ink_in > 500
+    assert (g_out < 128).sum() >= 0.9 * ink_in, "제목 글자가 지워졌다"
+    mid = ((g_out > 128) & (g_out < 235)).mean()
+    assert mid < 0.03, f"제목 주변에 회색·색 테두리 얼룩이 남았다 ({mid:.3f})"
+
+
+def test_hand_shadow_on_table_and_margin_leaves_no_patches():
+    """(12차) 손·머리카락 그림자는 표 줄 안의 종이를 어둡게 해도 면이 아니다. 얼룩 없이 흰 종이가 되고,
+    분홍 칸은 그림자 속에서도 분홍으로 남는다."""
+    img = _shadowed_table_page()
+    clean, _binary, info = enhance(img, crop=False)
+    g = _gray(clean)
+    # 그림자가 든 표 안 흰 칸과 표 밖 여백: 글자 근처를 빼고는 흰 종이
+    far = np.ones(g.shape, bool)
+    for x0, y0, x1, y1 in ((180, 400, 1020, 820), (150, 100, 1100, 380)):
+        ink = _gray(img)[y0:y1, x0:x1] < 140
+        far[y0:y1, x0:x1] &= ~cv2.dilate(ink.astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
+    for x0, y0, x1, y1 in ((190, 410, 1010, 510), (190, 530, 1010, 650)):      # 칠해진 두 줄은 제외
+        far[y0:y1, x0:x1] = False
+    left = g[420:800, 205:590][far[420:800, 205:590]]                        # 표의 왼쪽 절반 (그림자 속)
+    assert left.size and left.mean() > 240, f"표 안 그림자진 종이가 회색 얼룩으로 남았다 ({left.mean() if left.size() else 0:.0f})"
+    margin = g[560:800, 20:195][far[560:800, 20:195]]                         # 표 왼쪽 여백 (그림자 속)
+    assert margin.size and margin.mean() > 240, f"여백의 그림자가 남았다 ({margin.mean() if margin.size() else 0:.0f})"
+    pink = clean[560:630, 230:990].reshape(-1, 3).astype(np.float32)
+    pink = pink[pink.min(axis=1) > 120]                                       # 글자 픽셀 제외
+    assert len(pink) and pink[:, 2].mean() - pink[:, 0].mean() > 20, "분홍 칸의 색이 날아갔다"
+    assert info.fill_frac > 0.05
