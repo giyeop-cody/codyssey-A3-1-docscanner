@@ -37,6 +37,11 @@ echo v0.5.0 > android/plain/RELEASE_TAG
 git commit -am "release v0.5.0" && git push origin <branch>
 ```
 
+**먼저 한 번만: 저장소 Settings → Actions → General → Workflow permissions →
+"Read and write permissions" 를 켠다.** GitHub 의 기본값은 읽기 전용이라, 그대로면 빌드는 되지만
+Release 를 만들 때 `HTTP 403: Resource not accessible by integration` 이 난다. 그때는 Annotations 에
+`deploy` 경고로 그 방법이 적힌다(빌드는 실패하지 않고 APK 는 Artifacts 에 올라간다).
+
 ## 배포 흐름 (워크플로 파일을 교체한 뒤에는)
 
 ```bash
