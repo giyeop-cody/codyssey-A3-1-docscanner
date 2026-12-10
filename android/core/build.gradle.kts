@@ -3,7 +3,10 @@ import org.gradle.api.tasks.testing.TestListener
 import org.gradle.api.tasks.testing.TestResult
 import org.gradle.api.tasks.testing.TestResultType
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+println("::error ::CONFIG-OK")
 
 plugins { kotlin("jvm"); `java-library` }
 
@@ -39,7 +42,9 @@ tasks.test {
                 println("::error title=${desc.className}.${desc.name}::$msg")
             }
         }
-        override fun afterSuite(suite: TestDescriptor, result: TestResult) {}
+        override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+            if (suite.parent == null) println("::error ::TESTS-DONE ${result.resultType} failed=${result.failedTestCount} passed=${result.successfulTestCount}")
+        }
     })
 }
 
