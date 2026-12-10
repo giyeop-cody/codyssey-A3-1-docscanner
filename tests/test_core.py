@@ -485,3 +485,24 @@ def test_enhance_graphic_page_keeps_color_regions():
     lab_out = cv2.cvtColor(clean, cv2.COLOR_BGR2LAB).astype(float)
     assert np.abs(lab_out[100, 60, 1:] - lab_in[100, 60, 1:]).max() < 15     # 바탕 색이 유지된다
     assert np.abs(lab_out[210, 250, 1:] - lab_in[210, 250, 1:]).max() < 15
+
+
+def test_cubic_sheet_identity_and_recovery():
+    """(11차) 3차 곡면: θ = 0 이면 항등 맵, 3차원으로 휜 페이지의 줄에서 휨(α, β)을 되찾는다."""
+    from docscan.cubic_sheet import Sheet, fit_sheet, invert, sheet_maps
+    shape = (600, 450)
+    mx, my = sheet_maps(np.zeros(7), shape)
+    u, v = np.meshgrid(np.arange(450), np.arange(600))
+    assert np.abs(mx - u).max() < 1e-3 and np.abs(my - v).max() < 1e-3
+    th = np.array([0, 0, 0, 0, 0, 0.05, -0.55])            # 오른쪽이 말린 페이지
+    sh = Sheet(shape)
+    lines = []
+    for Y in np.linspace(-240, 240, 14):
+        X = np.linspace(-200, 200, 60)
+        x, y = sh.project(th, X, np.full_like(X, Y))
+        lines.append((x, y))
+    tf, _ = fit_sheet(lines, shape)
+    assert abs(tf[6] - th[6]) < 0.1 and abs(tf[5] - th[5]) < 0.1
+    # 되돌린 페이지 좌표에서 줄이 수평이다
+    X, Y = invert(sh, tf, lines[3][0], lines[3][1])
+    assert np.ptp(Y) < 1.0
