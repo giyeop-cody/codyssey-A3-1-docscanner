@@ -63,3 +63,5 @@ tasks.test {
     dependsOn(hostNative)
     systemProperty("java.library.path", layout.buildDirectory.dir("native").get().asFile.absolutePath)
 }
+
+// diagnostic run
