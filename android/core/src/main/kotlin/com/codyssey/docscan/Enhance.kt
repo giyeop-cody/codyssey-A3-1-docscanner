@@ -45,6 +45,7 @@ object Enhance {
     const val OBJ_WIN = 0.02
     const val OBJ_MIN = 0.002
     const val OBJ_PAPER = 0.95
+    private const val DIST_L2 = 2      // org.opencv.imgproc.Imgproc.DIST_L2 (openpnp 4.9.0 바인딩에 상수가 없다)
 
     class Info {
         var borderFrac = 0.0
@@ -68,7 +69,7 @@ object Enhance {
             if (border[i].toInt() == 0 && lum[i] < 0.5 * (INK_CORE + FAINT)) { ink[i] = 1; cnt++ }
         if (cnt < 64) return 0.0
         val src = MatIO.u8(ink, h, w)
-        val dt = Mat(); Imgproc.distanceTransform(src, dt, Imgproc.DIST_L2, 5)
+        val dt = Mat(); Imgproc.distanceTransform(src, dt, DIST_L2, 5)
         val dtf = MatIO.floats(dt)
         val lab = Mat(); val st = Mat(); val cent = Mat()
         val n = Imgproc.connectedComponentsWithStats(src, lab, st, cent, 8, CvType.CV_32S)
