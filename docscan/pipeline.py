@@ -72,7 +72,37 @@ def _paper_like_frame(small_bgr: np.ndarray, ring: float = 0.04, frac: float = 0
     return float(((s < 40) & (v > 170)).mean()) >= frac
 
 
-ALL_RULES = ("flatten", "mask", "hough", "lsd", "region", "full_frame", "expand")
+ALL_RULES = ("flatten", "mask", "hough", "lsd", "region", "full_frame", "expand", "frame_guard",
+             "paper_fill")
+PAPER_MIN_FILL = 0.25    # 사각형 안쪽 중 '밝고 채도 낮은 종이 색' 의 최소 비율
+
+
+def paper_fill(image_bgr: np.ndarray, quad, s_max: int = 70, v_min: int = 110,
+                erode: int = 15) -> float:
+    """사각형 안쪽(테두리를 조금 깎은 영역)이 종이 색인 비율.
+
+    문서는 대부분 밝고 채도가 낮다. 이 비율이 너무 낮으면 사각형이 종이가 아니라
+    다른 물건(색색의 그물망 가방, 풀밭, 간판)을 덮고 있다는 뜻이다.
+    """
+    h, w = image_bgr.shape[:2]
+    m = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(m, [np.round(np.asarray(quad, np.float64)).astype(np.int32)], 1)
+    k = max(3, int(erode) | 1)
+    m = cv2.erode(m, np.ones((k, k), np.uint8))
+    if int(m.sum()) < 200:
+        return 0.0
+    hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+    sel = m > 0
+    s, v = hsv[..., 1][sel], hsv[..., 2][sel]
+    return float(((s < s_max) & (v > v_min)).mean())
+
+
+def _is_frame_quad(quad, shape, tol: float = 0.02) -> bool:
+    """사각형 네 꼭짓점이 이미지 테두리와 거의 일치하는가 (면적 80% 이상)."""
+    h, w = shape[:2]
+    q = np.asarray(quad, np.float64)
+    ref = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float64)
+    return bool(np.abs(q - ref).max() <= tol * max(h, w))
 
 
 def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int = 50, high: int = 150,
@@ -93,7 +123,9 @@ def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int
     # Level 0 결과가 게이트를 통과하면 바로 멈춘다.
     if q0 is not None:
         c0 = scorer.evaluate(detect.Candidate(q0, "contour"))
-        if c0.valid and c0.quality >= GATE_QUALITY:
+        if c0.valid and c0.quality >= detect.gate_for_area(c0.area_ratio) and not (
+                "frame_guard" in rules and _is_frame_quad(q0, small_bgr.shape)
+                and not _paper_like_frame(small_bgr)):
             return q0, "L0:contour", c0.quality, True, "ok", steps, [c0]
     cands, more = detect.level1_candidates(small_bgr, blur_k, low, high, scorer=scorer,
                                            use_flatten="flatten" in rules, use_mask="mask" in rules,
@@ -101,19 +133,37 @@ def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int
     steps.update(more)
     cands = detect.score_candidates(cands, scorer)
     if "region" in rules:
-        cands, pmask = detect.region_stage(small_bgr, cands, scorer)
+        cands, pmask = detect.region_stage(small_bgr, cands, scorer,
+                                           trust_support="region_trust" in rules)
         if pmask is not None:
             steps["paper_mask"] = pmask * 255
     good = [c for c in cands if c.valid]
-    if good and good[0].combined >= GATE_QUALITY:
-        c = good[0]
+    # 게이트를 넘은 후보 중 가장 위인 것을 고른다. 영역 단계가 순위를 다시 매기면서
+    # 게이트를 넘은 후보가 밀릴 수 있어서, '1위가 게이트를 넘는가' 가 아니라
+    # '게이트를 넘은 후보가 있는가' 로 판정한다. (14_2: 정답 후보 품질 0.76 이 0.66 짜리에 밀렸다)
+    passing = [c for c in good if c.combined >= detect.gate_for_area(c.area_ratio)]
+    if passing:
+        pick = passing[0]           # 순위(점수) 순서 그대로: 같은 게이트면 품질·면적이 좋은 후보
+    else:   # 게이트를 넘은 후보가 없으면 점수 순위 1위를 실패 사례로 돌려준다.
+        # 작은 후보는 강한 증거가 있을 때만 쓰므로, 실패 사례에서는 보통 크기 후보를 우선한다.
+        pool = [c for c in good if c.area_ratio >= detect.MIN_AREA] or good
+        pick = pool[0] if pool else None
+    if pick is not None and passing:
+        c = pick
+        # frame_guard: 이미지 테두리를 그대로 따진 사각형은 '종이가 화면을 채운다'는
+        # 검사까지 통과해야 한다. 배경만 있는 사진에서 테두리를 문서로 삼는 오류를 막는다.
+        if "frame_guard" in rules and _is_frame_quad(c.quad, small_bgr.shape) \
+                and not _paper_like_frame(small_bgr):
+            return c.quad, f"L1:{c.method}(frame_quad)", c.combined, False, "frame_quad", steps, cands
+        if "paper_fill" in rules and paper_fill(small_bgr, c.quad) < PAPER_MIN_FILL:
+            return c.quad, f"L1:{c.method}(not_paper)", c.combined, False, "not_paper", steps, cands
         return c.quad, f"L1:{c.method}", c.combined, True, "ok", steps, cands
     if "full_frame" in rules and _paper_like_frame(small_bgr):
         h, w = small_bgr.shape[:2]
         fq = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float32)
         return fq, "L1:full_frame", 0.0, True, "paper_fills_frame", steps, cands
     if good:  # 게이트 미달이지만 그나마 나은 후보 (실패로 기록)
-        c = good[0]
+        c = pick
         return c.quad, f"L1:{c.method}(below_gate)", c.combined, False, "below_gate", steps, cands
     return None, "L1:none", 0.0, False, "no_valid_candidate", steps, cands
 
@@ -419,7 +469,9 @@ def _outline_ok(before_img, before_paper, cand, cand_paper, info):
     shallow = max(info.get("d_top", 0.0) or 0.0, info.get("d_bot", 0.0) or 0.0) < 2.0
     if shallow:
         return False, "too_flat"
-    n0 = int((np.asarray(before_paper) > 0).sum()); n1 = int((np.asarray(cand_paper) > 0).sum())
+    # 종이 마스크가 없는 경우(여백 좌표를 만들 수 없었던 경우)에는 비교할 수 없으므로 생략한다.
+    n0 = int((np.asarray(before_paper) > 0).sum()) if before_paper is not None else 0
+    n1 = int((np.asarray(cand_paper) > 0).sum()) if cand_paper is not None else 0
     if n0 > 0 and n1 < OUTLINE_MIN_AREA * n0:
         return False, "shrink"
     return True, "ok"

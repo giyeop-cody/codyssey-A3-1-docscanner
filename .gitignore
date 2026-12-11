@@ -12,3 +12,8 @@ data/gt/*.png
 
 output/android/kt/
 android/plain/build/
+# 16차: 합성 책 페이지·복구 이미지·GT 검수 시트는 스크립트로 다시 만들 수 있다
+data/synth_bookwarp/
+data/images_recovered/
+figures/gt_check/
+.tmp/

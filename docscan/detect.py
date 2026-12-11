@@ -9,6 +9,22 @@ import numpy as np
 from .geometry import order_points, polygon_area, validate_quad
 from .preprocess import flatten_adaptive, flatten_divide, gaussian_blur, odd, to_gray
 
+GATE_QUALITY = 0.75   # (support + contrast)/2 의 게이트
+MIN_AREA = 0.10       # 문서로 볼 수 있는 최소 면적 비율
+
+
+def gate_for_area(area_ratio: float, base: float = GATE_QUALITY, full: float = MIN_AREA,
+                  slope: float = 0.30) -> float:
+    """면적이 작은 문서일수록 더 강한 경계 증거를 요구한다.
+
+    종이가 화면의 10% 미만이면 노이즈 사각형(그림 액자, 표 셀, 상자)과 구분할 근거가
+    경계 증거밖에 없다. 그래서 게이트를 면적에 비례해 올린다: 10% -> 0.75,
+    5% -> 0.90, 2% -> 0.96. (4_1 영수증은 면적 8.5% 에 품질 0.90 이라 통과한다.)
+    """
+    if area_ratio >= full:
+        return base
+    return min(0.97, base + slope * (full - area_ratio) / full)
+
 
 @dataclass
 class Candidate:
@@ -112,8 +128,10 @@ class QuadScorer:
     게이트 0.75 를 원리적으로 통과할 수 없었다.) 판정 가능한 변이 2개 미만이면 0.
     """
 
-    def __init__(self, image_bgr: np.ndarray, ref_edges: np.ndarray | None = None):
+    def __init__(self, image_bgr: np.ndarray, ref_edges: np.ndarray | None = None,
+                 min_area: float = MIN_AREA):
         self.h, self.w = image_bgr.shape[:2]
+        self.min_area = min_area
         gray = to_gray(image_bgr)
         self.ref = reference_edges(gray) if ref_edges is None else ref_edges
         self.dist = cv2.distanceTransform(255 - self.ref, cv2.DIST_L2, 3)
@@ -164,8 +182,10 @@ class QuadScorer:
             per.append(float((dd > thr).mean()))
         return self._combine(per)
 
-    def evaluate(self, c: Candidate) -> Candidate:
-        c.valid, c.reason = validate_quad(c.quad, (self.h, self.w))
+    def evaluate(self, c: Candidate, min_area: float | None = None) -> Candidate:
+        if min_area is None:
+            min_area = self.min_area
+        c.valid, c.reason = validate_quad(c.quad, (self.h, self.w), min_area=min_area)
         c.area_ratio = polygon_area(c.quad) / float(self.h * self.w)
         if c.valid:
             c.support = self.support(c.quad)
@@ -371,20 +391,21 @@ def segment_candidates(gray: np.ndarray, scorer: QuadScorer, max_lines: int = 20
 # ---------------------------------------------------------------------------
 # 후보 평가
 # ---------------------------------------------------------------------------
-GATE_QUALITY = 0.75   # (support + contrast)/2 의 게이트
-
-
-def score_candidates(cands: list[Candidate], scorer: QuadScorer, gate: float = GATE_QUALITY) -> list[Candidate]:
+def score_candidates(cands: list[Candidate], scorer: QuadScorer, gate: float = GATE_QUALITY,
+                     area_aware: bool = False) -> list[Candidate]:
     """규칙: 게이트를 넘은 후보 중 품질 + 0.25*면적 이 가장 큰 것을 문서로 본다.
 
     - 문서 안쪽 표/인쇄 테두리는 엣지 지지율이 높지만 안팎 색 대비가 낮아 걸러진다.
     - 같은 품질이면 큰 사각형을 고른다 (문서가 주인공이라는 가정).
+    - area_aware: 작은 문서에는 gate_for_area 만큼 더 높은 품질을 요구한다.
     """
     for c in cands:
         scorer.evaluate(c)
         if not c.valid:
             c.score = -1.0
-        elif c.quality >= gate:
+            continue
+        need = gate_for_area(c.area_ratio) if area_aware else gate
+        if c.quality >= need:
             c.score = 1.0 + c.quality + 0.25 * c.area_ratio
         else:
             c.score = c.quality
@@ -437,12 +458,24 @@ REGION_GAINS = (1.0,)
 REGION_ROUNDS = 3
 
 
-def _rank_with_mask(cands: list[Candidate], mask: np.ndarray) -> list[Candidate]:
+def _rank_with_mask(cands: list[Candidate], mask: np.ndarray,
+                    support_trust: float = 0.75) -> list[Candidate]:
     """combined = (품질 + IoU)/2 로 줄 세운다. IoU <= 1 이므로 (품질 + 1)/2 가 현재 1위보다 낮은 후보는
-    IoU 를 재지 않아도 1위가 될 수 없다: 품질 순으로 재다가 그 지점에서 멈춘다 (순위 1위는 정확, 나머지는 품질 기준)."""
+    IoU 를 재지 않아도 1위가 될 수 없다: 품질 순으로 재다가 그 지점에서 멈춘다 (순위 1위는 정확, 나머지는 품질 기준).
+
+    region_trust: 네 변이 모두 실제 엣지로 뒷받침되는 후보(지지율 >= support_trust)는
+    영역 마스크를 보조 증거로만 쓴다. 그림자·저대비 종이·액자 그림에서는 GrabCut 이
+    종이 일부만 잡는 일이 있어, 제대로 된 사각형이 IoU 때문에 밀리는 것을 막는다.
+    (14_2 쿠폰: 품질 0.76, IoU 0.28 -> 예전에는 0.52 로 게이트 미달)
+    """
     valid = sorted((c for c in cands if c.valid), key=lambda c: c.quality, reverse=True)
     best = -1.0
     for c in valid:
+        if c.support >= support_trust:
+            c.region = None          # 경계 증거가 충분하다: 영역 증거는 결합하지 않는다
+            c.score = c.quality
+            best = max(best, c.score)
+            continue
         if (c.quality + 1.0) / 2 < best:
             c.region = None
             c.score = c.quality / 2  # IoU 미측정: 상한보다 낮은 값으로 둔다
@@ -457,7 +490,8 @@ def _rank_with_mask(cands: list[Candidate], mask: np.ndarray) -> list[Candidate]
 
 
 def region_stage(image_bgr: np.ndarray, cands: list[Candidate], scorer: QuadScorer,
-                 top_k: int = 8, gains=None, rounds=None) -> tuple[list[Candidate], np.ndarray | None]:
+                 top_k: int = 8, gains=None, rounds=None,
+                 trust_support: bool = False) -> tuple[list[Candidate], np.ndarray | None]:
     """경계 증거만으로 고른 1위 후보에서 출발해 GrabCut 으로 '종이 영역'을 다시 추정하고,
 
     1) 마스크 외곽선에 맞춘 사각형을 새 후보로 더하고,
@@ -496,16 +530,16 @@ def region_stage(image_bgr: np.ndarray, cands: list[Candidate], scorer: QuadScor
         # 마스크가 여럿이면 1위 후보의 combined 가 가장 높은 마스크를 쓴다.
         best_s = -2.0
         for m in masks:
-            top = _rank_with_mask(allc, m)[0]
+            top = _rank_with_mask(allc, m, 0.75 if trust_support else 1.1)[0]
             if top.score > best_s:
                 best_s, best_mask = top.score, m
-        ranked = _rank_with_mask(allc, best_mask)
+        ranked = _rank_with_mask(allc, best_mask, 0.75 if trust_support else 1.1)
         if _clipped_iou(init, _quad_fill(ranked[0].quad, best_mask.shape)) > 0.95:
             break
         init = ranked[0].quad
     if best_mask is None:
         return cands, None
-    return _rank_with_mask(allc, best_mask), best_mask
+    return _rank_with_mask(allc, best_mask, 0.75 if trust_support else 1.1), best_mask
 
 
 def _quad_fill(quad, shape) -> np.ndarray:

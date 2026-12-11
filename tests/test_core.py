@@ -548,3 +548,44 @@ def test_multiview_bundle_and_flatten():
     width = np.linalg.norm(g[:, -1] - g[:, 0], axis=1).mean()
     assert strain < 0.01
     assert abs(width - np.pi) / np.pi < 0.02
+
+
+# ---------------------------------------------------------------- (21차) 규칙: 게이트 통과 후보 우선 · 테두리 사각형
+def test_outline_ok_accepts_missing_paper_mask():
+    """(21차) 종이 마스크가 없어도 외곽 곡률 결과를 채택 여부를 판정할 수 있어야 한다.
+
+    합성 책 페이지(data/synth_bookwarp) 를 Level 4 로 돌리면 before_paper 가 None 이 되는 경우가
+    있었고, np.asarray(None) > 0 이 TypeError 로 전체 스캔을 죽였다.
+    """
+    from docscan.pipeline import _outline_ok
+    img = np.full((200, 300, 3), 250, np.uint8)
+    for y in range(40, 180, 24):
+        cv2.line(img, (40, y), (260, y), (30, 30, 30), 3)
+    ok, why = _outline_ok(img, None, img, None, {"d_top": 3.0, "d_bot": 3.0})
+    assert ok is True
+    assert why == "ok"
+
+
+def test_frame_guard_rejects_border_quad_on_textured_background():
+    """(21차) 이미지 테두리를 그대로 따진 사각형은 '종이가 화면을 채운다' 검사를 통과해야 한다."""
+    from docscan.pipeline import _is_frame_quad, _paper_like_frame
+    # 배경만 있는 사진: 테두리가 어두운 나뭇결 -> 종이로 보면 안 된다
+    rng = np.random.default_rng(0)
+    bg = np.zeros((400, 300, 3), np.uint8)
+    bg[:] = (60, 90, 120)
+    bg += rng.normal(0, 8, bg.shape).astype(np.int16).clip(-40, 40).astype(np.uint8)
+    fq = np.array([[0, 0], [299, 0], [299, 399], [0, 399]], np.float32)
+    assert _is_frame_quad(fq, bg.shape)
+    assert not _paper_like_frame(bg)
+    # 종이가 화면을 가득 채운 사진: 테두리가 밝고 채도가 낮다 -> 통과해야 한다
+    paper = np.full((400, 300, 3), 245, np.uint8)
+    assert _paper_like_frame(paper)
+
+
+def test_gate_for_area_raises_bar_for_small_documents():
+    """(21차) 작은 문서일수록 더 강한 경계 증거를 요구한다 (노이즈 사각형과 구분할 근거)."""
+    from docscan.detect import GATE_QUALITY, MIN_AREA, gate_for_area
+    assert gate_for_area(MIN_AREA) == GATE_QUALITY
+    assert gate_for_area(0.05) > GATE_QUALITY
+    assert gate_for_area(0.02) > gate_for_area(0.05)
+    assert gate_for_area(0.40) == GATE_QUALITY      # 큰 문서는 기본 게이트
