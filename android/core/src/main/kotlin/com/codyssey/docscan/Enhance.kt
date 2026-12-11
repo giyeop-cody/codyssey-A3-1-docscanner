@@ -7,6 +7,7 @@ import org.opencv.core.Rect
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import kotlin.math.floor
+import kotlin.math.pow
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.max
@@ -41,6 +42,12 @@ object Enhance {
     const val DEPTH = 0.22
     const val LOCAL_INK = 0.012
     const val CHROMA = 0.15
+    const val FILL_TEXT_DEPTH = 0.05  // (14차) 면 위 글자 씨앗: 면 색으로 나눈 뒤 국소 대비가 이보다 큰 좁은 획
+    const val LIGHT_SEED_LUM = 0.90   // (14차) 옅은 글자 씨앗·이진본 글자 판정의 밝기 윗끝 (면의 농담·잡음은 더 밝다)
+    const val LIGHT_FAINT = 0.93      // (14차) 면 위·가는 색 글씨가 글자일 수 있는 밝기 윗끝 (FAINT 보다 높다)
+    const val LIGHT_CORE_LO = 0.62    // (14차) 획 중심(국소 최솟값)이 이보다 어두우면 검은 글자: 지금 방식 그대로
+    const val LIGHT_CORE_HI = 0.82    // (14차) 획 중심이 이보다 밝으면 옅은 글자: 배경을 1에 둔 대비 곡선으로 늘인다
+    const val LIGHT_GAMMA = 3.0       // (14차) 옅은 글자의 대비 곡선: 배경(종이·면 색)을 1에 두고 중간톤을 내린다
     const val PAPER_MIN = 0.3
     const val OBJ_CHROMA = 0.25
     const val OBJ_WHITE = 0.3
@@ -405,6 +412,22 @@ object Enhance {
             val a = r[3 * it]; val b = r[3 * it + 1]; val c = r[3 * it + 2]
             max(a, max(b, c)) - min(a, min(b, c)) > CHROMA
         }
+        // (14차) 가는 색 글씨(연한 파란 글자)와 면 위 글자는 밝기가 FAINT 위에 머문다. 색이 있거나 면 위인
+        // 픽셀은 글자 후보로 본다. 배경 띠(keepout)는 그대로 뺀다.
+        for (i in 0 until n)
+            if (keepout[i].toInt() == 0 && lum[i] < LIGHT_FAINT && (colorful[i] || isFill[i])) faint[i] = true
+        // (14차) 면 위 글자 씨앗을 찾을 영역: 면 마스크는 잉크를 빼므로 면 위의 글자는 구멍이다. 구멍을 메우고
+        // (닫힘) 바깥쪽을 뺀 내부에서만 찾는다 — 면과 종이의 경계는 국소 대비가 커서 글자처럼 보이기 때문이다.
+        var fillZone: BooleanArray? = null
+        if (isFill.any { it }) {
+            val kz = kodd(2 * sw + 1)
+            val solidM = Mat()
+            Imgproc.morphologyEx(MatIO.u8(ByteArray(n) { if (isFill[it]) 1 else 0 }, h, w), solidM,
+                                 Imgproc.MORPH_CLOSE, ellipse(kz))
+            val innerM = Mat(); Imgproc.erode(solidM, innerM, ellipse(5))
+            val ib = MatIO.bytes(innerM)
+            fillZone = BooleanArray(n) { ib[it].toInt() != 0 }
+        }
         var keep = BooleanArray(n)
         var core = ByteArray(n)
         var anyBorder = false
@@ -416,8 +439,14 @@ object Enhance {
         } else null
         val deepRelax = if (blurry) 0.35 else RELAX_DEPTH
         for ((inkCore, deep) in listOf(INK_CORE to DEPTH, (INK_CORE + RELAX_CORE) to DEPTH * deepRelax)) {
+            val fz = fillZone
             val c0 = ByteArray(n) {
-                if (keepout[it].toInt() == 0 && (lum[it] < inkCore || (depth[it] > deep && lum[it] < FAINT))) 1 else 0
+                val base = keepout[it].toInt() == 0 && (lum[it] < inkCore || (depth[it] > deep && lum[it] < FAINT))
+                // (14차) 면 위 글자는 국소 대비가 작아 전역 DEPTH 로는 씨앗이 되지 못한다. 면 안에서는
+                // '면보다 조금만 어두운 좁은 획'도 씨앗으로 본다 (구김·면의 농담은 이보다 넓고 얕아 깊이가 작다).
+                val fs = fz != null && fz[it] && keepout[it].toInt() == 0 &&
+                        depth[it] > FILL_TEXT_DEPTH && lum[it] < LIGHT_SEED_LUM
+                if (base || fs) 1 else 0
             }
             val minA = (SPECKLE * L) * (SPECKLE * L)
             var nSmall = 0
@@ -448,6 +477,15 @@ object Enhance {
             if (info.creaseFrac <= FAINT_TEXT || !relaxFaint) break
             info.notes.add("faint text: ${"%.1f".format(info.creaseFrac * 100)}% faint pixels without seed -> relaxed seeds")
         }
+        // (14차) 면 위 씨앗은 면의 잡음 점(1~3px)도 건다. 글자는 획이 이어져 덩어리가 크므로, 면 안에서 덩어리가
+        // 4px 미만인 것은 지운다 (글자의 점·가느다란 조각은 주변 획과 이어져 남는다).
+        fillZone?.let { fz ->
+            if (keep.any { it }) {
+                val ft = ByteArray(n) { if (keep[it] && fz[it]) 1 else 0 }
+                val kept = components(ft, h, w) { _, _, _, _, _, area, _ -> area >= 4 }
+                for (i in 0 until n) if (fz[i] && kept[i].toInt() == 0) keep[i] = false
+            }
+        }
         // 대비 늘이기: 전역 [INK_CORE*0.5, FAINT] -> [0,1], 글자는 국소 최솟값(획 중심)을 검정으로
         val lo = INK_CORE * 0.5; val hi = FAINT
         val lk = kodd(min(max(2.2 * sw, 3.0), LOCAL_INK * L))
@@ -455,14 +493,24 @@ object Enhance {
         Imgproc.GaussianBlur(er, er, Size(0.0, 0.0), lk / 2.0)
         val rmin = MatIO.floats(er)
         val out = ByteArray(n * 3)
+        val lightText = BooleanArray(n)
         for (i in 0 until n) {
             if (!keep[i]) { out[3 * i] = -1; out[3 * i + 1] = -1; out[3 * i + 2] = -1; continue }
             val text = !(thick[i] || colorful[i])
             val loL = min(rmin[i].toDouble(), hi - 0.2)
+            // (14차) 옅은 글자(연한 인쇄 글자·가는 색 글씨·면 위 글자)는 획 중심 밝기가 0.65~0.85 에 머문다.
+            // 종이 기준 FAINT 로 늘이면 하얗게 클리핑되므로, 획 중심이 옅은 글자에만 '배경을 1에 둔 대비 곡선'을
+            // 섞어 건다. 검은 글자는 그대로라 가장자리가 두꺼워지지 않는다. 채널 비율은 지키므로 색은 그대로다.
+            val t = ((rmin[i] - LIGHT_CORE_LO) / (LIGHT_CORE_HI - LIGHT_CORE_LO)).coerceIn(0.0, 1.0)
+            val light = t * t * (3 - 2 * t)
+            lightText[i] = text && light > 0.5
+            val g = max(lum[i].toDouble(), 1e-3)
+            val curvedG = ((g - lo) / (1 - lo)).coerceIn(0.0, 1.0).pow(LIGHT_GAMMA)
             for (c in 0 until 3) {
                 val v = r[3 * i + c].toDouble()
                 var s = ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0)
                 if (text) s = min(s, ((v - loL) / (hi - loL)).coerceIn(0.0, 1.0))
+                if (text) s = (1 - light) * s + light * (v * curvedG / g)
                 out[3 * i + c] = floor(s * 255).toInt().toByte()
             }
         }
@@ -474,7 +522,7 @@ object Enhance {
         var clean = MatIO.u8(out, h, w, 3)
         if (sharpen) clean = unsharp(clean, L, sw, sharpenAmt)
         val bin = ByteArray(n) {
-            val inkText = keep[it] && (lum[it] < inkMid || core[it].toInt() != 0)
+            val inkText = keep[it] && (lum[it] < inkMid || core[it].toInt() != 0) || lightText[it]
             val inkFill = isFill[it] && lumAbs[it] < DARK_FILL
             if (inkText || inkFill) 0 else -1
         }

@@ -224,7 +224,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                 if res.outline_info.get("applied"):
                     # 바닥 영상이 바뀌었으니 Level 2 를 그 위에 다시 놓는다 (Level 3 ⊇ Level 2).
                     o2 = _outline_step(image_bgr, quad, wr, aspect_mode, steps, small, s,
-                                       sides=binfo.get("sides"), mask_full=bmask)
+                                       sides=binfo.get("sides"), mask_full=binfo.get("mask_full"))
                     if o2.get("applied"):
                         wr = o2.pop("img"); paper_w = o2.pop("paper_w"); inphoto_w = o2.pop("inphoto_w")
                         res.outline_info["after_boundary"] = True

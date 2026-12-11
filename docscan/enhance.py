@@ -59,6 +59,12 @@ STROKE = 0.008       # 획 깊이를 재는 닫힘 커널 (긴 변 비율): 작�
 DEPTH = 0.22         # 주변보다 이만큼 어두운 좁은 획은 글자 씨앗
 LOCAL_INK = 0.012    # 글자 대비를 늘릴 때 획 중심(국소 최솟값)을 찾는 범위 (긴 변 비율)
 CHROMA = 0.15        # 반사율의 채널 간 차이가 이보다 크면 색이 있는 내용으로 보고 남긴다
+FILL_TEXT_DEPTH = 0.05  # (14차) 면 위 글자 씨앗: 면 색으로 나눈 뒤 국소 대비(닫힘 - 값)가 이보다 큰 좁은 획
+LIGHT_SEED_LUM = 0.90  # (14차) 옅은 글자 씨앗·이진본 글자 판정의 밝기 윗끝 (면의 농담·잡음은 이보다 밝다)
+LIGHT_FAINT = 0.93    # (14차) 면 위·가는 색 글씨가 글자일 수 있는 밝기 윗끝. 종이의 FAINT(0.86)보다 높다
+LIGHT_CORE_LO = 0.62  # (14차) 획 중심(국소 최솟값)이 이보다 어두우면 검은 글자: 지금 방식 그대로
+LIGHT_CORE_HI = 0.82  # (14차) 획 중심이 이보다 밝으면 옅은 글자: 배경을 1에 둔 대비 곡선으로 늘인다
+LIGHT_GAMMA = 3.0     # (14차) 옅은 글자의 대비 곡선: 배경(종이·면 색)을 1에 두고 중간톤을 내린다
 # (7차 보강) 칠해진 면(회색·하늘색 머리줄, 음영 칸)과 그림자 가르기: Retinex 기울기 분리
 EDGE_STEP = 0.02     # 조명 추정(1/4 해상도)의 log 밝기가 한 픽셀에 이만큼 넘게 바뀌면 경계 후보
 EDGE_SHARP = 0.5     # 그 한 픽셀 변화가 양옆 4px 에 걸친 전체 변화의 이 비율 이상 (그림자 반그림자는 넓게 퍼진다)
@@ -875,10 +881,31 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         thick = cv2.morphologyEx(faint.astype(np.uint8), cv2.MORPH_OPEN,
                                  cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (tk, tk))) > 0
         colorful = (r.max(axis=2) - r.min(axis=2)) > CHROMA
+        # (14차) 가는 색 글씨(연한 파란 글자)는 밝기가 FAINT 위에 머문다. 색이 있는 픽셀은 글자 후보로 본다.
+        faint = faint | (colorful & (lum < LIGHT_FAINT) & ~keepout)
+    else:
+        colorful = np.zeros((h, w), bool)
+    # (14차) 색이 있는 면 위의 글자는 면 색으로 나눈 뒤에도 대비가 작다(옅은 인쇄 글자: 같은 잉크가 흰 종이에서
+    # 0.45, 분홍 칸에서 0.56). 종이 기준 FAINT 로는 글자 가장자리가 '종이'로 판정되어 지워진다.
+    if is_fill.any():
+        faint = faint | (is_fill & (lum < LIGHT_FAINT) & ~keepout)
+    # (14차) 면 위 글자 씨앗을 찾을 영역: 면 마스크는 잉크를 빼므로 면 위의 글자는 구멍이다. 구멍을 메우고(닫힘)
+    # 바깥 1px 을 뺀 내부에서만 찾는다 — 면과 종이의 경계는 국소 대비가 커서 글자처럼 보이기 때문이다.
+    if is_fill.any():
+        kz = _odd(2 * sw + 1)
+        solid = cv2.morphologyEx(is_fill.astype(np.uint8), cv2.MORPH_CLOSE,
+                                 cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kz, kz)))
+        fill_zone = cv2.erode(solid, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0
+    else:
+        fill_zone = np.zeros((h, w), bool)
     # (9차) 자기 점검: 씨앗 없이 지운 약한 픽셀이 종이의 FAINT_TEXT 를 넘으면 구김이 아니라 흐린 글씨다
     # (구김은 0.01~1%, 흐린 작은 글씨 페이지 DocUNet 11_2 는 15%). 씨앗 기준을 완화해 한 번 더 가른다.
     for ink_core, deep in ((INK_CORE, DEPTH), (INK_CORE + RELAX_CORE, DEPTH * (0.35 if blurry else RELAX_DEPTH))):
         core = ((lum < ink_core) | ((depth > deep) & (lum < FAINT))).astype(np.uint8)
+        # (14차) 면 위 글자는 국소 대비가 작아 전역 DEPTH(0.22)로는 씨앗이 되지 못한다. 면 안에서는
+        # '면보다 조금만 어두운 좁은 획'도 씨앗으로 본다 (구김·면의 농담은 이보다 넓고 얕아 깊이가 작다).
+        if fill_zone.any():
+            core = (core | (fill_zone & (depth > FILL_TEXT_DEPTH) & (lum < LIGHT_SEED_LUM))).astype(np.uint8)
         core[keepout] = 0
         if border.any():
             # 배경 띠(손·책상)에 붙어서 시작하는 어두운 성분은 띠의 그림자 가장자리·그늘선이다: 손이 플래시를
@@ -907,6 +934,14 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         if info.crease_frac <= FAINT_TEXT or not adaptive:
             break
         info.notes.append(f"faint text: {info.crease_frac:.1%} faint pixels without seed -> relaxed seeds")
+    # (14차) 면 위 씨앗은 면의 잡음 점(1~3px)도 건다. 글자는 획이 이어져 덩어리가 크므로, 면 안에서 덩어리가
+    # 4px 미만인 것은 지운다 (글자의 점·가느다란 조각은 주변 획과 이어져 남는다).
+    if fill_zone.any() and keep.any():
+        ft = (keep & fill_zone).astype(np.uint8)
+        _n, _cc, _st, _ = cv2.connectedComponentsWithStats(ft, 8)
+        _small = np.where(_st[1:, cv2.CC_STAT_AREA] < 4)[0] + 1
+        if len(_small):
+            keep = keep & ~np.isin(_cc, _small)
     # 남길 픽셀은 반사율을 [INK_CORE*0.5, FAINT] → [0, 1] 로 늘리고, 나머지는 종이(흰색)
     lo, hi = INK_CORE * 0.5, FAINT
     stretched = np.clip((r - lo) / (hi - lo), 0, 1)
@@ -916,9 +951,18 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     rmin = cv2.GaussianBlur(rmin, (0, 0), lk / 2)
     lo_l = np.minimum(rmin, hi - 0.2)[..., None]
     local = np.clip((r - lo_l) / (hi - lo_l), 0, 1)
-    if remove_crease:
-        text = (~(thick | colorful))[..., None]
-        stretched = np.where(text, np.minimum(stretched, local), stretched)
+    text = ~(thick | colorful) if remove_crease else np.ones((h, w), bool)
+    stretched = np.where(text[..., None], np.minimum(stretched, local), stretched)
+    # (14차) 옅은 글자(연한 인쇄 글자, 가는 색 글씨, 면 위 글자)는 획 중심 밝기가 0.65~0.85 에 머문다.
+    # 종이 기준 FAINT(0.86)으로 늘이면 하얗게 클리핑되므로, 획 중심이 옅은 글자에만 '배경을 1에 둔 대비 곡선'을
+    # 섞어 건다. 획 중심이 어두운 검은 글자는 지금 그대로라 가장자리가 두꺼워지지 않는다.
+    # 채널 비율은 지키므로 색은 그대로이고, 곡선의 기준점이 1 이라 면 색도 그대로 남는다.
+    light = np.clip((rmin - LIGHT_CORE_LO) / (LIGHT_CORE_HI - LIGHT_CORE_LO), 0, 1)
+    light = (light * light * (3 - 2 * light))[..., None]
+    g = np.maximum(lum, 1e-3)[..., None]
+    curved = r * (np.clip((g - lo) / (1 - lo), 0, 1) ** LIGHT_GAMMA) / g
+    stretched = np.where((keep & text)[..., None], (1 - light) * stretched + light * curved, stretched)
+    light_text = keep & text & (light[..., 0] > 0.5)   # (14차) 이진 스캔본에서도 옅은 글자는 글자다
     out = np.ones_like(r)
     out[keep] = stretched[keep]
     out = np.where(is_fill[..., None], out * tone, out)   # 면 색을 다시 입힌다
@@ -928,7 +972,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     if sharpen:
         out = _unsharp(out, L, sw, sharpen_amt)
 
-    ink = keep & ((lum < ink_mid) | (core > 0))
+    ink = keep & ((lum < ink_mid) | (core > 0)) | light_text
     ink |= is_fill & (lum_abs < DARK_FILL)   # 이진 스캔본: 진한 면(빨간 상자 등)은 검게, 옅은 면은 희게
     binary = np.where(ink, 0, 255).astype(np.uint8)
 
