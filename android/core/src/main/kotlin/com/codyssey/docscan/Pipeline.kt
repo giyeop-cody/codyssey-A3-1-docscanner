@@ -20,7 +20,10 @@ object Pipeline {
     const val OUTLINE_MIN_AREA = 0.6  // (15차) 외곽 곡률 뒤 종이 면적이 이 비율 미만이면 파편이다
 
     class Detection(val quad: Quad?, val stage: String, val quality: Double, val valid: Boolean,
-                    val reason: String, val paperMask: Mat?, val candidates: List<Candidate>)
+                    val reason: String, val paperMask: Mat?, val candidates: List<Candidate>,
+                    val maskScale: Double = 1.0) {   // (15차) 종이 마스크 한 픽셀이 원본에서 몇 픽셀인가
+        fun scaled(k: Double) = Detection(quad, stage, quality, valid, reason, paperMask, candidates, k)
+    }
 
     class ScanResult(
         val detection: Detection,
@@ -110,7 +113,7 @@ object Pipeline {
         var t0 = System.nanoTime()
         onStage?.invoke("문서 검출")
         val (small, s) = Pre.resizeMax(img, WORK_SIDE)
-        val det = detectQuad(small, level)
+        val det = detectQuad(small, level).scaled(1.0 / s)
         t["detect"] = (System.nanoTime() - t0) / 1_000_000
         if (det.quad == null) return ScanResult(det, null, null, null, null, null, null, null, t)
         var quad = Geo.orderPoints(det.quad.scaled(1.0 / s))

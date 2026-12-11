@@ -28,6 +28,8 @@ import com.codyssey.docscan.Quad
 import org.opencv.android.OpenCVLoader
 import org.opencv.core.Core
 import org.opencv.core.Mat
+import org.opencv.core.MatOfPoint
+import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Rect
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
@@ -70,6 +72,7 @@ class MainActivity : Activity() {
     private var detectOk = false                                  // (15차) 검출이 성공했나 (레벨을 계산할 수 있다)
     private var baseWarp: Mat? = null                             // (15차) 레벨이 함께 쓰는 원근 변환 결과
     private var computing = -1                                    // (15차) 지금 계산 중인 레벨 (중복 요청 막기)
+    private var paperOutline: List<P> = emptyList()               // (15차) 검출한 종이의 실제 외곽선 (원본 좌표)
     private lateinit var stageProgress: android.widget.ProgressBar
     private var cvReady = false
     private var showingResult = false
@@ -254,7 +257,7 @@ class MainActivity : Activity() {
     private fun showCamera() {
         showingResult = false
         burst = null; levels = arrayOfNulls(5); lastL4 = null; input = null; result = null
-        orientation = 0; detectOk = false
+        orientation = 0; detectOk = false; paperOutline = emptyList()
         if (computing < 0) { baseWarp?.release(); baseWarp = null }   // 계산 중인 스레드가 쓰고 있으면 두고 간다
         resultScreen.visibility = View.GONE
         cameraScreen.visibility = View.VISIBLE
@@ -410,6 +413,26 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * (15차) 검출한 종이 마스크에서 실제 종이 외곽선(곡선)을 뽑는다. 사각형 꼭짓점만 보이면 앱이 곡률을
+     * 무시한다고 보이므로, 종이 가장자리를 함께 그려 무엇을 따라가는지 보이게 한다.
+     */
+    private fun paperOutline(det: Pipeline.Detection): List<P> {
+        val pm = det.paperMask ?: return emptyList()
+        val k = det.maskScale
+        return try {
+            val m = Mat()
+            Imgproc.threshold(pm, m, 127.0, 255.0, Imgproc.THRESH_BINARY)
+            val cs = ArrayList<MatOfPoint>()
+            Imgproc.findContours(m, cs, Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_NONE)
+            val c = cs.maxByOrNull { Imgproc.contourArea(it) } ?: return emptyList()
+            val c2 = MatOfPoint2f(*c.toArray())
+            val ap = MatOfPoint2f()
+            Imgproc.approxPolyDP(c2, ap, 0.004 * Imgproc.arcLength(c2, true), true)
+            ap.toArray().map { P(it.x * k, it.y * k) }
+        } catch (e: Throwable) { emptyList() }
+    }
+
     /** (15차) 원근 변환은 레벨마다 같으므로 한 번만 한다. */
     private fun makeBaseWarp(m: Mat, q: Quad) {
         if (baseWarp != null) return
@@ -435,6 +458,7 @@ class MainActivity : Activity() {
             orientation = rot
             // L4 (자동 검출 + 글줄 곡면) 를 먼저 계산해 바로 보여 주고, 나머지 레벨은 그 뒤에 채운다.
             val auto = Pipeline.scan(m, level = 4) { s -> stage("L4 · $s") }
+            paperOutline = paperOutline(auto.detection)
             detectOk = auto.quad != null
             baseWarp?.release(); baseWarp = null
             if (auto.quad != null) makeBaseWarp(m, auto.quad!!)
@@ -448,7 +472,7 @@ class MainActivity : Activity() {
                 return@bg
             }
             input = r.mat
-            quadView.set(ImageIO.preview(upright(r.bmp)), r.mat.cols(), r.mat.rows(), r.lv[3]?.quad)
+            quadView.set(ImageIO.preview(upright(r.bmp)), r.mat.cols(), r.mat.rows(), r.lv[3]?.quad, paperOutline)
             busy(null)
         }
     }
@@ -490,7 +514,7 @@ class MainActivity : Activity() {
         input = m
         levels = arrayOfNulls(5)
         levels[3] = r4
-        quadView.set(ImageIO.preview(upright(bmp)), m.cols(), m.rows(), r4.quad)
+        quadView.set(ImageIO.preview(upright(bmp)), m.cols(), m.rows(), r4.quad, paperOutline)
         result = r4
         for (k in 0 until 5) (levelGroup.findViewById(levelIds[k]) as View).isEnabled = detectOk && (k != 4 || burst != null)
         if (levelGroup.checkedRadioButtonId != levelIds[3]) levelGroup.check(levelIds[3]) else showResult()
@@ -503,16 +527,19 @@ class MainActivity : Activity() {
      */
     private fun levelText(): String {
         val r = result ?: levels[3] ?: levels[0] ?: return ""
+        // 종이 마스크가 없으면 외곽·경계 보정은 시도조차 할 수 없다 (앱이 종이 가장자리를 모른다).
+        val noMask = r.paperWarped == null
+        fun sag(o: Map<String, Any>) = "위 %.1f·아래 %.1fpx".format(
+            (o["d_top"] as? Float) ?: 0f, (o["d_bot"] as? Float) ?: 0f)
         val o = r.outline
         val l2 = when {
-            o == null -> "외곽 곡률 -"
-            o["applied"] == true -> "외곽 곡률 적용 (위 %.1f·아래 %.1fpx)".format(
-                (o["d_top"] as? Float) ?: 0f, (o["d_bot"] as? Float) ?: 0f)
-            else -> "외곽 곡률 안 함 (${o["reason"] ?: "?"})"
+            o == null -> if (noMask) "외곽 곡률 안 함 (종이 가장자리를 못 찾음)" else "외곽 곡률 -"
+            o["applied"] == true -> "외곽 곡률 적용 (${sag(o)})"
+            else -> "외곽 곡률 안 함 (${o["reason"] ?: "?"}, ${sag(o)})"
         }
         val b = r.boundary
         val l3 = when {
-            b == null -> "경계 보정 -"
+            b == null -> if (noMask) "경계 보정 안 함 (종이 가장자리를 못 찾음)" else "경계 보정 -"
             b.applied -> "경계 보정 적용 (${b.used.joinToString("+")}, 최대 %.1fpx)".format(b.maxOffset)
             else -> "경계 보정 안 함 (${b.reason})"
         }

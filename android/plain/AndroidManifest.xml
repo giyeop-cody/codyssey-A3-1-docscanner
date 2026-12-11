@@ -2,8 +2,8 @@
 <!-- androidx·AGP 없이 빌드하는 판 (build_apk.sh). 화면과 코어 코드는 app/ 와 같다. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.codyssey.docscan.app"
-    android:versionCode="17"
-    android:versionName="0.8.8-plain">
+    android:versionCode="18"
+    android:versionName="0.8.9-plain">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.CAMERA" />
