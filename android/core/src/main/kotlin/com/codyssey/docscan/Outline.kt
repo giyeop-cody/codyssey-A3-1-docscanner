@@ -62,10 +62,10 @@ object Outline {
             val (a2, b2) = fit(kx, ky); a = a2; b = b2
             if (it == 1) {
                 val mx = FloatArray(keep.size) { xs[keep[it]] }; val my = FloatArray(keep.size) { ys[keep[it]] }
-                return Triple(mx, my, doubleArrayOf(a, b))
+                return Triple(mx, my, doubleArrayOf(a.toDouble(), b.toDouble()))
             }
         }
-        return Triple(xs, ys, doubleArrayOf(a, b))
+        return Triple(xs, ys, doubleArrayOf(a.toDouble(), b.toDouble()))
     }
 
     private fun fit(xs: FloatArray, ys: FloatArray): Pair<Float, Float> {
