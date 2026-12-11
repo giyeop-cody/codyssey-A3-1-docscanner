@@ -193,7 +193,10 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
     inphoto_w = _inphoto_warped(image_bgr.shape, quad, wr.shape, aspect_mode)
     if level >= 2:
         # (13차) Level 2: 종이 위·아래 외곽선의 곡률로 편다. 글자 줄이 없어도 되므로 그림·표 페이지에도 쓸 수 있다.
-        res.outline_info = _outline_step(image_bgr, quad, wr, aspect_mode, steps, small, s)
+        try:
+            res.outline_info = _outline_step(image_bgr, quad, wr, aspect_mode, steps, small, s)
+        except Exception as e:   # (15차) 어떤 단계도 전체 스캔을 죽이지 않는다 (v0.8.0·v0.8.1 의 bmask 크래시)
+            res.outline_info = {"applied": False, "error": repr(e)}
         if res.outline_info.get("applied"):
             # 레벨 규칙: 한 단계는 '임시 결과' 를 만들고, 글자 줄로 재서 더 나빠지지 않았을 때만 아래 레벨 결과를
             # 바꾼다. 글자 줄이 없으면(그림·표) 비교할 수 없으므로 외곽 곡률이 충분했는지로만 본다.
@@ -208,7 +211,10 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
             else:
                 res.outline_info["reason"] = "bow_worse" if worse else "too_flat"
     if level >= 3:   # Level 3: 종이 외곽으로 변(사각형)을 다시 맞춘다 (옛 Level 2)
-        wb, binfo = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
+        try:
+            wb, binfo = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
+        except Exception as e:   # (15차) 단계 격리: 경계 보정이 죽으면 아래 단계 결과를 그대로 쓴다
+            wb, binfo = None, {"applied": False, "error": repr(e)}
         if binfo.get("applied"):
             # 텍스트 라인으로 잴 수 있으면 처짐이 커지지 않을 때만 채택한다 (d08, d14 에서 경계 보정이 처짐을 키웠다).
             b0 = straightness(scan_binarize(wr))["bow"]
@@ -243,18 +249,30 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
         if OUTLINE_PADDED and steps.get("paper_mask") is not None:
             mfull = bmask if (bmask is not None and res.boundary_info.get("accepted")) else \
                 upsample_mask((steps["paper_mask"] > 0).astype(np.uint8), image_bgr.shape)
-            pv = _padded_views(image_bgr, quad, wr.shape, aspect_mode, mfull,
-                               res.boundary_info.get("sides") if res.boundary_info.get("accepted") else None)
+            try:
+                pv = _padded_views(image_bgr, quad, wr.shape, aspect_mode, mfull,
+                                   res.boundary_info.get("sides") if res.boundary_info.get("accepted") else None)
+            except Exception as e:   # (15차) 단계 격리
+                pv, steps["padded_error"] = None, repr(e)
         if pv is not None:
-            outl = paper_outlines(pv["paper"], pv["inphoto"]) if OUTLINE_LINES else None
+            try:
+                outl = paper_outlines(pv["paper"], pv["inphoto"]) if OUTLINE_LINES else None
+            except Exception as e:   # (15차) 단계 격리
+                outl, steps["outline_error"] = None, repr(e)
             res.paper_padded, res.inphoto_padded = pv["paper"], pv["inphoto"]
             H0, W0 = wr.shape[:2]
             lim = CROP_MAX * min(W0, H0)
             box = (pv["pad"] - lim, pv["pad"] - lim, pv["pad"] + W0 - 1 + lim, pv["pad"] + H0 - 1 + lim)
-            dw, info, maps = dewarp_surface(pv["img"], return_maps=True, outlines=outl, line_region=pv["region"],
-                                            keep_box=box)
+            try:
+                dw, info, maps = dewarp_surface(pv["img"], return_maps=True, outlines=outl, line_region=pv["region"],
+                                                keep_box=box)
+            except Exception as e:   # (15차) 단계 격리: 곡면 펴기가 죽으면 보정 없는 결과를 쓴다
+                dw, info, maps = None, {"applied": False, "error": repr(e)}, None
         else:
-            dw, info, maps = dewarp_surface(wr, return_maps=True)
+            try:
+                dw, info, maps = dewarp_surface(wr, return_maps=True)
+            except Exception as e:
+                dw, info, maps = None, {"applied": False, "error": repr(e)}, None
         if info.get("applied"):
             k = 1000.0 / wr.shape[0]
             e1, e0 = info["cv_err"] * k, info["flat_err"] * k

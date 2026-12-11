@@ -139,14 +139,16 @@ object Pipeline {
         var binfo: Boundary.Info? = null
         if (boundary && paperW != null) {   // Level 2: 종이 외곽선 곡선으로 휜 가장자리를 편다 (Boundary.kt)
             t0 = System.nanoTime()
-            val b = Boundary.warp(wr, paperW)
-            binfo = b.info
-            if (b.out != null && b.maps != null) {
-                val m = Mat(); Imgproc.remap(MatIO.u8(paperW, wr.rows(), wr.cols()), m,
-                    b.maps.first, b.maps.second, Imgproc.INTER_NEAREST, org.opencv.core.Core.BORDER_REPLICATE)
-                paperW = MatIO.bytes(m)
-                wr = b.out
-            }
+            try {   // (15차) 단계 격리: 어떤 단계도 전체 스캔을 죽이지 않는다
+                val b = Boundary.warp(wr, paperW)
+                binfo = b.info
+                if (b.out != null && b.maps != null) {
+                    val m = Mat(); Imgproc.remap(MatIO.u8(paperW, wr.rows(), wr.cols()), m,
+                        b.maps.first, b.maps.second, Imgproc.INTER_NEAREST, org.opencv.core.Core.BORDER_REPLICATE)
+                    paperW = MatIO.bytes(m)
+                    wr = b.out
+                }
+            } catch (e: Throwable) { t["boundary_error"] = 1L }
             t["boundary"] = (System.nanoTime() - t0) / 1_000_000
         }
         var oinfo: Map<String, Any>? = null
@@ -159,7 +161,10 @@ object Pipeline {
             val pm = ByteArray(ph * pw)
             for (y in 0 until wr.rows()) for (x in 0 until wr.cols())
                 pm[(y + pad) * pw + (x + pad)] = paperW!![y * wr.cols() + x]
-            val r = Outline.dewarp(padded, pm, null)
+            val r = try {   // (15차) 단계 격리
+                Outline.dewarp(padded, pm, null)
+            } catch (e: Throwable) { t["outline_error"] = 1L; null }
+            if (r != null) {
             oinfo = r.info
             if (r.out != null && r.paper != null) {
                 // 레벨 규칙: 임시 결과를 만들고, 글줄이 더 휘어지지 않았을 때만 아래 레벨 결과를 바꾼다.
@@ -169,13 +174,18 @@ object Pipeline {
                 if (!worse && !shallow) { wr = r.out; paperW = r.paper }
                 else oinfo = oinfo + mapOf("applied" to false, "reason" to (if (worse) "bow_worse" else "too_flat"))
             }
+            }
             t["outline"] = (System.nanoTime() - t0) / 1_000_000
         }
         var dinfo: Dewarp.Info? = null
         val level = if (dewarp) 4 else if (binfo?.applied == true) 3 else if (oinfo?.get("applied") == true) 2 else 1
         if (dewarp) {   // Level 4: 글줄이 곧게 펴지도록 2차원 곡면으로 다시 읽기 (교차검증으로 이득이 있을 때만)
             t0 = System.nanoTime()
-            val (out, maps, info) = Dewarp.dewarp(wr)
+            var dw: Triple<Mat?, Pair<Mat, Mat>?, Dewarp.Info>? = null
+            try {   // (15차) 단계 격리
+                dw = Dewarp.dewarp(wr)
+            } catch (e: Throwable) { t["dewarp_error"] = 1L }
+            val out = dw?.first; val maps = dw?.second; val info = dw?.third
             dinfo = info
             if (out != null && maps != null) {
                 paperW = paperW?.let { pw ->   // 종이 마스크도 같은 지도로 (out 은 wr 과 같은 크기)
@@ -191,7 +201,12 @@ object Pipeline {
         if (!enhanceOutput) return ScanResult(det, null, quad, rinfo, wr, null, Pre.scanBinarize(wr), null, t, level, dinfo,
                                               boundary = binfo, bow = bow)
         t0 = System.nanoTime()
-        val e = Enhance.enhance(wr, paperW, relaxFaint = relaxFaint)
+        val e = try {   // (15차) 단계 격리: 후처리가 죽으면 하지 않은 결과를 돌려준다
+            Enhance.enhance(wr, paperW, relaxFaint = relaxFaint)
+        } catch (ex: Throwable) {
+            t["enhance_error"] = 1L
+            Enhance.Result(wr.clone(), Pre.scanBinarize(wr), Enhance.Info())
+        }
         t["enhance"] = (System.nanoTime() - t0) / 1_000_000
         return ScanResult(det, paperW, quad, rinfo, wr, e.clean, e.binary, e.info, t, level, dinfo, boundary = binfo, bow = bow)
     }

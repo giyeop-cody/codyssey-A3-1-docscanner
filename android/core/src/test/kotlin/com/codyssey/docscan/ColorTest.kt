@@ -247,4 +247,17 @@ class ColorTest {
         assertTrue(r.info.fillFrac > 0.05, "fill frac ${r.info.fillFrac}")
     }
 
+
+    @Test fun enhanceKeepsInkOnTextPage() {
+        // (15차) 채택 전 점검: 글자가 절반 이상 사라지면 후처리를 되돌려야 한다. 보통 페이지에서는 걸리지 않는다.
+        val img = blank()
+        for (i in 0 until 8) {
+            Imgproc.putText(img, "Line $i alpha beta 12345", Point(120.0, (140 + i * 80).toDouble()),
+                Imgproc.FONT_HERSHEY_SIMPLEX, 1.1, Scalar(25.0, 25.0, 25.0), 2, Imgproc.LINE_AA)
+        }
+        val r = Enhance.enhance(img, null, crop = false)
+        assertTrue(!r.info.rejected, "rejected: ink ${r.info.inkIn}->${r.info.inkOut}")
+        assertTrue(r.info.inkOut >= 0.5 * r.info.inkIn, "ink ${r.info.inkIn}->${r.info.inkOut}")
+        assertTrue(r.clean.rows() == img.rows() && r.clean.cols() == img.cols())
+    }
 }

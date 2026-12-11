@@ -36,6 +36,8 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from .preprocess import scan_binarize
+
 INK_CORE = 0.55      # 반사율이 이보다 작으면 확실한 글자 (종이 대비 45% 이상 어두움)
 FAINT = 0.86         # 이보다 밝으면 종이. 사이 값은 글자 씨앗 근처일 때만 남긴다
 CORE_REACH = 0.004   # 씨앗에서 이 거리(긴 변 비율) 안의 약한 픽셀만 글자 가장자리로 본다
@@ -83,6 +85,9 @@ FILL_HUE = 5.0       # (13차) 면과 같은 색으로 보는 Lab(a, b) 거리. 
 FILL_INK = 0.15     # (12차) 조명을 뺀 뒤 종이보다 이만큼은 어두워야 글자 획이다 (그보다 밝으면 얇은 면일 수 있다)
 TONE_MIN = 0.03      # 면 색이 종이보다 이만큼(가장 어두운 채널 기준) 어두워야 면으로 그린다
 PAPER_MIN = 0.3       # (9차) 종이 마스크가 펴진 영상의 이 비율 미만이면 믿지 않는다
+INK_MIN = 0.005       # (15차) 입력 잉크가 이 비율 미만이면 글자 보존 점검을 하지 않는다 (거의 빈 종이)
+INK_KEEP = 0.5        # (15차) 결과 잉크가 입력의 이 비율 미만으로 줄면 후처리를 되돌린다
+AREA_KEEP = 0.25      # (15차) 결과 면적이 입력 종이 면적의 이 비율 미만이면 되돌린다 (7차 의 52×87 조각)
 ISLAND_DARK = 0.6     # (9차) 검은 섬: 조명 추정이 종이 밝기의 이 배 미만
 ISLAND_MAX = 0.15     # 검은 섬 최대 면적 (화면 비율)
 ISLAND_SHARP = 0.22   # 검은 섬 윤곽 날카로움 문턱 (그림자 <= 0.19, 인쇄된 검은 도형 >= 0.25)
@@ -103,6 +108,9 @@ class EnhanceInfo:
     objects_frac: float = 0.0          # 테두리 물체(손, 판, 클립, 무늬 바닥)로 지운 면적 비율
     cells: int = 0                     # 표 칸 음영으로 살린 칸 수
     graphic: float = 0.0               # (9차) 종이 색이 아닌 면적 비율 (그림 위주 문서 판정)
+    rejected: bool = False             # (15차) 채택 전 점검에서 걸려 후처리를 되돌렸다
+    ink_in: float = 0.0                # (15차) 입력 이진화의 잉크 비율
+    ink_out: float = 0.0               # (15차) 결과 이진화의 잉크 비율
     types: list = field(default_factory=list)       # 자동 진단한 열화 유형 (diagnose.py)
     scores: dict = field(default_factory=dict)      # 유형별 점수
     notes: list = field(default_factory=list)
@@ -991,4 +999,19 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         if (x1 - x0) * (y1 - y0) < 0.97 * h * w:
             out, binary = out[y0:y1, x0:x1], binary[y0:y1, x0:x1]
             info.crop = (int(x0), int(y0), int(x1), int(y1))
+    # (15차) 채택 전 점검: 후처리는 '더 깨끗한 같은 문서' 를 만들어야 한다. 글자가 절반 이상 사라지거나
+    # 종이가 크게 잘려 나가면(7차 6669a91: 900×600 사진 → 52×87 조각) 하지 않은 쪽을 돌려준다.
+    # 펴진 영상은 대부분 종이이므로 면적은 종이 마스크 기준으로 재고, 마스크가 없으면 글자만 본다.
+    in_bin = scan_binarize(img)
+    ink_in = float((in_bin < 128).mean())
+    ink_out = float((binary < 128).mean())
+    area_in = float(paper_mask.mean()) if paper_mask is not None else None
+    area_out = (out.shape[0] * out.shape[1]) / float(h * w)
+    info.ink_in, info.ink_out = round(ink_in, 4), round(ink_out, 4)
+    bad_ink = ink_in >= INK_MIN and ink_out < INK_KEEP * ink_in
+    bad_area = area_in is not None and area_in >= PAPER_MIN and area_out < AREA_KEEP * area_in
+    if bad_ink or bad_area:
+        info.rejected = True
+        info.notes.append("rejected: ink %.1f%%->%.1f%% area %.0f%%" % (100 * ink_in, 100 * ink_out, 100 * area_out))
+        return img, in_bin, info
     return out, binary, info

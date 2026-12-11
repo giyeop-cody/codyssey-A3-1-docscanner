@@ -363,6 +363,7 @@ def paper_outlines(paper: np.ndarray, inphoto: np.ndarray | None = None, step: i
 
 
 CUBIC_SHEET = True     # (11차) 3차 곡면(cubic sheet, page_dewarp) 모델도 맞추고 교차검증 오차로 고른다
+FUSION = True          # (15차) 조합 정합(글자 줄 + 종이 실루엣) 을 켠다 (docscan.fusion)
 CUBIC_PREFER = 1.15    # 3차 곡면 오차가 2D 곡면의 이 배 이하면 3차 곡면 (가로 눌림까지 펴고, 전역 모델이라 여백에서 안정적)
 CUBIC_FOLDS = 3
 
@@ -498,8 +499,28 @@ def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_
         return (warped_bgr, info, None) if return_maps else (warped_bgr, info)
     if outlines:
         outlines, info["outline_check"] = check_outlines(lines, outlines, warped_bgr.shape)
-        lines = lines + list(outlines)
         info["n_outlines"] = len(outlines)
+    if FUSION and outlines:
+        # (15차) 조합 정합: 글자 줄과 외곽선을 역분산 무게 + 평활로 한 변위장에 합친다.
+        # 후보(text / plain / fused) 중 보지 않은 글자 줄 오차가 가장 작은 것을 쓴다.
+        from .fusion import choose_fusion
+        maps, finfo = choose_fusion(lines, outlines, warped_bgr.shape,
+                                    img=warped_bgr, region=line_region)
+        info["fusion"] = finfo
+        if maps is not None:
+            info.update(applied=True, method="fusion:" + finfo.get("method", "?"),
+                        cv_err=finfo.get("cv_err"), flat_err=finfo.get("flat_err"))
+            if CUBIC_SHEET:
+                # (15차) 조합 정합 뒤에도 3차 곡면 후보는 남는다: 책의 굽힘처럼 전역 원통형 휨은
+                # 글자 줄 곡면보다 3차 곡면이 나을 수 있다. 보지 않은 줄 오차로 비교한다.
+                before = info.get("method")
+                maps = _choose_cubic(warped_bgr.shape, lines + list(outlines), maps, info, line_region, keep_box)
+                info["fusion"]["cubic"] = None if info.get("method") == before else info.get("method")
+            out = cv2.remap(warped_bgr, maps[0], maps[1], interp, borderMode=cv2.BORDER_REPLICATE)
+            info["max_delta"] = float(np.abs(maps[1] - np.arange(maps[1].shape[0])[:, None]).max())
+            return (out, info, maps) if return_maps else (out, info)
+    if outlines:
+        lines = lines + list(outlines)
     maps, more = surface_dewarp_maps(warped_bgr.shape, lines)
     if maps is None:
         info["reason"] = "fit_failed"

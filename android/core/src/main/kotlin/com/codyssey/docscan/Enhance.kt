@@ -59,6 +59,9 @@ object Enhance {
     const val BLUR_INK = 0.08      // 흐림이면 이진 스캔본의 글자 문턱을 이만큼 낮춘다
     const val BLUR_TEXT_DEPTH = 0.08   // 흐린 글씨: 국소 바탕보다 이만큼만 어두워도 글자로 본다 (씨앗 근처만)
     private const val DIST_L2 = 2      // org.opencv.imgproc.Imgproc.DIST_L2 (openpnp 4.9.0 바인딩에 상수가 없다)
+    const val INK_MIN = 0.005      // (15차) 입력 잉크가 이 비율 미만이면 글자 보존 점검을 하지 않는다
+    const val INK_KEEP = 0.5       // (15차) 결과 잉크가 입력의 이 비율 미만으로 줄면 후처리를 되돌린다
+    const val AREA_KEEP = 0.25     // (15차) 결과 면적이 입력 종이 면적의 이 비율 미만이면 되돌린다
 
     class Info {
         var borderFrac = 0.0
@@ -67,6 +70,9 @@ object Enhance {
         var fillFrac = 0.0
         var speckles = 0
         var crop: IntArray? = null
+        var rejected = false          // (15차) 채택 전 점검에서 걸려 후처리를 되돌렸다
+        var inkIn = 0.0               // (15차) 입력 이진화의 잉크 비율
+        var inkOut = 0.0              // (15차) 결과 이진화의 잉크 비율
         val notes = ArrayList<String>()
     }
 
@@ -542,6 +548,26 @@ object Enhance {
                     info.crop = intArrayOf(cx0, cy0, cx1, cy1)
                 }
             }
+        }
+        // (15차) 채택 전 점검: 후처리는 '더 깨끗한 같은 문서' 를 만들어야 한다. 글자가 절반 이상 사라지거나
+        // 종이가 크게 잘려 나가면(7차: 900×600 사진 → 52×87 조각) 하지 않은 쪽을 돌려준다.
+        val inBin = Pre.scanBinarize(img)
+        val ib = MatIO.bytes(inBin)
+        var inkInN = 0
+        for (i in 0 until n) if (ib[i].toInt() < 128) inkInN++
+        val ob = MatIO.bytes(binary)
+        var inkOutN = 0
+        for (i in 0 until ob.size) if (ob[i].toInt() < 128) inkOutN++
+        val areaOut = clean.rows().toLong() * clean.cols() / (h.toDouble() * w)
+        val areaIn = paperMask?.let { pm -> pm.count { it.toInt() != 0 }.toDouble() / n }
+        info.inkIn = inkInN.toDouble() / n
+        info.inkOut = if (ob.isEmpty()) 0.0 else inkOutN.toDouble() / ob.size
+        val badInk = info.inkIn >= INK_MIN && info.inkOut < INK_KEEP * info.inkIn
+        val badArea = areaIn != null && areaIn >= PAPER_MIN && areaOut < AREA_KEEP * areaIn
+        if (badInk || badArea) {
+            info.rejected = true
+            info.notes.add("rejected: ink %.1f%%->%.1f%% area %.0f%%".format(100 * info.inkIn, 100 * info.inkOut, 100 * areaOut))
+            return Result(img, inBin, info)
         }
         return Result(clean, binary, info)
     }
