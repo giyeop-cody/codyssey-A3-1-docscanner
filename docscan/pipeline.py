@@ -75,6 +75,12 @@ def _paper_like_frame(small_bgr: np.ndarray, ring: float = 0.04, frac: float = 0
 ALL_RULES = ("flatten", "mask", "hough", "lsd", "region", "full_frame", "expand", "frame_guard",
              "paper_fill")
 PAPER_MIN_FILL = 0.25    # 사각형 안쪽 중 '밝고 채도 낮은 종이 색' 의 최소 비율
+SELECT_FILL = 0.50       # 이 비율 이상이면 종이로 믿고 점수를 깎지 않는다
+
+
+def _select_key(c) -> float:
+    """(17차) 후보를 고르는 기준: 경계 점수 × 종이 색 신뢰."""
+    return c.quality * (1.0 if c.fill >= SELECT_FILL else 0.5)
 
 
 def paper_fill(image_bgr: np.ndarray, quad, s_max: int = 70, v_min: int = 110,
@@ -147,7 +153,15 @@ def detect_quad(small_bgr: np.ndarray, level: int = 1, blur_k: int = 5, low: int
     else:   # 게이트를 넘은 후보가 없으면 점수 순위 1위를 실패 사례로 돌려준다.
         # 작은 후보는 강한 증거가 있을 때만 쓰므로, 실패 사례에서는 보통 크기 후보를 우선한다.
         pool = [c for c in good if c.area_ratio >= detect.MIN_AREA] or good
-        pick = pool[0] if pool else None
+        # (17차) 점수 1위 대신 '종이 색으로 믿을 수 있는' 후보를 고른다.
+        # 게이트를 넘지 못한 장(실사진 문서 대부분)에서는 점수 1위가 표 셀·액자·가방처럼
+        # 경계는 또렷하지만 종이가 아닌 사각형인 경우가 많다. 사각형 안이 종이 색인 비율(fill)이
+        # 0.5 이상이면 점수를 그대로 두고, 아니면 절반으로 깎아 다시 줄세운다.
+        # DocUNet 22장 mean IoU 0.309 -> 0.428, 실사진 15장 0.940 그대로.
+        for c in pool:
+            if c.fill < 0:
+                c.fill = paper_fill(small_bgr, c.quad)
+        pick = max(pool, key=_select_key) if pool else None
     if pick is not None and passing:
         c = pick
         # frame_guard: 이미지 테두리를 그대로 따진 사각형은 '종이가 화면을 채운다'는

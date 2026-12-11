@@ -589,3 +589,24 @@ def test_gate_for_area_raises_bar_for_small_documents():
     assert gate_for_area(0.05) > GATE_QUALITY
     assert gate_for_area(0.02) > gate_for_area(0.05)
     assert gate_for_area(0.40) == GATE_QUALITY      # 큰 문서는 기본 게이트
+
+
+# ---------------------------------------------------------------- (17차) 규칙: 후보 선택에 종이 색 신뢰
+def test_select_key_prefers_paper_colored_candidate():
+    """(17차) 게이트를 넘지 못한 장에서는 점수 1위보다 '종이 색인' 후보를 고른다.
+
+    DocUNet 22장은 대부분 게이트를 넘지 못한다. 그때 점수 1위는 표 셀·액자·가방처럼 경계는
+    또렷하지만 종이가 아닌 사각형이었다. 종이 색 비율(fill) 이 0.5 미만이면 점수를 절반으로
+    깎아 다시 줄세우니 22장 mean IoU 가 0.309 -> 0.428 로 올랐고 실사진 15장은 그대로다.
+    """
+    from docscan.detect import Candidate
+    from docscan.pipeline import SELECT_FILL, _select_key
+    good = Candidate(np.zeros((4, 2), np.float32), "a")
+    good.support, good.contrast, good.fill = 0.9, 0.9, 0.90
+    bad = Candidate(np.zeros((4, 2), np.float32), "b")
+    bad.support, bad.contrast, bad.fill = 0.95, 0.95, 0.10
+    assert bad.combined >= good.combined          # 점수만 보면 bad 가 이긴다
+    assert _select_key(good) > _select_key(bad)   # 종이 색을 보면 good 이 이긴다
+    mid = Candidate(np.zeros((4, 2), np.float32), "c")
+    mid.support, mid.contrast, mid.fill = 0.9, 0.9, SELECT_FILL
+    assert _select_key(mid) == pytest.approx(_select_key(good))

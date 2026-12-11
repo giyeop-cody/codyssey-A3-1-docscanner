@@ -36,6 +36,7 @@ class Candidate:
     contrast: float = 0.0     # 네 변의 안팎 색이 다른 비율
     area_ratio: float = 0.0
     region: float | None = None   # GrabCut 종이 마스크와의 IoU (영역 단계에서만)
+    fill: float = -1.0            # 사각형 안쪽이 종이 색인 비율 (pipeline 이 채운다, -1 = 미계산)
     score: float = 0.0
     extra: dict = field(default_factory=dict)
 
