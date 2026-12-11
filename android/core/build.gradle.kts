@@ -1,7 +1,6 @@
 import org.gradle.api.tasks.testing.TestDescriptor
 import org.gradle.api.tasks.testing.TestListener
 import org.gradle.api.tasks.testing.TestResult
-import org.gradle.api.tasks.testing.TestResultType
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -37,7 +36,7 @@ tasks.test {
         override fun beforeSuite(suite: TestDescriptor) {}
         override fun beforeTest(testDescriptor: TestDescriptor) {}
         override fun afterTest(desc: TestDescriptor, result: TestResult) {
-            if (result.resultType == TestResultType.FAILURE) {
+            if (result.resultType == TestResult.ResultType.FAILURE) {
                 val msg = (result.exception?.message ?: result.exception.toString()).replace("\n", " ").replace("\r", " ").take(600)
                 println("::error title=${desc.className}.${desc.name}::$msg")
             }
