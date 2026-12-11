@@ -56,8 +56,8 @@ class QuadEditView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
     private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
     private val handleEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(224, 83, 61); strokeWidth = 4f; style = Paint.Style.STROKE }
     // 종이 외곽선: 앱이 종이의 실제 가장자리(휜 윗면·아랫면 포함)를 따고 있다는 것을 보여 준다.
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(34, 211, 238); strokeWidth = 3f; style = Paint.Style.STROKE }
-    private val edgeShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 0, 0, 0); strokeWidth = 6f; style = Paint.Style.STROKE }
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(34, 211, 238); strokeWidth = 4f; style = Paint.Style.STROKE }
+    private val edgeShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(110, 0, 0, 0); strokeWidth = 8f; style = Paint.Style.STROKE }
 
     /** preview: 화면 표시용으로 줄인 비트맵, w/h: 원본 크기. quad 가 null 이면 가장자리 안쪽 사각형으로 시작. */
     fun set(preview: Bitmap, w: Int, h: Int, quad: Quad?, paperOutline: List<P> = emptyList()) {
@@ -110,8 +110,13 @@ class QuadEditView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
         layoutRect()
         canvas.drawBitmap(b, null, dst, null)
         if (!hasQuad) return
-        // 종이의 실제 외곽선(곡선)을 먼저 그린다. 사각형은 그 종이를 감싸는 직선 사각형이므로, 종이 가장자리가
-        // 휘어 있으면 두 선이 갈라진다 — 그 간격이 보정할 곡률이다.
+        val path = Path()
+        pts.forEachIndexed { i, p -> val v = toView(p[0], p[1]); if (i == 0) path.moveTo(v[0], v[1]) else path.lineTo(v[0], v[1]) }
+        path.close()
+        canvas.drawPath(path, fill); canvas.drawPath(path, line)
+        // 종이의 실제 외곽선(곡선)을 사각형 위에 그린다. 사각형이 종이를 감싸는 직선이므로, 종이 가장자리가
+        // 휘어 있으면 두 선이 갈라진다 — 그 간격이 보정할 곡률이다. (사각형 아래에 그리면 반투명 채움에
+        // 가려져 보이지 않는다.)
         if (outline.size >= 3) {
             val op = Path()
             outline.forEachIndexed { i, p ->
@@ -121,10 +126,6 @@ class QuadEditView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
             op.close()
             canvas.drawPath(op, edgeShadow); canvas.drawPath(op, edge)
         }
-        val path = Path()
-        pts.forEachIndexed { i, p -> val v = toView(p[0], p[1]); if (i == 0) path.moveTo(v[0], v[1]) else path.lineTo(v[0], v[1]) }
-        path.close()
-        canvas.drawPath(path, fill); canvas.drawPath(path, line)
         val r = 18f * resources.displayMetrics.density / 2
         for (p in pts) { val v = toView(p[0], p[1]); canvas.drawCircle(v[0], v[1], r, handle); canvas.drawCircle(v[0], v[1], r, handleEdge) }
     }
