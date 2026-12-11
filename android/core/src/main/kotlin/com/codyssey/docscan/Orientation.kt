@@ -4,7 +4,6 @@ import org.opencv.core.Core
 import org.opencv.core.Mat
 import kotlin.math.abs
 import kotlin.math.atan
-import kotlin.math.toDegrees
 
 /**
  * (15차) 문서 회전 추정: 결과가 항상 정방향이 되도록 0/90/180/270 을 가린다.
@@ -29,7 +28,7 @@ object Orientation {
             var n = 0
             for (k in keep) if (k) n++
             if (n < 8) continue
-            angles.add(toDegrees(atan(c[0])))
+            angles.add(Math.toDegrees(atan(c[0])))
         }
         if (angles.size < 3) return 0
         angles.sort()

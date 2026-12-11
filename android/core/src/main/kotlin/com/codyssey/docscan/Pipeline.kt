@@ -136,7 +136,7 @@ object Pipeline {
         val quad = Geo.orderPoints(quad0)
         var t0 = System.nanoTime()
         onStage?.invoke("원근 변환")
-        val wr: Mat = if (warpCache != null) warpCache else {
+        var wr: Mat = if (warpCache != null) warpCache else {
             val (warped, _) = Geo.warp(img, quad, mode = aspectMode)
             Pre.resizeMax(warped, OUT_SIDE).first
         }
