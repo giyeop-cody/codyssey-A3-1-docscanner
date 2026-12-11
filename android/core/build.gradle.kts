@@ -5,8 +5,6 @@ import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-println("::error::CONFIG-OK")
-
 plugins { kotlin("jvm"); `java-library` }
 
 // 다른 OpenCV Java API 로 컴파일만 확인할 때: -PopencvJar=<classes.jar> -Pcv=5 (예: Android AAR 5.1.0 의 classes.jar)
@@ -42,7 +40,7 @@ tasks.test {
             }
         }
         override fun afterSuite(suite: TestDescriptor, result: TestResult) {
-            if (suite.parent == null) println("::error::TESTS-DONE ${result.resultType} failed=${result.failedTestCount} passed=${result.successfulTestCount}")
+            if (suite.parent == null) println("::notice::TESTS-DONE ${result.resultType} failed=${result.failedTestCount} passed=${result.successfulTestCount}")
         }
     })
 }
@@ -62,6 +60,4 @@ tasks.test {
     dependsOn(hostNative)
     systemProperty("java.library.path", layout.buildDirectory.dir("native").get().asFile.absolutePath)
 }
-
-// diagnostic run
 

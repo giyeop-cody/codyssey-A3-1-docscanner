@@ -243,7 +243,7 @@ class ColorTest {
             val i = 3 * (y * w + x)
             if (minOf(c[i].u(), c[i + 1].u(), c[i + 2].u()) > 120) { bSum += c[i].u(); rSum += c[i + 2].u(); pn++ }
         }
-        assertTrue(pn > 0 && bSum / pn - rSum / pn > 20, "pink cell lost its colour: B ${bSum / max(pn, 1)} R ${rSum / max(pn, 1)}")
+        assertTrue(pn > 0 && rSum / pn - bSum / pn > 20, "pink cell lost its colour: B ${bSum / max(pn, 1)} R ${rSum / max(pn, 1)}")
         assertTrue(r.info.fillFrac > 0.05, "fill frac ${r.info.fillFrac}")
     }
 
