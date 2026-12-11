@@ -129,11 +129,14 @@ class CameraController(private val ctx: Context, private val view: TextureView, 
         manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == facing
     } ?: manager.cameraIdList.firstOrNull()
 
-    /** (14차) API 30+ 동시 조합에서 지금 카메라와 함께 열 수 있는 다른 후면 카메라를 고른다 (초점거리가 다른 것). */
+    /** (14차) API 30+ 동시 조합에서 지금 카메라와 함께 열 수 있는 다른 후면 카메라를 고른다 (초점거리가 다른 것).
+     *  이 앱은 compileSdk 23 으로 빌드하므로 API 30 메서드는 리플렉션으로 부른다. */
     private fun pairCamera(id: String): String? {
         if (Build.VERSION.SDK_INT < 30) return null
         return try {
-            val set = manager.getConcurrentCameraIds().firstOrNull { it.contains(id) } ?: return null
+            val sets = CameraManager::class.java.getMethod("getConcurrentCameraIds").invoke(manager)
+                as? Set<Set<String>> ?: return null
+            val set = sets.firstOrNull { it.contains(id) } ?: return null
             set.filter { it != id }.maxByOrNull { cid ->
                 val c = manager.getCameraCharacteristics(cid)
                 val back = c.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
