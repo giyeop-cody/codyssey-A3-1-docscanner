@@ -67,6 +67,9 @@ class MainActivity : Activity() {
     private var lastL4: Pipeline.ScanResult? = null             // L4 시도 결과 (채택 안 됐어도 이유 표시용)
     private var addingShot = false                               // '한 장 더' 로 돌아온 촬영인가 (프레임을 모은다)
     private var orientation = 0                                  // (15차) 문서를 정방향으로 만든 회전 (0/90/180/270)
+    private var detectOk = false                                  // (15차) 검출이 성공했나 (레벨을 계산할 수 있다)
+    private var baseWarp: Mat? = null                             // (15차) 레벨이 함께 쓰는 원근 변환 결과
+    private var computing = -1                                    // (15차) 지금 계산 중인 레벨 (중복 요청 막기)
     private lateinit var stageProgress: android.widget.ProgressBar
     private var cvReady = false
     private var showingResult = false
@@ -120,7 +123,10 @@ class MainActivity : Activity() {
         mode.setOnCheckedChangeListener { _, _ -> showResult() }
         levelGroup.setOnCheckedChangeListener { _, id ->
             val k = levelIds.indexOf(id)
-            if (k >= 0 && levels[k] != null) { result = levels[k]; showResult() }
+            if (k < 0) return@setOnCheckedChangeListener
+            if (levels[k] != null) { result = levels[k]; showResult() }
+            else if (k == 4) { if (burst != null && computing < 0) rerunL4() }   // L5: 모아 둔 프레임으로 시차 계산
+            else if (detectOk && computing < 0) computeLevel(k)   // (15차) 아직 계산하지 않은 레벨은 이 때 계산한다
         }
         outButtons[0].setOnClickListener { current()?.let { b -> save { ImageIO.saveJpg(this, b) } } }
         outButtons[1].setOnClickListener { current()?.let { b -> save { ImageIO.savePdf(this, b) } } }
@@ -236,7 +242,7 @@ class MainActivity : Activity() {
             if (e != null) { status.text = "오류: ${e.message}"; return@bg }
             lastL4 = l4
             levels[4] = if (l4?.mvAccepted == true) l4 else null
-            (levelGroup.findViewById(levelIds[4]) as View).isEnabled = levels[4] != null
+            (levelGroup.findViewById(levelIds[4]) as View).isEnabled = levels[4] != null || detectOk
             if (l4?.mvAccepted == true) {
                 result = l4
                 if (levelGroup.checkedRadioButtonId != levelIds[4]) levelGroup.check(levelIds[4]) else showResult()
@@ -248,7 +254,7 @@ class MainActivity : Activity() {
     private fun showCamera() {
         showingResult = false
         burst = null; levels = arrayOfNulls(5); lastL4 = null; input = null; result = null
-        orientation = 0
+        orientation = 0; detectOk = false; baseWarp?.release(); baseWarp = null
         resultScreen.visibility = View.GONE
         cameraScreen.visibility = View.VISIBLE
         btnCamera.isEnabled = true
@@ -359,43 +365,55 @@ class MainActivity : Activity() {
         return Pipeline.scanMultiview(base, all, ref, quad.map { P(it.x / k, it.y / k) }, b.focalPx, m, k)
     }
 
-    /** L1 (원근), L2 (외곽 곡률), L3 (종이 외곽선), L4 (글줄 곡면), L5 (시차). 펴지 않으면 낮은 레벨과 같은 결과. */
-    private fun allLevels(m: Mat, quad: Quad?, auto: Pipeline.ScanResult?): Pair<Array<Pipeline.ScanResult?>, Pipeline.ScanResult?> {
-        val r1: Pipeline.ScanResult; val r2: Pipeline.ScanResult
-        val r3: Pipeline.ScanResult; val r4: Pipeline.ScanResult
-        // (15차) 원근 변환은 레벨마다 같으므로 한 번만 하고 돌려쓴다 (시간을 1/4 줄인다).
-        fun base(q: Quad): Mat {
+    /**
+     * (15차) L1 (원근), L2 (외곽 곡률), L3 (종이 외곽선), L4 (글줄 곡면), L5 (시차) 중 한 레벨만 계산한다. 원근 변환(비싸다)은 [baseWarp] 를 돌려쓰고, 바깥 단계(경계·외곽·글줄) 는
+     * 그 레벨에 필요한 것만 돈다. 사용자가 고른 레벨만 계산하므로 한 장의 대기 시간은 예전의 1/5 이다.
+     */
+    private fun computeLevel(k: Int, m: Mat = input!!, quad: Quad? = null, det: Detection? = null,
+                             mask: Mat? = null): Pipeline.ScanResult? {
+        val q = quad ?: levels[3]?.quad ?: levels[0]?.quad ?: return null
+        val src = result ?: levels.firstNotNullOfOrNull { it }
+        val d = det ?: src?.detection ?: return null
+        val pm = mask ?: if (quad == null) d.paperMask else null
+        val ri = if (quad == null) src?.refine else null
+        val bw = baseWarp
+        return try {
+            when (k) {
+                0 -> Pipeline.render(m, q, d, ri, pm, warpCache = bw, onStage = { s -> stage("L1 · $s") })
+                1 -> Pipeline.render(m, q, d, ri, pm, outline = true, warpCache = bw, onStage = { s -> stage("L2 · $s") })
+                2 -> Pipeline.render(m, q, d, ri, pm, boundary = true, warpCache = bw, onStage = { s -> stage("L3 · $s") })
+                3 -> Pipeline.render(m, q, d, ri, pm, boundary = true, dewarp = true, warpCache = bw,
+                                     onStage = { s -> stage("L4 · $s") })
+                else -> null
+            }
+        } catch (e: Throwable) { null }
+    }
+
+    /** (15차) 레벨 버튼을 눌렀는데 그 레벨이 아직 없으면 백그라운드에서 만든다. */
+    private fun computeLevel(k: Int) {
+        val m = input ?: return
+        if (levels[0]?.quad == null && levels[3]?.quad == null) return
+        computing = k
+        busy("L${k + 1} 계산 중…")
+        bg({ computeLevel(k, m) }) { r, e ->
+            computing = -1
+            busy(null)
+            if (r == null || e != null) { status.text = "L${k + 1} 계산 실패"; return@bg }
+            levels[k] = r
+            (levelGroup.findViewById(levelIds[k]) as View).isEnabled = true
+            result = r
+            if (levelGroup.checkedRadioButtonId == levelIds[k]) showResult()
+            status.text = describe(levels[0] ?: r)
+        }
+    }
+
+    /** (15차) 원근 변환은 레벨마다 같으므로 한 번만 한다. */
+    private fun makeBaseWarp(m: Mat, q: Quad) {
+        if (baseWarp != null) return
+        baseWarp = try {
             val (w, _) = Geo.warp(m, q, mode = "auto")
-            return Pre.resizeMax(w, Pipeline.OUT_SIDE).first
-        }
-        if (auto != null && auto.quad != null) {   // 자동 검출 (검출의 종이 마스크를 쓴다)
-            r4 = auto
-            val q = auto.quad!!; val pm = auto.detection.paperMask
-            val bw = base(q)
-            r3 = Pipeline.render(m, q, auto.detection, auto.refine, pm, boundary = true, warpCache = bw,
-                                 onStage = { s -> stage("L3 · $s") })
-            r2 = Pipeline.render(m, q, auto.detection, auto.refine, pm, outline = true, warpCache = bw,
-                                 onStage = { s -> stage("L2 · $s") })
-            r1 = Pipeline.render(m, q, auto.detection, auto.refine, pm, warpCache = bw,
-                                 onStage = { s -> stage("L1 · $s") })
-        } else if (auto != null) {
-            r1 = auto; r2 = auto; r3 = auto; r4 = auto
-        } else {              // 손으로 고친 꼭짓점
-            val det = result?.detection ?: levels.firstNotNullOfOrNull { it }!!.detection
-            val bw = base(quad!!)
-            r1 = Pipeline.render(m, quad, det, warpCache = bw, onStage = { s -> stage("L1 · $s") })
-            r2 = Pipeline.render(m, quad, det, outline = true, warpCache = bw, onStage = { s -> stage("L2 · $s") })
-            r3 = Pipeline.render(m, quad, det, boundary = true, warpCache = bw, onStage = { s -> stage("L3 · $s") })
-            r4 = Pipeline.render(m, quad, det, boundary = true, dewarp = true, warpCache = bw,
-                                 onStage = { s -> stage("L4 · $s") })
-        }
-        if (r4.quad == null) return Pair(arrayOf(r1, null, null, null, null), null)
-        val l5 = runL4(m, r4, r4.quad)
-        return Pair(arrayOf(r1,
-                            if (r2.level == 2) r2 else null,
-                            if (r3.boundary?.applied == true) r3 else null,
-                            if (r4.dewarp?.accepted == true) r4 else null,
-                            if (l5?.mvAccepted == true) l5 else null), l5)
+            Pre.resizeMax(w, Pipeline.OUT_SIDE).first
+        } catch (e: Throwable) { null }
     }
 
     private fun process(uri: Uri, b: CameraController.Burst?) {
@@ -414,9 +432,12 @@ class MainActivity : Activity() {
             orientation = rot
             // L4 (자동 검출 + 글줄 곡면) 를 먼저 계산해 바로 보여 주고, 나머지 레벨은 그 뒤에 채운다.
             val auto = Pipeline.scan(m, level = 4) { s -> stage("L4 · $s") }
+            detectOk = auto.quad != null
+            baseWarp?.release(); baseWarp = null
+            if (auto.quad != null) makeBaseWarp(m, auto.quad!!)
+            // (15차) L4 만 먼저 계산해 보여 주고, 나머지 레벨은 사용자가 고를 때 계산한다.
             runOnUiThread { if (!isDestroyed) firstResult(bmp, m, auto, rot) }
-            val (lv, l5) = allLevels(m, null, auto)
-            Loaded(bmp, m, lv, l5)
+            Loaded(bmp, m, arrayOf(null, null, null, auto, null), null)
         }) { r, e ->
             if (r == null) {
                 busy(null); status.text = "오류: ${e?.message}"
@@ -424,22 +445,32 @@ class MainActivity : Activity() {
                 return@bg
             }
             input = r.mat
-            quadView.set(ImageIO.preview(upright(r.bmp)), r.mat.cols(), r.mat.rows(), r.lv[0]?.quad)
+            quadView.set(ImageIO.preview(upright(r.bmp)), r.mat.cols(), r.mat.rows(), r.lv[3]?.quad)
             busy(null)
-            setLevels(r.lv, r.l4)
-            status.text = describe(r.lv[0]!!)
         }
     }
 
     private fun reRender() {
         val m = input ?: return
-        if (levels[0] == null) return
-        val q = quadView.quad()
+        if (levels[3] == null && levels[0] == null) return
+        val q = quadView.quad() ?: return
+        val k = levelIds.indexOf(levelGroup.checkedRadioButtonId).let { if (it < 0) 3 else it }
+        // (15차) 손으로 고친 꼭짓점으로 다시: 이미 있는 레벨은 모두 지난 결과이므로 지우고 고른 레벨만 다시 만든다.
+        val det = levels.firstNotNullOfOrNull { it }?.detection ?: return
+        levels = arrayOfNulls(5); lastL4 = null
+        baseWarp?.release(); baseWarp = null; detectOk = true
         busy(getString(R.string.working))
-        bg({ allLevels(m, q, null) }) { r, e ->
+        bg({
+            makeBaseWarp(m, q)
+            computeLevel(k, m, q, det)
+        }) { r, e ->
             busy(null)
-            if (r == null) { status.text = "오류: ${e?.message}"; return@bg }
-            setLevels(r.first, r.second)
+            if (r == null || e != null) { status.text = "오류: ${e?.message}"; return@bg }
+            levels[k] = r
+            (levelGroup.findViewById(levelIds[k]) as View).isEnabled = true
+            for (j in 0 until 5) (levelGroup.findViewById(levelIds[j]) as View).isEnabled = levels[j] != null
+            result = r
+            if (levelGroup.checkedRadioButtonId != levelIds[k]) levelGroup.check(levelIds[k]) else showResult()
             status.text = "꼭짓점 수정 적용\n" + levelText()
         }
     }
@@ -458,29 +489,19 @@ class MainActivity : Activity() {
         levels[3] = r4
         quadView.set(ImageIO.preview(upright(bmp)), m.cols(), m.rows(), r4.quad)
         result = r4
-        for (k in 0 until 5) (levelGroup.findViewById(levelIds[k]) as View).isEnabled = levels[k] != null
+        for (k in 0 until 5) (levelGroup.findViewById(levelIds[k]) as View).isEnabled = detectOk && (k != 4 || burst != null)
         if (levelGroup.checkedRadioButtonId != levelIds[3]) levelGroup.check(levelIds[3]) else showResult()
-        status.text = (if (rot != 0) "회전 보정 ${rot}° · " else "") + "L4 표시 · 나머지 레벨 계산 중…"
-    }
-
-    /** 레벨 결과를 넣고, 쓸 수 있는 레벨만 켜고, 가장 높은 레벨을 고른다. */
-    private fun setLevels(lv: Array<Pipeline.ScanResult?>, l4: Pipeline.ScanResult?) {
-        levels = lv; lastL4 = l4
-        for (k in 0 until 5) (levelGroup.findViewById(levelIds[k]) as View).isEnabled = lv[k] != null
-        val top = (4 downTo 0).first { lv[it] != null }
-        result = lv[top]
-        if (levelGroup.checkedRadioButtonId == levelIds[top]) showResult() else levelGroup.check(levelIds[top])
+        status.text = (if (rot != 0) "회전 보정 ${rot}° · " else "") + "L4 표시 · 다른 레벨은 고르면 계산합니다"
     }
 
     private fun levelText(): String {
-        val r1 = levels[0] ?: return ""
-        val b = levels[1]?.boundary
+        val b = levels[2]?.boundary
         val l2 = when {
             b == null -> "L2 -"
             b.applied -> "L2 적용 (외곽선 %s, 최대 %.1fpx)".format(b.used.joinToString("+"), b.maxOffset)
             else -> "L2 안 함 (${b.reason})"
         }
-        val src = levels[3] ?: levels[2] ?: levels[1] ?: levels[0]!!
+        val src = levels[3] ?: levels[2] ?: levels[1] ?: levels[0] ?: return ""
         val d = src.dewarp
         val l3 = when {
             src.quad == null -> "L4 -"
@@ -495,8 +516,13 @@ class MainActivity : Activity() {
             lastL4?.mvAccepted == true -> "L5 채택 (시차 %.1fpx, 재투영 %.2fpx)".format(mv.info["parallax"] as? Double ?: 0.0, mv.info["ba_rms"] as? Double ?: 0.0)
             else -> "L5 안 함 (${mv.reason}" + ((mv.info["parallax"] as? Double)?.let { ", 시차 %.1fpx".format(it) } ?: "") + ")"
         }
-        val lo = if (levels[1] == null) "L2 -" else "L2 적용 (외곽 곡률)"
-        return "$lo · $l2 · $l3 · $l5"
+        val lo = when {
+            !detectOk -> "L2 -"
+            levels[1] == null -> "L2 (계산 전)"
+            else -> "L2 적용 (외곽 곡률)"
+        }
+        val l1 = if (levels[0] == null) (if (detectOk) "L1 (계산 전)" else "L1 -") else "L1"
+        return "$l1 · $lo · $l2 · $l3 · $l5"
     }
 
     private fun describe(r: Pipeline.ScanResult): String {
