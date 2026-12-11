@@ -22,5 +22,7 @@
     <string name="level_3">L3 외곽선</string>
     <string name="level_4">L4 글줄</string>
     <string name="level_5">L5 시차</string>
+    <string name="front_camera">전면</string>
+    <string name="back_camera">후면</string>
     <string name="no_camera_perm">카메라 권한이 없습니다. 촬영을 누르면 시스템 카메라 앱으로 찍습니다.</string>
 </resources>

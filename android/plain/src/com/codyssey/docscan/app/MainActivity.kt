@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.view.TextureView
 import android.view.View
+import android.hardware.camera2.CameraCharacteristics
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.RadioGroup
@@ -24,6 +25,9 @@ import com.codyssey.docscan.Quad
 import org.opencv.android.OpenCVLoader
 import org.opencv.core.Core
 import org.opencv.core.Mat
+import org.opencv.core.Rect
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -41,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var resultScreen: View
     private lateinit var camStatus: TextView
     private lateinit var btnCamera: Button
+    private lateinit var btnFacing: Button
     private lateinit var status: TextView
     private lateinit var quadView: QuadEditView
     private lateinit var resultView: ImageView
@@ -78,7 +83,7 @@ class MainActivity : Activity() {
         installCrashLog()
         setContentView(R.layout.activity_main)
         cameraScreen = v(R.id.cameraScreen); resultScreen = v(R.id.resultScreen)
-        camStatus = v(R.id.camStatus); btnCamera = v(R.id.btnCamera)
+        camStatus = v(R.id.camStatus); btnCamera = v(R.id.btnCamera); btnFacing = v(R.id.btnFacing)
         status = v(R.id.status); quadView = v(R.id.quadView); resultView = v(R.id.result)
         btnApply = v(R.id.btnApply); mode = v(R.id.mode); levelGroup = v(R.id.level)
         outButtons = listOf(v(R.id.btnJpg), v(R.id.btnPdf), v(R.id.btnShare))
@@ -92,6 +97,11 @@ class MainActivity : Activity() {
         if (!cvReady) showError("OpenCV 를 불러오지 못했습니다 (네이티브 라이브러리). 기기 ABI 가 arm64 가 아닐 수 있습니다.")
 
         btnCamera.setOnClickListener { takePhoto() }
+        // (14차) 전면/후면 전환: 문서를 찍을 때 책에 따라 후면 카메라를 쓰지만, 셀프 문서촬영 등에 전면도 쓸 수 있다.
+        btnFacing.setOnClickListener {
+            val f = camera.toggleFacing()
+            btnFacing.text = getString(if (f == CameraCharacteristics.LENS_FACING_FRONT) R.string.front_camera else R.string.back_camera)
+        }
         v<Button>(R.id.btnGallery).setOnClickListener {
             val i = Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
             try { startActivityForResult(Intent.createChooser(i, getString(R.string.pick_photo)), REQ_PICK) }
@@ -200,7 +210,11 @@ class MainActivity : Activity() {
         if (b == null || base == null) { showResultScreen(); status.text = getString(R.string.need_frames); return }
         val seen = base.frames.map { it.t }.toHashSet()
         val merged = base.frames + b.frames.filter { seen.add(it.t) }
-        burst = CameraController.Burst(merged, base.jpegTime, base.sensorOrientation, base.focalPx ?: b.focalPx)
+        // (14차) 두 번째 카메라 프레임도 같은 방식으로 모은다 (초점거리는 그 카메라의 것).
+        val seen2 = base.frames2.map { it.t }.toHashSet()
+        val merged2 = base.frames2 + b.frames2.filter { seen2.add(it.t) }
+        burst = CameraController.Burst(merged, base.jpegTime, base.sensorOrientation,
+                                       base.focalPx ?: b.focalPx, merged2, base.focalPx2 ?: b.focalPx2)
         showResultScreen()
         rerunL4()
     }
@@ -279,6 +293,23 @@ class MainActivity : Activity() {
 
     private class Loaded(val bmp: Bitmap, val mat: Mat, val lv: Array<Pipeline.ScanResult?>, val l4: Pipeline.ScanResult?)
 
+    /** (14차) 프레임을 초점거리 비율 s 로 줄인 뒤 목록 크기(tw×th)에 가운데를 맞춰 넣는다 (넘치면 자른다). */
+    private fun rescale(g: Mat, s: Double?, tw: Int, th: Int): Mat {
+        var m = g
+        if (s != null && Math.abs(s - 1.0) > 1e-3) {
+            val r = Mat()
+            Imgproc.resize(g, r, Size(Math.max(8.0, Math.round(g.cols() * s).toDouble()),
+                                      Math.max(8.0, Math.round(g.rows() * s).toDouble())), 0.0, 0.0, Imgproc.INTER_AREA)
+            m = r
+        }
+        if (m.cols() == tw && m.rows() == th) return m
+        val cw = minOf(m.cols(), tw); val ch = minOf(m.rows(), th)
+        val out = Mat.zeros(th, tw, m.type())
+        val sx = (m.cols() - cw) / 2; val sy = (m.rows() - ch) / 2
+        m.submat(Rect(sx, sy, cw, ch)).copyTo(out.submat(Rect((tw - cw) / 2, (th - ch) / 2, cw, ch)))
+        return out
+    }
+
     /** 사진 m 과 꼭짓점 quad (사진 좌표) 로 Level 4 를 돌린다. 프레임이 없거나 비율이 다르면 null. */
     private fun runL4(m: Mat, base: Pipeline.ScanResult, quad: Quad?): Pipeline.ScanResult? {
         val b = burst ?: return null
@@ -286,15 +317,21 @@ class MainActivity : Activity() {
         val rot = when ((b.sensorOrientation % 360 + 360) % 360) {
             90 -> Core.ROTATE_90_CLOCKWISE; 180 -> Core.ROTATE_180; 270 -> Core.ROTATE_90_COUNTERCLOCKWISE; else -> -1
         }
-        val frames = b.frames.map { f ->
+        fun gray(f: CameraController.Frame): Mat {
             val g = MatIO.u8(f.y, f.h, f.w)
-            if (rot < 0) g else Mat().also { Core.rotate(g, it, rot) }
+            return if (rot < 0) g else Mat().also { Core.rotate(g, it, rot) }
         }
+        val frames = b.frames.map { f -> gray(f) }
         val fw = frames[0].cols(); val fh = frames[0].rows()
         if (Math.abs(m.cols().toDouble() / m.rows() - fw.toDouble() / fh) > 0.02) return null   // 사진과 흐름의 화각이 다름
+        // (14차) 두 번째 카메라 프레임은 초점거리가 다르다. 첫 카메라의 초점거리로 크기를 맞추면(주점은 이미지
+        // 중심) 두 카메라의 K 가 같아져 MultiView 의 한 개 K 로 그대로 쓸 수 있다. 비율이 다르면 가운데를 맞춰 자른다.
+        val s2 = if (b.focalPx != null && b.focalPx2 != null && b.focalPx2 > 0) b.focalPx / b.focalPx2 else null
+        val frames2 = b.frames2.map { f -> rescale(gray(f), s2, fw, fh) }
+        val all = frames + frames2
         val k = m.cols().toDouble() / fw
         val ref = b.frames.indices.minByOrNull { Math.abs(b.frames[it].t - b.jpegTime) } ?: 0
-        return Pipeline.scanMultiview(base, frames, ref, quad.map { P(it.x / k, it.y / k) }, b.focalPx, m, k)
+        return Pipeline.scanMultiview(base, all, ref, quad.map { P(it.x / k, it.y / k) }, b.focalPx, m, k)
     }
 
     /** L1 (원근), L2 (외곽 곡률), L3 (종이 외곽선), L4 (글줄 곡면), L5 (시차). 펴지 않으면 낮은 레벨과 같은 결과. */

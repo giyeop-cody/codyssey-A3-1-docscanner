@@ -16,6 +16,8 @@
             android:orientation="horizontal" android:padding="12dp">
             <Button android:id="@+id/btnGallery" android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:text="@string/pick_photo" />
+            <Button android:id="@+id/btnFacing" android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_marginStart="12dp" android:layout_weight="0.7" android:text="@string/back_camera" />
             <Button android:id="@+id/btnCamera" android:layout_width="0dp" android:layout_height="64dp"
                 android:layout_marginStart="12dp" android:layout_weight="1.4" android:text="@string/take_photo"
                 android:textSize="18sp" />
