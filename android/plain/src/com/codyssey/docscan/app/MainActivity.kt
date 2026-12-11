@@ -344,7 +344,7 @@ class MainActivity : Activity() {
             input = r.mat
             quadView.set(ImageIO.preview(r.bmp), r.mat.cols(), r.mat.rows(), r.lv[0]?.quad)
             busy(null)
-            setLevels(r.lv, r.l5)
+            setLevels(r.lv, r.l4)
             status.text = describe(r.lv[0]!!)
         }
     }
