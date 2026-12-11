@@ -369,7 +369,7 @@ class MainActivity : Activity() {
      * (15차) L1 (원근), L2 (외곽 곡률), L3 (종이 외곽선), L4 (글줄 곡면), L5 (시차) 중 한 레벨만 계산한다. 원근 변환(비싸다)은 [baseWarp] 를 돌려쓰고, 바깥 단계(경계·외곽·글줄) 는
      * 그 레벨에 필요한 것만 돈다. 사용자가 고른 레벨만 계산하므로 한 장의 대기 시간은 예전의 1/5 이다.
      */
-    private fun computeLevel(k: Int, m: Mat = input!!, quad: Quad? = null, det: Detection? = null,
+    private fun computeLevel(k: Int, m: Mat = input!!, quad: Quad? = null, det: Pipeline.Detection? = null,
                              mask: Mat? = null): Pipeline.ScanResult? {
         val q = quad ?: levels[3]?.quad ?: levels[0]?.quad ?: return null
         val src = result ?: levels.firstNotNullOfOrNull { it }
