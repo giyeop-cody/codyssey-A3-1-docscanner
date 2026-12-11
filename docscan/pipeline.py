@@ -24,6 +24,12 @@ from .geometry import order_points, output_size, polygon_area, validate_quad, wa
 from .preprocess import resize_max, scan_binarize, to_gray
 
 DEFAULTS = dict(blur_k=5, low=50, high=150)
+
+# 레벨 규칙 (13차): 레벨은 '그 결과를 만들기 위해 사진에서 확인해야 하는 것' 의 수로 정한다.
+#   L1 사각형 하나  →  L2 종이 실루엣 위·아래(곡률)  →  L3 실루엣 전체와 사각형의 정합(변 다시 맞추기)
+#   →  L4 글자 줄 4 개 이상(2차원 곡면)  →  L5 시차가 있는 프레임 둘 이상(3차원 곡면)
+# 각 단계는 임시 결과를 만들고 자기 게이트(처짐·교차검증·재투영 오차)를 통과할 때만 아래 레벨 결과를 바꾼다.
+# 그래서 높은 레벨은 낮은 레벨을 절대 망가뜨리지 않는다: 게이트가 거부하면 그 단계는 결과를 그대로 둔다.
 GATE_QUALITY = detect.GATE_QUALITY  # (지지율 + 색 대비)/2 게이트
 WORK_SIDE = 1000         # 검출은 긴 변 1000px 에서 수행
 
@@ -189,11 +195,18 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
         # (13차) Level 2: 종이 위·아래 외곽선의 곡률로 편다. 글자 줄이 없어도 되므로 그림·표 페이지에도 쓸 수 있다.
         res.outline_info = _outline_step(image_bgr, quad, wr, aspect_mode, steps, small, s)
         if res.outline_info.get("applied"):
-            wr = res.outline_info.pop("img")
-            paper_w = res.outline_info.pop("paper_w")
-            inphoto_w = res.outline_info.pop("inphoto_w")
-            b1 = straightness(scan_binarize(wr))
-            res.outline_info["bow_after"] = b1["bow"]
+            # 레벨 규칙: 한 단계는 '임시 결과' 를 만들고, 글자 줄로 재서 더 나빠지지 않았을 때만 아래 레벨 결과를
+            # 바꾼다. 글자 줄이 없으면(그림·표) 비교할 수 없으므로 외곽 곡률이 충분했는지로만 본다.
+            cand, cp, ci = res.outline_info["img"], res.outline_info["paper_w"], res.outline_info["inphoto_w"]
+            b0 = straightness(scan_binarize(wr))["bow"]
+            b1 = straightness(scan_binarize(cand))["bow"]
+            worse = b0 is not None and b1 is not None and b1 > b0 + BOUNDARY_BOW_SLACK
+            shallow = max(res.outline_info.get("d_top", 0.0), res.outline_info.get("d_bot", 0.0)) < 2.0
+            res.outline_info.update(bow_before=b0, bow_after=b1, accepted=bool(not worse and not shallow))
+            if res.outline_info["accepted"]:
+                wr, paper_w, inphoto_w = cand, cp, ci
+            else:
+                res.outline_info["reason"] = "bow_worse" if worse else "too_flat"
     if level >= 3:   # Level 3: 종이 외곽으로 변(사각형)을 다시 맞춘다 (옛 Level 2)
         wb, binfo = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
         if binfo.get("applied"):

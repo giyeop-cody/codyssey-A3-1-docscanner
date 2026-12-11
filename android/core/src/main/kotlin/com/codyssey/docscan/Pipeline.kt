@@ -13,6 +13,7 @@ import kotlin.math.roundToInt
  * 싸고 확실한 방법부터 쓰고 게이트(사각형 검증 + 지지율·색 대비)를 통과하면 멈춘다.
  */
 object Pipeline {
+    const val BOW_SLACK = 0.05      // 처짐 측정 잡음 (같은 이미지를 다시 재 차이 수준)
     const val WORK_SIDE = 1000
     const val OUT_SIDE = 2000
     const val MV_BOW_OK = 1.0   // 이 아래면 곧다 (휜 것으로 보는 기준 2.0 의 절반)
@@ -160,7 +161,14 @@ object Pipeline {
                 pm[(y + pad) * pw + (x + pad)] = paperW!![y * wr.cols() + x]
             val r = Outline.dewarp(padded, pm, null)
             oinfo = r.info
-            if (r.out != null && r.paper != null) { wr = r.out; paperW = r.paper }
+            if (r.out != null && r.paper != null) {
+                // 레벨 규칙: 임시 결과를 만들고, 글줄이 더 휘어지지 않았을 때만 아래 레벨 결과를 바꾼다.
+                val b0 = Dewarp.bow(Pre.scanBinarize(wr)); val b1 = Dewarp.bow(Pre.scanBinarize(r.out))
+                val worse = b0 != null && b1 != null && b1 > b0 + BOW_SLACK
+                val shallow = max((r.info["d_top"] as? Float) ?: 0f, (r.info["d_bot"] as? Float) ?: 0f) < 2f
+                if (!worse && !shallow) { wr = r.out; paperW = r.paper }
+                else oinfo = oinfo + mapOf("applied" to false, "reason" to (if (worse) "bow_worse" else "too_flat"))
+            }
             t["outline"] = (System.nanoTime() - t0) / 1_000_000
         }
         var dinfo: Dewarp.Info? = null
