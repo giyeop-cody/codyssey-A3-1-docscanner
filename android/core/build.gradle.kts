@@ -39,9 +39,7 @@ tasks.test {
                 println("::error title=${desc.className}.${desc.name}::$msg")
             }
         }
-        override fun afterSuite(suite: TestDescriptor, result: TestResult) {
-            if (suite.parent == null) println("::notice::TESTS-DONE ${result.resultType} failed=${result.failedTestCount} passed=${result.successfulTestCount}")
-        }
+        override fun afterSuite(suite: TestDescriptor, result: TestResult) {}
     })
 }
 
