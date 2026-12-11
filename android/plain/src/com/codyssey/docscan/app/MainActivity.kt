@@ -55,7 +55,7 @@ class MainActivity : Activity() {
     private lateinit var btnFacing: Button
     private lateinit var status: TextView
     private lateinit var quadView: QuadEditView
-    private lateinit var resultView: ImageView
+    private lateinit var resultView: ZoomImageView
     private lateinit var btnApply: Button
     private lateinit var outButtons: List<Button>
     private lateinit var mode: RadioGroup
@@ -75,6 +75,8 @@ class MainActivity : Activity() {
     private var baseWarp: Mat? = null                             // (15차) 레벨이 함께 쓰는 원근 변환 결과
     private var computing = -1                                    // (15차) 지금 계산 중인 레벨 (중복 요청 막기)
     private var paperOutline: List<P> = emptyList()               // (15차) 검출한 종이의 실제 외곽선 (원본 좌표)
+    private var fullScreen = false                                // (15차) 전체화면 (마지막으로 만진 쪽을 크게)
+    private var fullSide = 0                                      // 0 = 결과 미리보기, 1 = 꼭짓점 보정
     private lateinit var stageProgress: android.widget.ProgressBar
     private var cvReady = false
     private var showingResult = false
@@ -124,6 +126,16 @@ class MainActivity : Activity() {
         v<Button>(R.id.btnRetake).setOnClickListener { showCamera() }
         v<Button>(R.id.btnAddShot).setOnClickListener { addShot() }
         quadView.onChanged = { btnApply.isEnabled = input != null }
+        v<Button>(R.id.btnFull).setOnClickListener { toggleFullscreen() }
+        // (15차) 어느 쪽을 크게 볼지 기억한다 (전체화면은 마지막으로 만진 쪽을 쓴다)
+        quadView.setOnTouchListener { v, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) fullSide = 1
+            false
+        }
+        resultView.setOnTouchListener { v, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) fullSide = 0
+            false
+        }
         btnApply.setOnClickListener { reRender() }
         mode.setOnCheckedChangeListener { _, _ -> showResult() }
         levelGroup.setOnCheckedChangeListener { _, id ->
@@ -159,6 +171,7 @@ class MainActivity : Activity() {
     @Deprecated("Activity API")
     override fun onBackPressed() {
         when {
+            fullScreen -> toggleFullscreen()
             addingShot -> { addingShot = false; showResultScreen() }   // '한 장 더' 를 취소하고 결과로 돌아간다
             showingResult -> showCamera()
             else -> @Suppress("DEPRECATION") super.onBackPressed()
@@ -256,10 +269,45 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * (15차) 전체화면: 상태·레벨·모드·저장 단추를 감추고 마지막으로 만든 쪽(미리보기 또는 꼭짓점 보정)을
+     * 화면 가득 채운다. 두 번 누르면 돌아온다. 두 뷰 모두 핀치로 확대할 수 있다.
+     */
+    private fun toggleFullscreen() {
+        fullScreen = !fullScreen
+        val big = if (fullSide == 0) resultView else quadView
+        val small = if (fullSide == 0) quadView else resultView
+        val gone = if (fullScreen) View.GONE else View.VISIBLE
+        // 상단 단추 줄은 남긴다: 그 속의 '화면 복원' 이 전체화면을 끄는 유일한 눈에 보이는 출구다.
+        listOf<android.view.View>(v(R.id.cardStatus), v(R.id.level), v(R.id.mode), v(R.id.rowOut))
+            .forEach { it.visibility = gone }
+        fun lp(view: android.view.View, height: Int, weight: Float) {
+            val p = view.layoutParams as android.widget.LinearLayout.LayoutParams
+            p.height = height; p.weight = weight; view.layoutParams = p
+        }
+        if (fullScreen) {
+            lp(big, android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0f)
+            lp(small, 0, 0f)
+            small.visibility = View.GONE
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE or View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+        } else {
+            lp(big, 0, 1f); lp(small, 0, 1f)
+            small.visibility = View.VISIBLE
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+            quadView.resetZoom(); resultView.resetZoom()
+        }
+        v<Button>(R.id.btnFull).text = getString(if (fullScreen) R.string.window_restore else R.string.fullscreen)
+    }
+
     private fun showCamera() {
         showingResult = false
         burst = null; levels = arrayOfNulls(5); lastL4 = null; input = null; result = null
         orientation = 0; detectOk = false; paperOutline = emptyList()
+        if (fullScreen) toggleFullscreen()
         if (computing < 0) { baseWarp?.release(); baseWarp = null }   // 계산 중인 스레드가 쓰고 있으면 두고 간다
         resultScreen.visibility = View.GONE
         cameraScreen.visibility = View.VISIBLE
