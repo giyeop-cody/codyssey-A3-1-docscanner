@@ -18,8 +18,9 @@
     <string name="need_frames">앞뒤 프레임이 없습니다. 카메라로 찍은 사진만 L4 에 프레임을 더할 수 있습니다.</string>
     <string name="hint_add_shot">같은 문서를 그대로 두고 휴대폰만 살짝 옮겨서 한 장 더 찍으세요. 프레임이 모일수록 L4 (시차) 가 정확해집니다.</string>
     <string name="level_1">L1 원근</string>
-    <string name="level_2">L2 외곽선</string>
-    <string name="level_3">L3 글줄</string>
-    <string name="level_4">L4 시차</string>
+    <string name="level_2">L2 외곽곡률</string>
+    <string name="level_3">L3 외곽선</string>
+    <string name="level_4">L4 글줄</string>
+    <string name="level_5">L5 시차</string>
     <string name="no_camera_perm">카메라 권한이 없습니다. 촬영을 누르면 시스템 카메라 앱으로 찍습니다.</string>
 </resources>

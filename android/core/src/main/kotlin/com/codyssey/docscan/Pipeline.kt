@@ -117,7 +117,8 @@ object Pipeline {
             t["refine"] = (System.nanoTime() - t0) / 1_000_000
         }
         return render(img, quad, det, rinfo, if (level >= 1 && enhanceOutput) det.paperMask else null,
-            level >= 1 && enhanceOutput, aspectMode, relaxFaint, t, dewarp = level >= 3, boundary = level >= 2)
+            level >= 1 && enhanceOutput, aspectMode, relaxFaint, t,
+            dewarp = level >= 4, boundary = level >= 3, outline = level >= 2)
     }
 
     /**
@@ -127,7 +128,7 @@ object Pipeline {
     fun render(img: Mat, quad0: Quad, det: Detection, rinfo: Refine.Info? = null, paperMaskSmall: Mat? = null,
                enhanceOutput: Boolean = true, aspectMode: String = "auto", relaxFaint: Boolean = true,
                t: MutableMap<String, Long> = LinkedHashMap(), dewarp: Boolean = false,
-               boundary: Boolean = false): ScanResult {
+               boundary: Boolean = false, outline: Boolean = false): ScanResult {
         val quad = Geo.orderPoints(quad0)
         var t0 = System.nanoTime()
         val (warped, _) = Geo.warp(img, quad, mode = aspectMode)
@@ -147,9 +148,24 @@ object Pipeline {
             }
             t["boundary"] = (System.nanoTime() - t0) / 1_000_000
         }
+        var oinfo: Map<String, Any>? = null
+        if (outline && paperW != null) {   // (13차) Level 2: 종이 외곽선의 곡률로 편다 (Outline.kt)
+            t0 = System.nanoTime()
+            val pad = (0.06 * max(wr.rows(), wr.cols())).roundToInt()
+            val ph = wr.rows() + 2 * pad; val pw = wr.cols() + 2 * pad
+            val padded = Mat(ph, pw, wr.type(), org.opencv.core.Scalar.all(255.0))
+            wr.copyTo(padded.submat(org.opencv.core.Rect(pad, pad, wr.cols(), wr.rows())))
+            val pm = ByteArray(ph * pw)
+            for (y in 0 until wr.rows()) for (x in 0 until wr.cols())
+                pm[(y + pad) * pw + (x + pad)] = paperW!![y * wr.cols() + x]
+            val r = Outline.dewarp(padded, pm, null)
+            oinfo = r.info
+            if (r.out != null && r.paper != null) { wr = r.out; paperW = r.paper }
+            t["outline"] = (System.nanoTime() - t0) / 1_000_000
+        }
         var dinfo: Dewarp.Info? = null
-        val level = if (dewarp) 3 else if (binfo?.applied == true) 2 else 1
-        if (dewarp) {   // Level 3: 글줄이 곧게 펴지도록 2차원 곡면으로 다시 읽기 (교차검증으로 이득이 있을 때만)
+        val level = if (dewarp) 4 else if (binfo?.applied == true) 3 else if (oinfo?.get("applied") == true) 2 else 1
+        if (dewarp) {   // Level 4: 글줄이 곧게 펴지도록 2차원 곡면으로 다시 읽기 (교차검증으로 이득이 있을 때만)
             t0 = System.nanoTime()
             val (out, maps, info) = Dewarp.dewarp(wr)
             dinfo = info
@@ -208,11 +224,11 @@ object Pipeline {
         val bow3 = Dewarp.bow(b3s); val bow2 = base.bow
         val accept = bow3 == null || bow2 == null || bow3 <= max(1.2 * bow2 + 0.1, MV_BOW_OK)   // Level 3 는 휨 비교에서 늘 이기므로 실패만 거른다
         if (!accept) return copyMv(base, r, false, base.bow, t)
-        if (!enhanceOutput) return ScanResult(base.detection, null, base.quad, base.refine, out, null, b3s, null, t, 4, base.dewarp, base.boundary, r, true, bow3)
+        if (!enhanceOutput) return ScanResult(base.detection, null, base.quad, base.refine, out, null, b3s, null, t, 5, base.dewarp, base.boundary, r, true, bow3)
         t0 = System.nanoTime()
         val e = Enhance.enhance(out, null, relaxFaint = relaxFaint)
         t["enhance"] = (System.nanoTime() - t0) / 1_000_000
-        return ScanResult(base.detection, null, base.quad, base.refine, out, e.clean, e.binary, e.info, t, 4, base.dewarp, base.boundary, r, true, bow3)
+        return ScanResult(base.detection, null, base.quad, base.refine, out, e.clean, e.binary, e.info, t, 5, base.dewarp, base.boundary, r, true, bow3)
     }
 
     private fun copyMv(b: ScanResult, r: MultiView.Result, acc: Boolean, bow: Double?, t: Map<String, Long>) =

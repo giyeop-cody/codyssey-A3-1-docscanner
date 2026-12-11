@@ -43,6 +43,7 @@ class ScanResult:
     straight_after: dict = field(default_factory=dict)
     refine_info: dict = field(default_factory=dict)
     boundary_info: dict = field(default_factory=dict)
+    outline_info: dict = field(default_factory=dict)   # (13차) Level 2: 외곽 곡률로 편 기록
     expand_info: dict = field(default_factory=dict)
     paper_warped: np.ndarray | None = None   # (11차) 결과 좌표의 종이 마스크 (0/1)
     inphoto_warped: np.ndarray | None = None  # (11차) 결과 좌표에서 원래 사진 안인 곳 (0/1)
@@ -150,7 +151,7 @@ OUTLINE_LINES = True      # (11차) 곡면 맞춤에 종이 위/아래 외곽선
 OUTLINE_PADDED = True     # (11차) 여백을 두고 펴고 종이 외곽으로 자른다
 
 
-def scan(image_bgr: np.ndarray, level: int = 3, blur_k: int = 5, low: int = 50, high: int = 150,
+def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, high: int = 150,
          aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES,
          enhance_output: bool = True) -> ScanResult:
     """이미지 한 장을 지정 레벨까지 처리한다.
@@ -185,6 +186,15 @@ def scan(image_bgr: np.ndarray, level: int = 3, blur_k: int = 5, low: int = 50, 
     paper_w = _paper_in_warped(image_bgr, s, quad, steps.get("paper_mask"), wr.shape, aspect_mode)
     inphoto_w = _inphoto_warped(image_bgr.shape, quad, wr.shape, aspect_mode)
     if level >= 2:
+        # (13차) Level 2: 종이 위·아래 외곽선의 곡률로 편다. 글자 줄이 없어도 되므로 그림·표 페이지에도 쓸 수 있다.
+        res.outline_info = _outline_step(image_bgr, quad, wr, aspect_mode, steps, small, s)
+        if res.outline_info.get("applied"):
+            wr = res.outline_info.pop("img")
+            paper_w = res.outline_info.pop("paper_w")
+            inphoto_w = res.outline_info.pop("inphoto_w")
+            b1 = straightness(scan_binarize(wr))
+            res.outline_info["bow_after"] = b1["bow"]
+    if level >= 3:   # Level 3: 종이 외곽으로 변(사각형)을 다시 맞춘다 (옛 Level 2)
         wb, binfo = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
         if binfo.get("applied"):
             # 텍스트 라인으로 잴 수 있으면 처짐이 커지지 않을 때만 채택한다 (d08, d14 에서 경계 보정이 처짐을 키웠다).
@@ -198,6 +208,13 @@ def scan(image_bgr: np.ndarray, level: int = 3, blur_k: int = 5, low: int = 50, 
                 wr = wb
                 paper_w = binfo.pop("paper_w", None)
                 inphoto_w = binfo.pop("inphoto_w", None)
+                if res.outline_info.get("applied"):
+                    # 바닥 영상이 바뀌었으니 Level 2 를 그 위에 다시 놓는다 (Level 3 ⊇ Level 2).
+                    o2 = _outline_step(image_bgr, quad, wr, aspect_mode, steps, small, s,
+                                       sides=binfo.get("sides"), mask_full=bmask)
+                    if o2.get("applied"):
+                        wr = o2.pop("img"); paper_w = o2.pop("paper_w"); inphoto_w = o2.pop("inphoto_w")
+                        res.outline_info["after_boundary"] = True
         binfo.pop("paper_w", None)  # 거부됐으면 버린다 (결과 기록에 큰 배열을 남기지 않음)
         binfo.pop("inphoto_w", None)
         bmask = binfo.pop("mask_full", None)
@@ -205,7 +222,7 @@ def scan(image_bgr: np.ndarray, level: int = 3, blur_k: int = 5, low: int = 50, 
     res.warped = wr
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)
-    if level >= 3:   # Level 3: 텍스트 라인 2D 곡면으로 펴기 (Level 2 는 경계 보정까지만)
+    if level >= 4:   # Level 4: 텍스트 라인 2D 곡면으로 펴기 (Level 3 까지는 외곽·변 보정)
         sb = res.straight_before
         # (11차) 여백을 두고 편다: 종이가 사각형 밖으로 볼록하게 나간 곳의 외곽선도 보이도록.
         # 종이 위/아래 외곽선을 글자 줄과 함께 '펴지면 곧아야 할 선'으로 맞추고, 펴진 뒤 종이 외곽으로 자른다.
@@ -294,8 +311,8 @@ def scan_multiview(frames, ref: int | None = None, enhance_output: bool = True, 
     """
     from .multiview import multiview_dewarp
     ref = sharpest(frames) if ref is None else ref
-    res = scan(frames[ref], level=3, enhance_output=False, **kw)
-    res.level = 4
+    res = scan(frames[ref], level=4, enhance_output=False, **kw)
+    res.level = 5
     mv = {"ref": ref, "frames": len(frames)}
     q = quad if quad is not None else (res.quad if res.valid else None)
     if q is not None and len(frames) >= 2:
@@ -328,6 +345,70 @@ def scan_multiview(frames, ref: int | None = None, enhance_output: bool = True, 
 
 OUTLINE_PAD = 0.06   # (11차) 여백 (결과 긴 변 비율)
 CROP_MAX = 0.12      # 펴진 종이 외곽으로 자를 때 원래 테두리에서 이보다 멀리(짧은 변 비율) 옮기지 않는다
+
+
+def _paper_from_photo(img: np.ndarray, inphoto: np.ndarray) -> np.ndarray | None:
+    """(13차) 사진 안에서 종이(밝고 무색인 큰 면)를 다시 찾는다. 검출이 변을 직선으로 봤을 때 쓴다."""
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    m = (inphoto > 0).astype(np.uint8)
+    if m.sum() < 0.2 * m.size:
+        return None
+    vals = g[m > 0]
+    t = float(cv2.threshold(vals.reshape(-1, 1), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0])
+    if t is None:
+        return None
+    paper = ((g > t) & (m > 0)).astype(np.uint8)
+    k = max(3, int(0.004 * max(g.shape)) | 1)
+    paper = cv2.morphologyEx(paper, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(paper, 8)
+    if n <= 1:
+        return None
+    big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+    keep = (lab == big).astype(np.uint8)
+    if keep.sum() < 0.3 * m.sum():
+        return None
+    return cv2.morphologyEx(keep, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+
+
+def _outline_step(image_bgr, quad, wr, aspect_mode, steps, small=None, s=1.0, sides=None, mask_full=None):
+    """(13차) Level 2: 여백을 둔 좌표에서 종이 위·아래 외곽선의 곡률로 펴고, 종이 외곽으로 자른다.
+
+    펴기 전의 결과 좌표(wr) 에 종이 외곽이 보이지 않는다(사각형 꼭짓점까지 펴었으므로). 그래서 원본에서
+    여백까지 다시 읽은 좌표(_padded_views) 에서 외곽을 재고, 그 장으로 편 뒤 종이 영역만 자른다.
+    """
+    from .outline_sheet import outline_dewarp
+    if mask_full is None:
+        pm = steps.get("paper_mask")
+        if pm is None and small is not None:
+            # 종이 마스크가 없으면 검출 단계와 같은 방법으로 하나 만든다 (외곽이 보여야 곡률을 잴 수 있다).
+            from .region import grabcut_paper_mask
+            m = grabcut_paper_mask(small, np.asarray(quad, np.float64) * s)
+            if m is not None:
+                steps["paper_mask"] = m * 255
+                pm = m * 255
+        if pm is None:
+            return {"applied": False, "reason": "no paper mask"}
+        mask_full = upsample_mask((pm > 0).astype(np.uint8), image_bgr.shape)
+    pv = _padded_views(image_bgr, quad, wr.shape, aspect_mode, mask_full, sides)
+    paper = pv["paper"]
+    img_mask = _paper_from_photo(pv["img"], pv["inphoto"])
+    if img_mask is not None:
+        # 마스크가 사각형과 거의 같으면(검출이 변을 직선으로 봤다) 종이-배경 경계에서 다시 만다.
+        from .outline_sheet import outline_dev
+        if outline_dev(pv["paper"]) < 0.004 * pv["paper"].shape[0] and outline_dev(img_mask) > outline_dev(pv["paper"]):
+            paper = img_mask
+    out, p2, i2, info = outline_dewarp(pv["img"], paper, pv["inphoto"])
+    if not info.get("applied"):
+        return info
+    ys, xs = np.nonzero(p2 > 0)
+    if len(ys) < 100:
+        return {"applied": False, "reason": "no paper after dewarp"}
+    pad = 2
+    y0, y1 = max(0, int(ys.min()) - pad), min(p2.shape[0], int(ys.max()) + 1 + pad)
+    x0, x1 = max(0, int(xs.min()) - pad), min(p2.shape[1], int(xs.max()) + 1 + pad)
+    info.update(img=out[y0:y1, x0:x1], paper_w=p2[y0:y1, x0:x1],
+                inphoto_w=None if i2 is None else i2[y0:y1, x0:x1])
+    return info
 
 
 def _padded_views(image_bgr, quad, wr_shape, aspect_mode, mask_full, boundary_sides=None, pad_ratio=OUTLINE_PAD):
