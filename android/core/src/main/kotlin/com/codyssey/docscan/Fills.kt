@@ -476,7 +476,7 @@ object Fills {
         // 후보 픽셀 중 면의 보통 어두움의 30% 는 되는 곳만. 가느다란 덩어리(글줄)는 메우면 글자가 면에 붙어
         // 사라지므로 안쪽에 여유가 있는 면만 메운다.
         if (count(comp) > 0) {
-            val dt = Mat(); Imgproc.distanceTransform(u8(comp, sh, sw), dt, Imgproc.DIST_L2, 5)
+            val dt = Mat(); Imgproc.distanceTransform(u8(comp, sh, sw), dt, Cv.DIST_L2, 5)
             val dtf = MatIO.floats(dt)
             var dtMax = 0f
             for (v in dtf) if (v > dtMax) dtMax = v
