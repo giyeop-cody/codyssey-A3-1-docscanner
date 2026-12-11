@@ -254,7 +254,8 @@ class MainActivity : Activity() {
     private fun showCamera() {
         showingResult = false
         burst = null; levels = arrayOfNulls(5); lastL4 = null; input = null; result = null
-        orientation = 0; detectOk = false; baseWarp?.release(); baseWarp = null
+        orientation = 0; detectOk = false
+        if (computing < 0) { baseWarp?.release(); baseWarp = null }   // 계산 중인 스레드가 쓰고 있으면 두고 간다
         resultScreen.visibility = View.GONE
         cameraScreen.visibility = View.VISIBLE
         btnCamera.isEnabled = true
@@ -467,8 +468,8 @@ class MainActivity : Activity() {
             busy(null)
             if (r == null || e != null) { status.text = "오류: ${e?.message}"; return@bg }
             levels[k] = r
-            (levelGroup.findViewById(levelIds[k]) as View).isEnabled = true
-            for (j in 0 until 5) (levelGroup.findViewById(levelIds[j]) as View).isEnabled = levels[j] != null
+            // (15차) 고른 레벨은 바로 보이고, 나머지는 누르면 계산한다.
+            for (j in 0 until 5) (levelGroup.findViewById(levelIds[j]) as View).isEnabled = detectOk && (j != 4 || burst != null)
             result = r
             if (levelGroup.checkedRadioButtonId != levelIds[k]) levelGroup.check(levelIds[k]) else showResult()
             status.text = "꼭짓점 수정 적용\n" + levelText()
