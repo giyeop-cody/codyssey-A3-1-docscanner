@@ -383,7 +383,9 @@ class MainActivity : Activity() {
                 0 -> Pipeline.render(m, q, d, ri, pm, warpCache = bw, onStage = { s -> stage("L1 · $s") })
                 1 -> Pipeline.render(m, q, d, ri, pm, outline = true, warpCache = bw, onStage = { s -> stage("L2 · $s") })
                 2 -> Pipeline.render(m, q, d, ri, pm, boundary = true, warpCache = bw, onStage = { s -> stage("L3 · $s") })
-                3 -> Pipeline.render(m, q, d, ri, pm, boundary = true, dewarp = true, warpCache = bw,
+                // L4 는 기하 보정 전부를 겹친다: 경계 보정 → 외곽 곡률 → 글줄 큐빅. 각 단계는 제 관문이
+                // 스스로 적용 여부를 정하므로 (자동 판단) 종이가 평평하면 아무것도 바뀌지 않는다.
+                3 -> Pipeline.render(m, q, d, ri, pm, boundary = true, outline = true, dewarp = true, warpCache = bw,
                                      onStage = { s -> stage("L4 · $s") })
                 else -> null
             }
@@ -495,35 +497,40 @@ class MainActivity : Activity() {
         status.text = (if (rot != 0) "회전 보정 ${rot}° · " else "") + "L4 표시 · 다른 레벨은 고르면 계산합니다"
     }
 
+    /**
+     * (15차) 보고 있는 결과에 어느 보정이 적용됐는지. 레벨은 '어디까지 겹쳤나' 이고, 각 단계의 적용 여부는
+     * 그 단계의 관문(교차검증·처짐 비교·오차 비교)이 스스로 정한다. 이 문자열이 자동 판단의 근거다.
+     */
     private fun levelText(): String {
-        val b = levels[2]?.boundary
+        val r = result ?: levels[3] ?: levels[0] ?: return ""
+        val o = r.outline
         val l2 = when {
-            b == null -> "L2 -"
-            b.applied -> "L2 적용 (외곽선 %s, 최대 %.1fpx)".format(b.used.joinToString("+"), b.maxOffset)
-            else -> "L2 안 함 (${b.reason})"
+            o == null -> "외곽 곡률 -"
+            o["applied"] == true -> "외곽 곡률 적용 (위 %.1f·아래 %.1fpx)".format(
+                (o["d_top"] as? Float) ?: 0f, (o["d_bot"] as? Float) ?: 0f)
+            else -> "외곽 곡률 안 함 (${o["reason"] ?: "?"})"
         }
-        val src = levels[3] ?: levels[2] ?: levels[1] ?: levels[0] ?: return ""
-        val d = src.dewarp
+        val b = r.boundary
         val l3 = when {
-            src.quad == null -> "L4 -"
-            d == null -> "L4 -"
-            d.accepted -> "L4 적용 (글줄 ${d.nLines}개)"
-            else -> "L4 안 함 (${d.reason}, 글줄 ${d.nLines}개)"
+            b == null -> "경계 보정 -"
+            b.applied -> "경계 보정 적용 (${b.used.joinToString("+")}, 최대 %.1fpx)".format(b.maxOffset)
+            else -> "경계 보정 안 함 (${b.reason})"
         }
-        val mv = lastL4?.multiview
+        val d = r.dewarp
+        val l4 = when {
+            d == null -> "글줄 큐빅 -"
+            d.accepted -> "글줄 큐빅 적용 (글줄 ${d.nLines}개)"
+            else -> "글줄 큐빅 안 함 (${d.reason}, 글줄 ${d.nLines}개)"
+        }
+        val mv = r.multiview
         val l5 = when {
-            burst == null -> "L5 없음 (갤러리 사진·시스템 카메라는 앞뒤 프레임이 없음)"
-            mv == null -> "L5 없음 (사진과 미리보기 화각이 다르거나 꼭짓점 없음)"
-            lastL4?.mvAccepted == true -> "L5 채택 (시차 %.1fpx, 재투영 %.2fpx)".format(mv.info["parallax"] as? Double ?: 0.0, mv.info["ba_rms"] as? Double ?: 0.0)
-            else -> "L5 안 함 (${mv.reason}" + ((mv.info["parallax"] as? Double)?.let { ", 시차 %.1fpx".format(it) } ?: "") + ")"
+            burst == null -> "시차 없음 (앞뒤 프레임이 없음)"
+            mv == null -> "시차 없음 (화각이 다르거나 꼭짓점 없음)"
+            r.mvAccepted -> "시차 적용 (시차 %.1fpx, 재투영 %.2fpx)".format(
+                mv.info["parallax"] as? Double ?: 0.0, mv.info["ba_rms"] as? Double ?: 0.0)
+            else -> "시차 안 함 (${mv.reason})"
         }
-        val lo = when {
-            !detectOk -> "L2 -"
-            levels[1] == null -> "L2 (계산 전)"
-            else -> "L2 적용 (외곽 곡률)"
-        }
-        val l1 = if (levels[0] == null) (if (detectOk) "L1 (계산 전)" else "L1 -") else "L1"
-        return "$l1 · $lo · $l2 · $l3 · $l5"
+        return "$l2 · $l3 · $l4 · $l5"
     }
 
     private fun describe(r: Pipeline.ScanResult): String {

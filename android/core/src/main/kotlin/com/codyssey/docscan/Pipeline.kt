@@ -37,6 +37,7 @@ object Pipeline {
         val multiview: MultiView.Result? = null,  // Level 4 시도 결과 (채택 여부는 mvAccepted)
         val mvAccepted: Boolean = false,
         val bow: Double? = null,                  // 결과의 글줄 휨 (높이 1000 기준, 줄이 3개 미만이면 null)
+        val outline: Map<String, Any>? = null     // (15차) 외곽 곡률 단계의 판정 (적용 여부·이유·처짐)
     )
 
     /** 화면 테두리가 대부분 밝고 채도 낮은 종이 색인가 (문서만 꽉 차게 찍힌 경우). */
@@ -208,7 +209,7 @@ object Pipeline {
         }
         val bow = if (dewarp) Dewarp.bow(Pre.scanBinarize(wr)) else null
         if (!enhanceOutput) return ScanResult(det, null, quad, rinfo, wr, null, Pre.scanBinarize(wr), null, t, level, dinfo,
-                                              boundary = binfo, bow = bow)
+                                              boundary = binfo, bow = bow, outline = oinfo)
         t0 = System.nanoTime()
         onStage?.invoke("후처리")
         val e = try {   // (15차) 단계 격리: 후처리가 죽으면 하지 않은 결과를 돌려준다
@@ -218,7 +219,8 @@ object Pipeline {
             Enhance.Result(wr.clone(), Pre.scanBinarize(wr), Enhance.Info())
         }
         t["enhance"] = (System.nanoTime() - t0) / 1_000_000
-        return ScanResult(det, paperW, quad, rinfo, wr, e.clean, e.binary, e.info, t, level, dinfo, boundary = binfo, bow = bow)
+        return ScanResult(det, paperW, quad, rinfo, wr, e.clean, e.binary, e.info, t, level, dinfo, boundary = binfo, bow = bow,
+                         outline = oinfo)
     }
 
     /** 가장 선명한 프레임 (라플라시안 분산, 가운데 절반에서: 앞뒤 프레임이 모두 있게). */
@@ -265,5 +267,6 @@ object Pipeline {
     }
 
     private fun copyMv(b: ScanResult, r: MultiView.Result, acc: Boolean, bow: Double?, t: Map<String, Long>) =
-        ScanResult(b.detection, b.paperWarped, b.quad, b.refine, b.warped, b.clean, b.scan, b.enhance, t, b.level, b.dewarp, b.boundary, r, acc, bow)
+        ScanResult(b.detection, b.paperWarped, b.quad, b.refine, b.warped, b.clean, b.scan, b.enhance, t, b.level, b.dewarp, b.boundary, r, acc, bow,
+                   outline = b.outline)
 }
