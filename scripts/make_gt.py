@@ -64,6 +64,21 @@ def load_corners():
     return corners
 
 
+def flatten_paper(img, k: int = 25, ratio: float = 0.06):
+    """정답 이미지용 종이 균일화: 넓은 그림자를 남기지 않는다.
+
+    정답은 '이상적으로 스캔한 모습'이어야 하므로, 문서 알고리즘의 후처리가 남기는 넓은 그림자까지 지운다.
+    어두운 글자·그림을 지운 밝은 종이색만으로 배경을 추정하고(밝기 팽창 + 블러) 나눈다. 글자의 대비는 남는다.
+    """
+    h, w = img.shape[:2]
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    mx = cv2.dilate(img, ker)
+    bg = cv2.GaussianBlur(mx, (0, 0), max(8, ratio * min(h, w))).astype(np.float32)
+    paper = np.percentile(bg.mean(axis=2), 90)
+    out = img.astype(np.float32) * (paper / np.maximum(bg, 1e-3))
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-fetch", action="store_true")
@@ -98,6 +113,7 @@ def main():
         cv2.imwrite(os.path.join(GT, r["id"] + "_flat.png"), flat)
         try:
             clean, _, info = enhance(flat, None, crop=False)
+            clean = flatten_paper(clean)
             cv2.imwrite(os.path.join(GT, r["id"] + "_clean.png"), clean)
             note = "ok"
         except Exception as e:  # 후처리가 죽어도 기하 정답은 남긴다
