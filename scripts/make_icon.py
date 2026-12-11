@@ -59,11 +59,12 @@ def cutout(rgb: np.ndarray) -> np.ndarray:
     return cv2.GaussianBlur(a, (0, 0), 0.8)
 
 
-def compose(rgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+def compose(rgb: np.ndarray, alpha: np.ndarray, margin: float = MARGIN) -> np.ndarray:
+    """본체를 512 캔버스에 맞춘다. margin 은 본체 둘레의 여백 비율."""
     ys, xs = np.nonzero(alpha > 8)
     y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
     crop, ca = rgb[y0:y1 + 1, x0:x1 + 1], alpha[y0:y1 + 1, x0:x1 + 1]
-    inner = int(CANVAS * (1 - 2 * MARGIN))
+    inner = int(CANVAS * (1 - 2 * margin))
     sc = min(inner / crop.shape[1], inner / crop.shape[0])
     nw, nh = max(1, int(crop.shape[1] * sc)), max(1, int(crop.shape[0] * sc))
     canvas = np.zeros((CANVAS, CANVAS, 4), np.uint8)
@@ -79,7 +80,10 @@ def main():
     if im is None:
         raise SystemExit("cannot read " + src)
     rgb = im[..., :3].copy()
-    rgba = compose(rgb, cutout(rgb))
+    alpha = cutout(rgb)
+    rgba = compose(rgb, alpha)
+    # 적응형 아이콘의 앞면: 런처가 가장자리를 잘라 내므로(안전 구역 = 안쪽 66%) 본체를 더 작게 둔다.
+    fg = compose(rgb, alpha, margin=0.20)
     written = 0
     for mod in MODULES:
         for name, px in DENSITIES.items():
@@ -89,6 +93,9 @@ def main():
             for f in ("ic_launcher.png", "ic_launcher_round.png"):
                 cv2.imwrite(os.path.join(d, f), small)
                 written += 1
+            cv2.imwrite(os.path.join(d, "ic_launcher_foreground.png"),
+                        cv2.resize(fg, (px, px), interpolation=cv2.INTER_AREA))
+            written += 1
     print(f"{written} icons from {src}")
     prev = os.path.join(ROOT, ".tmp", "icon_preview.png")
     os.makedirs(os.path.dirname(prev), exist_ok=True)
