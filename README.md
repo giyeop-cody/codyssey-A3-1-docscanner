@@ -1639,7 +1639,7 @@ OpenCV 5 호출(KLT, findEssentialMat, solvePnP, remap, GrabCut, 이진화 …)�
 
 **빌드**: NDK 는 Google 서버에서만 받을 수 있어 이 작업 환경에서는 쓸 수 없다. 그래서 NDK 가 미리 깔린 GitHub Actions 에서 빌드한다 (`.github/workflows/android-apk.yml`): Ubuntu 도구 설치 → `:core:test` (Kotlin + 호스트 C++ 비교) → `build_apk.sh` (NDK clang 으로 `libdocscan_native.so`, `REQUIRE_NATIVE=1`) → `.so` 가 aarch64 이고 JNI 함수 6 개를 내보내는지 확인 → APK 를 Artifacts 로 올린다. `build_apk.sh` 는 Gradle 캐시가 없으면 Kotlin 컴파일러 jar 를 Maven Central 에서 받는다. 저장소 Secret `APK_KEYSTORE_B64` 가 있으면 그 키로 서명한다 (없으면 실행마다 새 디버그 키라, 판을 올릴 때 이전 판을 지우고 설치해야 한다).
 
-### 20.4d 앱 15차: 아이콘·디자인·진행 표시·정방향 회전 (v0.8.4)
+### 20.4d 앱 15차: 아이콘·디자인·진행 표시·정방향 회전·빠른 처리 (v0.8.4~v0.8.6)
 
 - **아이콘**: 첨부된 512px 그림을 런처 아이콘으로 넣었다 (mipmap 48·72·96·144·192).
 - **디자인**: 카드형 결과 화면, 남색 카메라 바, 둥근 세그먼트(레벨·모드) 버튼, 단계 상태 카드. androidx 없이 플랫폼 drawable 만 썼다.
