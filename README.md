@@ -1639,6 +1639,15 @@ OpenCV 5 호출(KLT, findEssentialMat, solvePnP, remap, GrabCut, 이진화 …)�
 
 **빌드**: NDK 는 Google 서버에서만 받을 수 있어 이 작업 환경에서는 쓸 수 없다. 그래서 NDK 가 미리 깔린 GitHub Actions 에서 빌드한다 (`.github/workflows/android-apk.yml`): Ubuntu 도구 설치 → `:core:test` (Kotlin + 호스트 C++ 비교) → `build_apk.sh` (NDK clang 으로 `libdocscan_native.so`, `REQUIRE_NATIVE=1`) → `.so` 가 aarch64 이고 JNI 함수 6 개를 내보내는지 확인 → APK 를 Artifacts 로 올린다. `build_apk.sh` 는 Gradle 캐시가 없으면 Kotlin 컴파일러 jar 를 Maven Central 에서 받는다. 저장소 Secret `APK_KEYSTORE_B64` 가 있으면 그 키로 서명한다 (없으면 실행마다 새 디버그 키라, 판을 올릴 때 이전 판을 지우고 설치해야 한다).
 
+### 20.4d 앱 15차: 아이콘·디자인·진행 표시·정방향 회전 (v0.8.4)
+
+- **아이콘**: 첨부된 512px 그림을 런처 아이콘으로 넣었다 (mipmap 48·72·96·144·192).
+- **디자인**: 카드형 결과 화면, 남색 카메라 바, 둥근 세그먼트(레벨·모드) 버튼, 단계 상태 카드. androidx 없이 플랫폼 drawable 만 썼다.
+- **진행 표시**: `Pipeline.scan/render` 가 `onStage` 콜백으로 검출·꼭짓점·원근·경계·외곽·글줄·후처리를 부르고, 화면은 단계 이름과 진행 바를 보인다. 멈춘 것인지 기다리는 것인지 구분된다.
+- **정방향 회전**: `Orientation.estimate` 이 글자 줄이 가로로 보이는 쪽을 찾아 90°/270° 를 가리고, 글줄의 좌우 정렬(왼쪽 끈이 더 고른 쪽)으로 180° 를 가린다. 사진을 검출 전에 돌리므로 모든 레벨이 정방향에서 계산되고, **여러 장의 시차(L5)도 프레임을 같은 각도로 돌린 뒤** 계산한다.
+- **빠른 첫 결과**: 원근 변환을 한 번만 해 네 레벨이 돌려쓰고, L4 가 끝나면 바로 보여 준 뒤 L1~L3·L5 를 채운다. 12MP 사진에서 첫 결과까지 약 1/4 시간이다.
+- **정답 이미지**: `scripts/make_gt.py` 가 `data/extra_sources.csv` 의 공개 테스트 이미지를 GitHub API 로 받아 `data/gt/<id>_flat.png`(기하 정답)·`_clean.png`(후처리 정답) 를 만든다(26쌍, 출처·라이선스는 `data/gt/manifest.csv`).
+
 ### 20.5 다음 단계 (아직 옮기지 않은 것)
 
 | 단계 | 내용 | Python |
