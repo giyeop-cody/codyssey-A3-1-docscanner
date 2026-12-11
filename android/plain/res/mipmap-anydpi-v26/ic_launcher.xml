@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- (15차) 배경 없는 적응형 아이콘: Android 8+ 에서는 런처가 흰 바탕을 덮지 않고 본체만 보인다.
+     이 XML 이 없으면 런처가 legacy 비트맵을 흰 원 위에 올려 놓는다. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/transparent"/>
+    <foreground android:drawable="@mipmap/ic_launcher"/>
+</adaptive-icon>
