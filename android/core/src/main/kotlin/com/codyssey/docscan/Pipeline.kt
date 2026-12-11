@@ -17,6 +17,7 @@ object Pipeline {
     const val WORK_SIDE = 1000
     const val OUT_SIDE = 2000
     const val MV_BOW_OK = 1.0   // 이 아래면 곧다 (휜 것으로 보는 기준 2.0 의 절반)
+    const val OUTLINE_MIN_AREA = 0.6  // (15차) 외곽 곡률 뒤 종이 면적이 이 비율 미만이면 파편이다
 
     class Detection(val quad: Quad?, val stage: String, val quality: Double, val valid: Boolean,
                     val reason: String, val paperMask: Mat?, val candidates: List<Candidate>)
@@ -176,12 +177,19 @@ object Pipeline {
             if (r != null) {
             oinfo = r.info
             if (r.out != null && r.paper != null) {
-                // 레벨 규칙: 임시 결과를 만들고, 글줄이 더 휘어지지 않았을 때만 아래 레벨 결과를 바꾼다.
+                // 레벨 규칙: 임시 결과를 만들고, ① 글줄이 더 휘어지지 않고 ② 검증할 글줄이 있고 ③ 종이가 크게
+                // 줄지 않았을 때만 아래 레벨 결과를 바꾼다. ③ 이 없어 644×883 페이지가 293×589 파편으로 바뀌어도
+                // 채택됐다 (15차).
                 val b0 = Dewarp.bow(Pre.scanBinarize(wr)); val b1 = Dewarp.bow(Pre.scanBinarize(r.out))
                 val worse = b0 != null && b1 != null && b1 > b0 + BOW_SLACK
                 val shallow = max((r.info["d_top"] as? Float) ?: 0f, (r.info["d_bot"] as? Float) ?: 0f) < 2f
-                if (!worse && !shallow) { wr = r.out; paperW = r.paper }
-                else oinfo = oinfo + mapOf("applied" to false, "reason" to (if (worse) "bow_worse" else "too_flat"))
+                val n0 = paperW!!.count { it.toInt() != 0 }
+                val n1 = r.paper!!.count { it.toInt() != 0 }
+                val shrink = n0 > 0 && n1 < OUTLINE_MIN_AREA * n0
+                if (!worse && !shallow && !shrink) { wr = r.out; paperW = r.paper }
+                else oinfo = oinfo + mapOf("applied" to false, "reason" to when {
+                    worse -> "bow_worse"; shallow -> "too_flat"; else -> "shrink"
+                })
             }
             }
             t["outline"] = (System.nanoTime() - t0) / 1_000_000

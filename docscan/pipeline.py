@@ -149,6 +149,7 @@ def _boundary_step(image_bgr, small, s, quad, mask_small, wr):
 
 BOUNDARY_MIN_IOU = 0.85
 BOUNDARY_BOW_SLACK = 0.05  # 처짐 측정 잡음 (같은 이미지 재측정 차이 수준)
+OUTLINE_MIN_AREA = 0.6     # (15차) 외곽 곡률 뒤 종이 면적이 이 비율 미만이면 파편이므로 채택하지 않는다
 # (10차) 곡면 dewarp 채택: 라인 단위 교차검증 오차(보지 않은 라인의 곧기)가 '펴지 않음'보다 이만큼 작을 때.
 # 처짐(bow, 라인마다 2차식)만 보면 물결처럼 요동치는 줄과 다단 편집의 짧은 줄은 거의 0 으로 재져 켜지지 않았다.
 DEWARP_GAIN = 1.6         # flat_err / cv_err 비
@@ -199,17 +200,14 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
             res.outline_info = {"applied": False, "error": repr(e)}
         if res.outline_info.get("applied"):
             # 레벨 규칙: 한 단계는 '임시 결과' 를 만들고, 글자 줄로 재서 더 나빠지지 않았을 때만 아래 레벨 결과를
-            # 바꾼다. 글자 줄이 없으면(그림·표) 비교할 수 없으므로 외곽 곡률이 충분했는지로만 본다.
+            # 바꾼다. 글자 줄이 없으면(그림·표) 비교할 수 없으므로 종이가 크게 줄지 않았는지로만 본다.
             cand, cp, ci = res.outline_info["img"], res.outline_info["paper_w"], res.outline_info["inphoto_w"]
-            b0 = straightness(scan_binarize(wr))["bow"]
-            b1 = straightness(scan_binarize(cand))["bow"]
-            worse = b0 is not None and b1 is not None and b1 > b0 + BOUNDARY_BOW_SLACK
-            shallow = max(res.outline_info.get("d_top", 0.0), res.outline_info.get("d_bot", 0.0)) < 2.0
-            res.outline_info.update(bow_before=b0, bow_after=b1, accepted=bool(not worse and not shallow))
-            if res.outline_info["accepted"]:
+            ok, why = _outline_ok(wr, paper_w, cand, cp, res.outline_info)
+            res.outline_info["accepted"] = ok
+            if ok:
                 wr, paper_w, inphoto_w = cand, cp, ci
             else:
-                res.outline_info["reason"] = "bow_worse" if worse else "too_flat"
+                res.outline_info["reason"] = why
     if level >= 3:   # Level 3: 종이 외곽으로 변(사각형)을 다시 맞춘다 (옛 Level 2)
         try:
             wb, binfo = _boundary_step(image_bgr, small, s, quad, steps.get("paper_mask"), wr)
@@ -232,8 +230,14 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                     o2 = _outline_step(image_bgr, quad, wr, aspect_mode, steps, small, s,
                                        sides=binfo.get("sides"), mask_full=binfo.get("mask_full"))
                     if o2.get("applied"):
-                        wr = o2.pop("img"); paper_w = o2.pop("paper_w"); inphoto_w = o2.pop("inphoto_w")
-                        res.outline_info["after_boundary"] = True
+                        # (15차) 경계 보정 위에 다시 놓을 때도 같은 관문을 지난다. 예전에는 검증 없이 바로
+                        # 바꿔 넣어, 644×883 페이지가 293×589 파편으로 바뀌어도 채택됐다.
+                        ok2, why2 = _outline_ok(wr, paper_w, o2["img"], o2["paper_w"], res.outline_info)
+                        res.outline_info["after_boundary"] = bool(ok2)
+                        if ok2:
+                            wr = o2.pop("img"); paper_w = o2.pop("paper_w"); inphoto_w = o2.pop("inphoto_w")
+                        else:
+                            res.outline_info["reason"] = why2
         binfo.pop("paper_w", None)  # 거부됐으면 버린다 (결과 기록에 큰 배열을 남기지 않음)
         binfo.pop("inphoto_w", None)
         bmask = binfo.pop("mask_full", None)
@@ -399,6 +403,26 @@ def _paper_from_photo(img: np.ndarray, inphoto: np.ndarray) -> np.ndarray | None
     if keep.sum() < 0.3 * m.sum():
         return None
     return cv2.morphologyEx(keep, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+
+
+def _outline_ok(before_img, before_paper, cand, cand_paper, info):
+    """(15차) 외곽 곡률 결과를 채택해도 되는가.
+
+    세 가지를 본다: ① 글자 줄이 더 나빠지지 않았나 ② 검증할 글자 줄이 있는가 ③ 종이가 크게 줄지 않았나.
+    ② 가 없으면(그림·표) 글자 줄 비교는 할 수 없으므로 ③ 만으로 판단한다. ③ 이 없던 것이 파편의 원인이었다.
+    """
+    b0 = straightness(scan_binarize(before_img))["bow"]
+    b1 = straightness(scan_binarize(cand))["bow"]
+    info.update(bow_before=b0, bow_after=b1)
+    if b1 is not None and b0 is not None and b1 > b0 + BOUNDARY_BOW_SLACK:
+        return False, "bow_worse"
+    shallow = max(info.get("d_top", 0.0) or 0.0, info.get("d_bot", 0.0) or 0.0) < 2.0
+    if shallow:
+        return False, "too_flat"
+    n0 = int((np.asarray(before_paper) > 0).sum()); n1 = int((np.asarray(cand_paper) > 0).sum())
+    if n0 > 0 and n1 < OUTLINE_MIN_AREA * n0:
+        return False, "shrink"
+    return True, "ok"
 
 
 def _outline_step(image_bgr, quad, wr, aspect_mode, steps, small=None, s=1.0, sides=None, mask_full=None):
