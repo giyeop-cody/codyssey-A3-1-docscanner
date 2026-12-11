@@ -26,6 +26,8 @@ import com.codyssey.docscan.Pipeline
 import com.codyssey.docscan.Pre
 import com.codyssey.docscan.Quad
 import org.opencv.android.OpenCVLoader
+import kotlin.math.abs
+import kotlin.math.max
 import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint
@@ -425,12 +427,29 @@ class MainActivity : Activity() {
             Imgproc.threshold(pm, m, 127.0, 255.0, Imgproc.THRESH_BINARY)
             val cs = ArrayList<MatOfPoint>()
             Imgproc.findContours(m, cs, Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_NONE)
-            val c = cs.maxByOrNull { Imgproc.contourArea(it) } ?: return emptyList()
-            val c2 = MatOfPoint2f(*c.toArray())
-            val ap = MatOfPoint2f()
-            Imgproc.approxPolyDP(c2, ap, 0.004 * Imgproc.arcLength(c2, true), true)
-            ap.toArray().map { P(it.x * k, it.y * k) }
+            // 이 OpenCV 바인딩에는 contourArea/approxPolyDP 가 없어 넓이와 단순화를 직접 계산한다.
+            var best: Array<org.opencv.core.Point>? = null
+            var bestArea = 0.0
+            for (c in cs) {
+                val a = c.toArray(); val ar = abs(shoelace(a))
+                if (ar > bestArea) { bestArea = ar; best = a }
+            }
+            val pts = best ?: return emptyList()
+            val step = max(1, pts.size / 240)          // 점을 줄여 그리기 부담을 없앤다
+            val out = ArrayList<P>(pts.size / step + 1)
+            var i = 0
+            while (i < pts.size) { out.add(P(pts[i].x * k, pts[i].y * k)); i += step }
+            out
         } catch (e: Throwable) { emptyList() }
+    }
+
+    private fun shoelace(a: Array<org.opencv.core.Point>): Double {
+        var s = 0.0
+        for (i in a.indices) {
+            val j = (i + 1) % a.size
+            s += a[i].x * a[j].y - a[j].x * a[i].y
+        }
+        return s / 2
     }
 
     /** (15차) 원근 변환은 레벨마다 같으므로 한 번만 한다. */
