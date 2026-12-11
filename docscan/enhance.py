@@ -73,6 +73,7 @@ FILL_STROKE = 0.05   # (12차) fine 에는 어둡지만 조명 추정(bg) 에서
 FILL_STEP = 0.06     # (12차) 무색 면은 바로 바깥의 종이(그림자 포함)보다 이만큼 더 어두워야 한다 (그림자는 바깥도 같이 어둡다)
 FILL_CHROMA = 8.0    # (12차) 종이와의 Lab 색도(a, b) 거리가 이보다 크면 색이 있는 면이다 (그림자는 명도만 바꾼다)
 FILL_FRAME = 0.1     # (12차) 면 둘레 중 화면 테두리에 닿은 비율이 이보다 크면 면이 아니라 배경·손·머리카락이다
+FILL_HUE = 5.0       # (13차) 면과 같은 색으로 보는 Lab(a, b) 거리. 연한 면의 빠진 조각을 채운다
 FILL_INK = 0.15     # (12차) 조명을 뺀 뒤 종이보다 이만큼은 어두워야 글자 획이다 (그보다 밝으면 얇은 면일 수 있다)
 TONE_MIN = 0.03      # 면 색이 종이보다 이만큼(가장 어두운 채널 기준) 어두워야 면으로 그린다
 PAPER_MIN = 0.3       # (9차) 종이 마스크가 펴진 영상의 이 비율 미만이면 믿지 않는다
@@ -519,6 +520,22 @@ def fill_layer(bg: np.ndarray, shade: np.ndarray, edges: np.ndarray, illum: np.n
                 if comp.any():
                     sel = comp > 0
                     out[sel] = np.minimum(out[sel], np.clip(c, 0, 1)[sel])
+    # (13차) 연한 면(민트 칸 따위)은 색도가 문턱 부근이라 일부 픽셀만 면으로 인정되고 나머지는 종이로 남는다.
+    # 그러면 한 칸이 회색 조각으로 얼룩진다. 면과 같은 색도(a, b) 의 픽셀까지 면으로 보고 면 색을 넓혀 준다.
+    # 종이는 색도가 거의 0 이라 딸려 들어가지 않고, 글자는 어두워서 색을 받아도 글자로 남는다.
+    mask = (out.min(axis=2) < 1 - 1e-6).astype(np.float32)
+    if mask.any():
+        sig = 0.012 * max(out.shape[:2])
+        den = cv2.GaussianBlur(mask, (0, 0), sig)
+        num = cv2.GaussianBlur(lab[..., 1:3].astype(np.float32) * mask[..., None], (0, 0), sig)
+        fab = num / np.maximum(den[..., None], 1e-3)
+        sim = np.hypot(lab[..., 1] - fab[..., 0], lab[..., 2] - fab[..., 1])
+        tnum = cv2.GaussianBlur(out * mask[..., None], (0, 0), sig)
+        tone_near = tnum / np.maximum(den[..., None], 1e-3)
+        # 면보다 밝은 픽셀(회색 칸 안의 흰 글자)은 면이 아니다: 색도가 같아도 밝기로 가른다.
+        fill_l = cv2.GaussianBlur(lab[..., 0] * mask, (0, 0), sig) / np.maximum(den, 1e-3)
+        extra = (sim < FILL_HUE) & (den > 0.35) & (mask < 0.5) & (lab[..., 0] <= fill_l + 14)
+        out[extra] = np.minimum(out[extra], np.clip(tone_near[extra], 0, 1))
     return out
 
 

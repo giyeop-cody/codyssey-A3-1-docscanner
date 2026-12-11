@@ -43,6 +43,7 @@ object Fills {
     const val FILL_STEP = 0.06     // 무색 면은 바로 바깥의 종이(그림자 포함)보다 이만큼 더 어두워야 한다
     const val FILL_CHROMA = 8.0    // 종이와의 Lab 색도(a, b) 거리가 이보다 크면 색이 있는 면이다
     const val FILL_FRAME = 0.1     // 면 둘레 중 화면 테두리에 닿은 비율이 이보다 크면 배경·손·머리카락이다
+    const val FILL_HUE = 5.0      // 면과 같은 색으로 보는 Lab(a, b) 거리: 연한 면의 빠진 조각을 채운다
     const val FILL_INK = 0.15      // 조명을 뺀 뒤 종이보다 이만큼은 어두워야 글자 획이다
 
     private fun odd(k: Double): Int { val kk = max(3, k.toInt()); return if (kk % 2 == 1) kk else kk + 1 }
@@ -581,6 +582,26 @@ object Fills {
                             out[3 * p + c] = min(out[3 * p + c], cVal[3 * p + c].coerceIn(0f, 1f))
                     }
                 }
+            }
+        }
+        // (13차) 연한 면(민트 칸 따위)은 색도가 문턱 부근이라 일부 픽셀만 면으로 인정되고 나머지는 종이로 남는다.
+        // 그러면 한 칸이 회색 조각으로 얼룩진다. 면과 같은 색도(a, b) 의 픽셀까지 면으로 보고 면 색을 넓혀 준다.
+        // 종이는 색도가 거의 0 이라 딸려 들어가지 않고, 면보다 밝은 픽셀(회색 칸 안의 흰 글자)은 밝기로 가른다.
+        val mask = FloatArray(n) { if (min3(out, it) < 1f - 1e-6f) 1f else 0f }
+        if (mask.any { it > 0f }) {
+            val sig = 0.012 * max(sh, sw)
+            val den = blur(mask, sh, sw, 1, sig)
+            val fabA = blur(FloatArray(n) { labB[3 * it + 1].u() * mask[it] }, sh, sw, 1, sig)
+            val fabB = blur(FloatArray(n) { labB[3 * it + 2].u() * mask[it] }, sh, sw, 1, sig)
+            val toneNear = blur(FloatArray(n * 3) { out[it] * mask[it / 3] }, sh, sw, 3, sig)
+            val fillL = blur(FloatArray(n) { labB[3 * it].u() * mask[it] }, sh, sw, 1, sig)
+            for (i in 0 until n) {
+                if (mask[i] > 0.5f || den[i] <= 0.35f) continue
+                val d = hypot((labB[3 * i + 1].u() - fabA[i] / max(den[i], 1e-3f)).toDouble(),
+                              (labB[3 * i + 2].u() - fabB[i] / max(den[i], 1e-3f)).toDouble())
+                val l = labB[3 * i].u().toFloat()
+                if (d < FILL_HUE && l <= fillL[i] / max(den[i], 1e-3f) + 14f)
+                    for (c in 0 until 3) out[3 * i + c] = min(out[3 * i + c], (toneNear[3 * i + c] / max(den[i], 1e-3f)).coerceIn(0f, 1f))
             }
         }
         return out
