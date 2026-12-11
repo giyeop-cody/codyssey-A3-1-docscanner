@@ -17,10 +17,13 @@ import android.widget.ImageView
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
+import com.codyssey.docscan.Geo
 import com.codyssey.docscan.MatIO
 import com.codyssey.docscan.Native
+import com.codyssey.docscan.Orientation
 import com.codyssey.docscan.P
 import com.codyssey.docscan.Pipeline
+import com.codyssey.docscan.Pre
 import com.codyssey.docscan.Quad
 import org.opencv.android.OpenCVLoader
 import org.opencv.core.Core
@@ -63,6 +66,8 @@ class MainActivity : Activity() {
     private var burst: CameraController.Burst? = null
     private var lastL4: Pipeline.ScanResult? = null             // L4 시도 결과 (채택 안 됐어도 이유 표시용)
     private var addingShot = false                               // '한 장 더' 로 돌아온 촬영인가 (프레임을 모은다)
+    private var orientation = 0                                  // (15차) 문서를 정방향으로 만든 회전 (0/90/180/270)
+    private lateinit var stageProgress: android.widget.ProgressBar
     private var cvReady = false
     private var showingResult = false
     private val captureFile by lazy { File(File(cacheDir, "capture").apply { mkdirs() }, "capture.jpg") }
@@ -85,6 +90,7 @@ class MainActivity : Activity() {
         cameraScreen = v(R.id.cameraScreen); resultScreen = v(R.id.resultScreen)
         camStatus = v(R.id.camStatus); btnCamera = v(R.id.btnCamera); btnFacing = v(R.id.btnFacing)
         status = v(R.id.status); quadView = v(R.id.quadView); resultView = v(R.id.result)
+        stageProgress = v(R.id.stageProgress)
         btnApply = v(R.id.btnApply); mode = v(R.id.mode); levelGroup = v(R.id.level)
         outButtons = listOf(v(R.id.btnJpg), v(R.id.btnPdf), v(R.id.btnShare))
         camera = CameraController(this, v<TextureView>(R.id.preview)) { msg -> runOnUiThread { camStatus.text = msg } }
@@ -242,6 +248,7 @@ class MainActivity : Activity() {
     private fun showCamera() {
         showingResult = false
         burst = null; levels = arrayOfNulls(5); lastL4 = null; input = null; result = null
+        orientation = 0
         resultScreen.visibility = View.GONE
         cameraScreen.visibility = View.VISIBLE
         btnCamera.isEnabled = true
@@ -287,8 +294,19 @@ class MainActivity : Activity() {
 
     private fun busy(msg: String?) {
         status.text = msg ?: ""
+        stageProgress.visibility = if (msg == null) View.GONE else View.VISIBLE
+        stageProgress.isIndeterminate = msg != null
         btnApply.isEnabled = false
         outButtons.forEach { it.isEnabled = msg == null && result != null }
+    }
+
+    /** (15차) 단계 이름을 UI 에 보인다. 처리는 백그라운드이므로 UI 스레드로 옮긴다. */
+    private fun stage(name: String) {
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            stageProgress.visibility = View.VISIBLE
+            status.text = name
+        }
     }
 
     private class Loaded(val bmp: Bitmap, val mat: Mat, val lv: Array<Pipeline.ScanResult?>, val l4: Pipeline.ScanResult?)
@@ -317,9 +335,16 @@ class MainActivity : Activity() {
         val rot = when ((b.sensorOrientation % 360 + 360) % 360) {
             90 -> Core.ROTATE_90_CLOCKWISE; 180 -> Core.ROTATE_180; 270 -> Core.ROTATE_90_COUNTERCLOCKWISE; else -> -1
         }
+        // (15차) 사진을 정방향으로 돌렸으면 프레임도 같은 각도로 돌린다 (시차 계산은 같은 좌표계에서 해야 한다).
+        val docRot = when (orientation) {
+            90 -> Core.ROTATE_90_CLOCKWISE; 180 -> Core.ROTATE_180
+            270 -> Core.ROTATE_90_COUNTERCLOCKWISE; else -> -1
+        }
         fun gray(f: CameraController.Frame): Mat {
-            val g = MatIO.u8(f.y, f.h, f.w)
-            return if (rot < 0) g else Mat().also { Core.rotate(g, it, rot) }
+            var g = MatIO.u8(f.y, f.h, f.w)
+            if (rot >= 0) { val t = Mat(); Core.rotate(g, t, rot); g = t }
+            if (docRot >= 0) { val t = Mat(); Core.rotate(g, t, docRot); g = t }
+            return g
         }
         val frames = b.frames.map { f -> gray(f) }
         val fw = frames[0].cols(); val fh = frames[0].rows()
@@ -338,19 +363,31 @@ class MainActivity : Activity() {
     private fun allLevels(m: Mat, quad: Quad?, auto: Pipeline.ScanResult?): Pair<Array<Pipeline.ScanResult?>, Pipeline.ScanResult?> {
         val r1: Pipeline.ScanResult; val r2: Pipeline.ScanResult
         val r3: Pipeline.ScanResult; val r4: Pipeline.ScanResult
+        // (15차) 원근 변환은 레벨마다 같으므로 한 번만 하고 돌려쓴다 (시간을 1/4 줄인다).
+        fun base(q: Quad): Mat {
+            val (w, _) = Geo.warp(m, q, mode = "auto")
+            return Pre.resizeMax(w, Pipeline.OUT_SIDE).first
+        }
         if (auto != null && auto.quad != null) {   // 자동 검출 (검출의 종이 마스크를 쓴다)
             r4 = auto
-            r3 = Pipeline.render(m, auto.quad!!, auto.detection, auto.refine, auto.detection.paperMask, boundary = true)
-            r2 = Pipeline.render(m, auto.quad!!, auto.detection, auto.refine, auto.detection.paperMask, outline = true)
-            r1 = Pipeline.render(m, auto.quad!!, auto.detection, auto.refine, auto.detection.paperMask)
+            val q = auto.quad!!; val pm = auto.detection.paperMask
+            val bw = base(q)
+            r3 = Pipeline.render(m, q, auto.detection, auto.refine, pm, boundary = true, warpCache = bw,
+                                 onStage = { s -> stage("L3 · $s") })
+            r2 = Pipeline.render(m, q, auto.detection, auto.refine, pm, outline = true, warpCache = bw,
+                                 onStage = { s -> stage("L2 · $s") })
+            r1 = Pipeline.render(m, q, auto.detection, auto.refine, pm, warpCache = bw,
+                                 onStage = { s -> stage("L1 · $s") })
         } else if (auto != null) {
             r1 = auto; r2 = auto; r3 = auto; r4 = auto
         } else {              // 손으로 고친 꼭짓점
             val det = result?.detection ?: levels.firstNotNullOfOrNull { it }!!.detection
-            r1 = Pipeline.render(m, quad!!, det)
-            r2 = Pipeline.render(m, quad, det, outline = true)
-            r3 = Pipeline.render(m, quad, det, boundary = true)
-            r4 = Pipeline.render(m, quad, det, boundary = true, dewarp = true)
+            val bw = base(quad!!)
+            r1 = Pipeline.render(m, quad, det, warpCache = bw, onStage = { s -> stage("L1 · $s") })
+            r2 = Pipeline.render(m, quad, det, outline = true, warpCache = bw, onStage = { s -> stage("L2 · $s") })
+            r3 = Pipeline.render(m, quad, det, boundary = true, warpCache = bw, onStage = { s -> stage("L3 · $s") })
+            r4 = Pipeline.render(m, quad, det, boundary = true, dewarp = true, warpCache = bw,
+                                 onStage = { s -> stage("L4 · $s") })
         }
         if (r4.quad == null) return Pair(arrayOf(r1, null, null, null, null), null)
         val l5 = runL4(m, r4, r4.quad)
@@ -369,8 +406,16 @@ class MainActivity : Activity() {
         busy(getString(R.string.working))
         bg({
             val bmp = ImageIO.load(this, uri)
-            val m = ImageIO.toMat(bmp)
-            val (lv, l5) = allLevels(m, null, Pipeline.scan(m, level = 4))
+            var m = ImageIO.toMat(bmp)
+            // (15차) 회전 추정: 문서가 항상 정방향이 되게 한다. 검출 전에 돌려 모든 레벨이 같은 방향에서 계산된다.
+            stage("회전 추정")
+            val rot = try { Orientation.estimate(Pre.scanBinarize(Pre.resizeMax(m, 900).first)) } catch (e: Throwable) { 0 }
+            if (rot != 0) m = Orientation.rotate(m, rot)
+            orientation = rot
+            // L4 (자동 검출 + 글줄 곡면) 를 먼저 계산해 바로 보여 주고, 나머지 레벨은 그 뒤에 채운다.
+            val auto = Pipeline.scan(m, level = 4) { s -> stage("L4 · $s") }
+            runOnUiThread { if (!isDestroyed) firstResult(bmp, m, auto, rot) }
+            val (lv, l5) = allLevels(m, null, auto)
             Loaded(bmp, m, lv, l5)
         }) { r, e ->
             if (r == null) {
@@ -379,7 +424,7 @@ class MainActivity : Activity() {
                 return@bg
             }
             input = r.mat
-            quadView.set(ImageIO.preview(r.bmp), r.mat.cols(), r.mat.rows(), r.lv[0]?.quad)
+            quadView.set(ImageIO.preview(upright(r.bmp)), r.mat.cols(), r.mat.rows(), r.lv[0]?.quad)
             busy(null)
             setLevels(r.lv, r.l4)
             status.text = describe(r.lv[0]!!)
@@ -397,6 +442,25 @@ class MainActivity : Activity() {
             setLevels(r.first, r.second)
             status.text = "꼭짓점 수정 적용\n" + levelText()
         }
+    }
+
+    /** (15차) 회전 보정이 있으면 미리보기 비트맵도 같은 방향으로 돌린다. */
+    private fun upright(bmp: Bitmap): Bitmap {
+        if (orientation == 0) return bmp
+        val mm = android.graphics.Matrix().apply { postRotate(orientation.toFloat()) }
+        return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, mm, true)
+    }
+
+    /** (15차) L4 결과를 먼저 보여 준다. L1~L3·L5 는 계산되는 대로 채워진다. */
+    private fun firstResult(bmp: Bitmap, m: Mat, r4: Pipeline.ScanResult, rot: Int) {
+        input = m
+        levels = arrayOfNulls(5)
+        levels[3] = r4
+        quadView.set(ImageIO.preview(upright(bmp)), m.cols(), m.rows(), r4.quad)
+        result = r4
+        for (k in 0 until 5) (levelGroup.findViewById(levelIds[k]) as View).isEnabled = levels[k] != null
+        if (levelGroup.checkedRadioButtonId != levelIds[3]) levelGroup.check(levelIds[3]) else showResult()
+        status.text = (if (rot != 0) "회전 보정 ${rot}° · " else "") + "L4 표시 · 나머지 레벨 계산 중…"
     }
 
     /** 레벨 결과를 넣고, 쓸 수 있는 레벨만 켜고, 가장 높은 레벨을 고른다. */
@@ -437,10 +501,11 @@ class MainActivity : Activity() {
 
     private fun describe(r: Pipeline.ScanResult): String {
         val d = r.detection
+        val rot = if (orientation != 0) "회전 보정 ${orientation}° · " else ""
         val head = when {
             r.quad == null -> "문서를 찾지 못했습니다. 꼭짓점을 직접 맞추고 '꼭짓점 적용'을 누르세요."
             !d.valid -> "확신이 낮습니다 (${d.stage}). 꼭짓점을 확인하세요."
-            else -> "검출: ${d.stage}  품질 %.2f".format(d.quality)
+            else -> rot + "검출: ${d.stage}  품질 %.2f".format(d.quality)
         }
         return head + "\n" + levelText() + "\n" + timings(result ?: r)
     }

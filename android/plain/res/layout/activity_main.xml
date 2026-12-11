@@ -3,80 +3,104 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="#0E1726">
 
     <FrameLayout android:id="@+id/cameraScreen" android:layout_width="match_parent" android:layout_height="match_parent">
         <TextureView android:id="@+id/preview" android:layout_width="match_parent" android:layout_height="match_parent"
             android:layout_gravity="center" />
+        <!-- 위쪽 상태: 반투명 캡슐 -->
         <TextView android:id="@+id/camStatus" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_gravity="top" android:background="#80000000" android:padding="8dp"
-            android:text="@string/hint" android:textColor="#FFFFFF" android:textSize="13sp" />
+            android:layout_gravity="top" android:layout_margin="12dp" android:background="@drawable/bg_pill_dark"
+            android:padding="10dp" android:text="@string/hint" android:textColor="#FFFFFF" android:textSize="13sp" />
+        <!-- 아래쪽 조작 바: 갤러리 / 카메라 전환 / 큰 촬영 버튼 -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_gravity="bottom" android:background="#80000000" android:gravity="center_vertical"
-            android:orientation="horizontal" android:padding="12dp">
-            <Button android:id="@+id/btnGallery" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/pick_photo" />
-            <Button android:id="@+id/btnFacing" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_marginStart="12dp" android:layout_weight="0.7" android:text="@string/back_camera" />
-            <Button android:id="@+id/btnCamera" android:layout_width="0dp" android:layout_height="64dp"
-                android:layout_marginStart="12dp" android:layout_weight="1.4" android:text="@string/take_photo"
-                android:textSize="18sp" />
+            android:layout_gravity="bottom" android:background="@drawable/bg_bar_dark" android:gravity="center_vertical"
+            android:orientation="horizontal" android:padding="14dp">
+            <Button android:id="@+id/btnGallery" style="@style/Btn.Dark" android:layout_width="0dp"
+                android:layout_height="46dp" android:layout_weight="1" android:text="@string/pick_photo" />
+            <Button android:id="@+id/btnFacing" style="@style/Btn.Dark" android:layout_width="0dp"
+                android:layout_height="46dp" android:layout_marginStart="10dp" android:layout_weight="0.8"
+                android:text="@string/back_camera" />
+            <Button android:id="@+id/btnCamera" style="@style/Btn.Capture" android:layout_width="0dp"
+                android:layout_height="64dp" android:layout_marginStart="10dp" android:layout_weight="1.3"
+                android:text="@string/take_photo" android:textSize="18sp" />
         </LinearLayout>
     </FrameLayout>
 
     <LinearLayout android:id="@+id/resultScreen" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:background="#FFFFFF" android:orientation="vertical" android:padding="8dp" android:visibility="gone">
+        android:background="#F4F6FA" android:orientation="vertical" android:paddingLeft="10dp" android:paddingRight="10dp"
+        android:paddingTop="8dp" android:visibility="gone">
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-            <Button android:id="@+id/btnRetake" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/retake" />
-            <Button android:id="@+id/btnAddShot" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/add_shot" />
-            <Button android:id="@+id/btnApply" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:enabled="false" android:text="@string/apply_corners" />
+        <!-- 위쪽 조작: 다시 찍기 / 한 장 더 / 꼭짓점 적용 -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button android:id="@+id/btnRetake" style="@style/Btn.Ghost" android:layout_width="0dp"
+                android:layout_height="40dp" android:layout_weight="1" android:text="@string/retake" />
+            <Button android:id="@+id/btnAddShot" style="@style/Btn.Ghost" android:layout_width="0dp"
+                android:layout_height="40dp" android:layout_marginStart="8dp" android:layout_weight="1"
+                android:text="@string/add_shot" />
+            <Button android:id="@+id/btnApply" style="@style/Btn.Primary" android:layout_width="0dp"
+                android:layout_height="40dp" android:layout_marginStart="8dp" android:layout_weight="1.2"
+                android:enabled="false" android:text="@string/apply_corners" />
         </LinearLayout>
 
-        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:padding="4dp" android:textColor="#222222" android:textSize="13sp" />
+        <!-- 상태 + 단계 진행 -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:background="@drawable/bg_card" android:orientation="vertical"
+            android:padding="10dp">
+            <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#1B2430" android:textSize="12sp" />
+            <ProgressBar android:id="@+id/stageProgress" style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="6dp"
+                android:indeterminate="true" android:visibility="gone" />
+        </LinearLayout>
 
         <com.codyssey.docscan.app.QuadEditView android:id="@+id/quadView"
-            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="8dp"
+            android:layout_weight="1" android:background="@drawable/bg_card" />
 
         <ImageView android:id="@+id/result" android:layout_width="match_parent" android:layout_height="0dp"
-            android:layout_weight="1" android:background="#DDDDDD" android:contentDescription="@null"
-            android:scaleType="fitCenter" />
+            android:layout_marginTop="8dp" android:layout_weight="1" android:background="@drawable/bg_card"
+            android:contentDescription="@null" android:padding="4dp" android:scaleType="fitCenter" />
 
         <RadioGroup android:id="@+id/level" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/lvl1" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/level_1" />
-            <RadioButton android:id="@+id/lvl2" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/level_2" />
-            <RadioButton android:id="@+id/lvl3" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/level_3" />
-            <RadioButton android:id="@+id/lvl4" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/level_4" />
-            <RadioButton android:id="@+id/lvl5" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/level_5" />
+            android:layout_marginTop="8dp" android:background="@drawable/bg_pill_light" android:orientation="horizontal"
+            android:padding="3dp">
+            <RadioButton android:id="@+id/lvl1" style="@style/Seg" android:layout_width="0dp"
+                android:layout_height="32dp" android:layout_weight="1" android:text="@string/level_1" />
+            <RadioButton android:id="@+id/lvl2" style="@style/Seg" android:layout_width="0dp"
+                android:layout_height="32dp" android:layout_weight="1" android:text="@string/level_2" />
+            <RadioButton android:id="@+id/lvl3" style="@style/Seg" android:layout_width="0dp"
+                android:layout_height="32dp" android:layout_weight="1" android:text="@string/level_3" />
+            <RadioButton android:id="@+id/lvl4" style="@style/Seg" android:layout_width="0dp"
+                android:layout_height="32dp" android:layout_weight="1" android:text="@string/level_4" />
+            <RadioButton android:id="@+id/lvl5" style="@style/Seg" android:layout_width="0dp"
+                android:layout_height="32dp" android:layout_weight="1" android:text="@string/level_5" />
         </RadioGroup>
 
         <RadioGroup android:id="@+id/mode" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/modeColor" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:checked="true" android:text="@string/mode_color" />
-            <RadioButton android:id="@+id/modeBw" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/mode_bw" />
-            <RadioButton android:id="@+id/modeRaw" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/mode_raw" />
+            android:layout_marginTop="6dp" android:background="@drawable/bg_pill_light" android:orientation="horizontal"
+            android:padding="3dp">
+            <RadioButton android:id="@+id/modeColor" style="@style/Seg" android:layout_width="0dp"
+                android:layout_height="32dp" android:layout_weight="1" android:checked="true"
+                android:text="@string/mode_color" />
+            <RadioButton android:id="@+id/modeBw" style="@style/Seg" android:layout_width="0dp"
+                android:layout_height="32dp" android:layout_weight="1" android:text="@string/mode_bw" />
+            <RadioButton android:id="@+id/modeRaw" style="@style/Seg" android:layout_width="0dp"
+                android:layout_height="32dp" android:layout_weight="1" android:text="@string/mode_raw" />
         </RadioGroup>
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-            <Button android:id="@+id/btnJpg" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:enabled="false" android:text="@string/save_jpg" />
-            <Button android:id="@+id/btnPdf" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:enabled="false" android:text="@string/save_pdf" />
-            <Button android:id="@+id/btnShare" android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:enabled="false" android:text="@string/share" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:layout_marginBottom="6dp" android:orientation="horizontal">
+            <Button android:id="@+id/btnJpg" style="@style/Btn.Secondary" android:layout_width="0dp"
+                android:layout_height="42dp" android:layout_weight="1" android:enabled="false"
+                android:text="@string/save_jpg" />
+            <Button android:id="@+id/btnPdf" style="@style/Btn.Secondary" android:layout_width="0dp"
+                android:layout_height="42dp" android:layout_marginStart="8dp" android:layout_weight="1"
+                android:enabled="false" android:text="@string/save_pdf" />
+            <Button android:id="@+id/btnShare" style="@style/Btn.Primary" android:layout_width="0dp"
+                android:layout_height="42dp" android:layout_marginStart="8dp" android:layout_weight="1"
+                android:enabled="false" android:text="@string/share" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

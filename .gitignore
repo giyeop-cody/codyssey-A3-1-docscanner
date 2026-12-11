@@ -8,5 +8,7 @@ data/images/
 output/app/
 output/webcam/
 data/extra/
+data/gt/*.png
+
 output/android/kt/
 android/plain/build/

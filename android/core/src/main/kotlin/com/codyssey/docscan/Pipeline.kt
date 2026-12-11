@@ -103,9 +103,10 @@ object Pipeline {
 
     /** 이미지 한 장: 검출 -> 원본 해상도 정밀화 -> 원근 변환 -> (선택) 기본 후처리. */
     fun scan(img: Mat, level: Int = 1, enhanceOutput: Boolean = true, aspectMode: String = "auto",
-             relaxFaint: Boolean = true): ScanResult {
+             relaxFaint: Boolean = true, onStage: ((String) -> Unit)? = null): ScanResult {
         val t = LinkedHashMap<String, Long>()
         var t0 = System.nanoTime()
+        onStage?.invoke("문서 검출")
         val (small, s) = Pre.resizeMax(img, WORK_SIDE)
         val det = detectQuad(small, level)
         t["detect"] = (System.nanoTime() - t0) / 1_000_000
@@ -114,12 +115,13 @@ object Pipeline {
         var rinfo: Refine.Info? = null
         if (level >= 1) {
             t0 = System.nanoTime()
+            onStage?.invoke("꼭짓점 정밀화")
             val (q, i) = Refine.refineQuadFullres(img, quad); quad = q; rinfo = i
             t["refine"] = (System.nanoTime() - t0) / 1_000_000
         }
         return render(img, quad, det, rinfo, if (level >= 1 && enhanceOutput) det.paperMask else null,
             level >= 1 && enhanceOutput, aspectMode, relaxFaint, t,
-            dewarp = level >= 4, boundary = level >= 3, outline = level >= 2)
+            dewarp = level >= 4, boundary = level >= 3, outline = level >= 2, onStage = onStage)
     }
 
     /**
@@ -129,16 +131,21 @@ object Pipeline {
     fun render(img: Mat, quad0: Quad, det: Detection, rinfo: Refine.Info? = null, paperMaskSmall: Mat? = null,
                enhanceOutput: Boolean = true, aspectMode: String = "auto", relaxFaint: Boolean = true,
                t: MutableMap<String, Long> = LinkedHashMap(), dewarp: Boolean = false,
-               boundary: Boolean = false, outline: Boolean = false): ScanResult {
+               boundary: Boolean = false, outline: Boolean = false, onStage: ((String) -> Unit)? = null,
+               warpCache: Mat? = null): ScanResult {
         val quad = Geo.orderPoints(quad0)
         var t0 = System.nanoTime()
-        val (warped, _) = Geo.warp(img, quad, mode = aspectMode)
-        var (wr, _) = Pre.resizeMax(warped, OUT_SIDE)
+        onStage?.invoke("원근 변환")
+        val wr: Mat = if (warpCache != null) warpCache else {
+            val (warped, _) = Geo.warp(img, quad, mode = aspectMode)
+            Pre.resizeMax(warped, OUT_SIDE).first
+        }
         t["warp"] = (System.nanoTime() - t0) / 1_000_000
         var paperW = if (enhanceOutput) paperInWarped(img, quad, paperMaskSmall, wr.rows(), wr.cols()) else null
         var binfo: Boundary.Info? = null
         if (boundary && paperW != null) {   // Level 2: 종이 외곽선 곡선으로 휜 가장자리를 편다 (Boundary.kt)
             t0 = System.nanoTime()
+            onStage?.invoke("경계 보정")
             try {   // (15차) 단계 격리: 어떤 단계도 전체 스캔을 죽이지 않는다
                 val b = Boundary.warp(wr, paperW)
                 binfo = b.info
@@ -154,6 +161,7 @@ object Pipeline {
         var oinfo: Map<String, Any>? = null
         if (outline && paperW != null) {   // (13차) Level 2: 종이 외곽선의 곡률로 편다 (Outline.kt)
             t0 = System.nanoTime()
+            onStage?.invoke("외곽 곡률")
             val pad = (0.06 * max(wr.rows(), wr.cols())).roundToInt()
             val ph = wr.rows() + 2 * pad; val pw = wr.cols() + 2 * pad
             val padded = Mat(ph, pw, wr.type(), org.opencv.core.Scalar.all(255.0))
@@ -181,6 +189,7 @@ object Pipeline {
         val level = if (dewarp) 4 else if (binfo?.applied == true) 3 else if (oinfo?.get("applied") == true) 2 else 1
         if (dewarp) {   // Level 4: 글줄이 곧게 펴지도록 2차원 곡면으로 다시 읽기 (교차검증으로 이득이 있을 때만)
             t0 = System.nanoTime()
+            onStage?.invoke("글줄 펴기")
             var dw: Triple<Mat?, Pair<Mat, Mat>?, Dewarp.Info>? = null
             try {   // (15차) 단계 격리
                 dw = Dewarp.dewarp(wr)
@@ -201,6 +210,7 @@ object Pipeline {
         if (!enhanceOutput) return ScanResult(det, null, quad, rinfo, wr, null, Pre.scanBinarize(wr), null, t, level, dinfo,
                                               boundary = binfo, bow = bow)
         t0 = System.nanoTime()
+        onStage?.invoke("후처리")
         val e = try {   // (15차) 단계 격리: 후처리가 죽으면 하지 않은 결과를 돌려준다
             Enhance.enhance(wr, paperW, relaxFaint = relaxFaint)
         } catch (ex: Throwable) {

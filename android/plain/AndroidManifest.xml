@@ -2,8 +2,8 @@
 <!-- androidx·AGP 없이 빌드하는 판 (build_apk.sh). 화면과 코어 코드는 app/ 와 같다. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.codyssey.docscan.app"
-    android:versionCode="12"
-    android:versionName="0.8.3-plain">
+    android:versionCode="13"
+    android:versionName="0.8.4-plain">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.CAMERA" />
@@ -11,6 +11,8 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:supportsRtl="true"
