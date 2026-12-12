@@ -1,0 +1,17 @@
+dataset,scan,photo,cond,score,T,S,G,d,cer,inliers,matches,gt_chars,sub_chars,notes,stage,sec
+docunet,1.png,1_1.jpg,L4,80.54,0.9523,0.5443,0.936,2.783,0.0477,261,591,902,872,,L1:hough(below_gate)|below_gate,55.5
+docunet,1.png,1_2.jpg,L4,61.58,0.6729,0.5504,,2.652,0.3271,46,616,902,639,기하평가불가(대응점부족);,L1:lsd+refit(below_gate)|below_gate,21.1
+docunet,2.png,2_1.jpg,L4,56.3,0.5417,0.5873,,4.3,0.4583,78,361,707,453,기하평가불가(대응점부족);,L1:grabcut+refit+expand,49.6
+docunet,2.png,2_2.jpg,L4,65.79,0.6902,0.621,,3.29,0.3098,156,754,707,535,기하평가불가(대응점부족);,L1:grabcut+refit,22.4
+docunet,3.png,3_1.jpg,L4,71.0,0.8102,0.5956,,1.512,0.1898,52,431,411,422,기하평가불가(대응점부족);,L0:contour,9.3
+docunet,3.png,3_2.jpg,L4,76.7,0.8491,0.554,0.9336,2.816,0.1509,98,355,411,409,,L1:lsd+refit,14.1
+docunet,4.png,4_1.jpg,L4,65.49,0.5809,0.5328,0.9442,2.344,0.4191,58,149,408,291,,L1:mask_otsu:approx(eps=0.04)+refit+refit(below_gate)+expand|below_gate,20.2
+docunet,4.png,4_2.jpg,L4,51.47,0.5147,,,,0.4853,8,46,408,308,기하평가불가(대응점부족);모양평가불가(정렬실패);,L1:hough+refit(below_gate)+expand|below_gate,59.8
+docunet,5.png,5_1.jpg,L4,58.24,0.5257,0.6471,,2.407,0.4743,62,355,525,399,기하평가불가(대응점부족);,L1:lsd+refit,11.9
+docunet,5.png,5_2.jpg,L4,72.69,0.8095,0.6325,,2.024,0.1905,150,689,525,471,기하평가불가(대응점부족);,L1:lsd+refit,10.1
+docunet,6.png,6_1.jpg,L4,23.39,0.2339,,,,0.7661,19,190,2266,627,기하평가불가(대응점부족);모양평가불가(정렬실패);,L1:lsd(below_gate)+expand|below_gate,49.4
+docunet,6.png,6_2.jpg,L4,34.21,0.2427,0.4557,,2.965,0.7573,128,637,2266,565,기하평가불가(대응점부족);,L1:lsd(below_gate)|below_gate,21.9
+docunet,7.png,7_1.jpg,L4,65.16,0.6858,0.6126,,2.376,0.3142,47,362,716,546,기하평가불가(대응점부족);,L1:lsd+refit(below_gate)|below_gate,32.4
+docunet,7.png,7_2.jpg,L4,4.61,0.0461,,,,0.9539,7,158,716,40,기하평가불가(대응점부족);모양평가불가(정렬실패);,L1:hough(below_gate)|below_gate,11.3
+docunet,8.png,8_1.jpg,L4,58.64,0.3468,0.6153,0.9294,3.225,0.6532,35,122,173,60,,L1:mask_whiteness:approx(eps=0.01),18.3
+docunet,8.png,8_2.jpg,L4,,,,,,,0,5,173,0,기하평가불가(대응점부족);모양평가불가(정렬실패);OCR한쪽실패;,L1:hough(below_gate)|below_gate,18.9

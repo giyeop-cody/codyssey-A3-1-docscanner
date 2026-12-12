@@ -19,3 +19,5 @@ figures/gt_check/
 .tmp/
 data/dewarp_gt_130/
 .tmp_*
+# 18차: Google Drive 에서 받은 평가 쌍(91MB) 은 올리지 않는다 — scripts/score_pairs.py 의 DATASETS 참조
+data/pairs/
