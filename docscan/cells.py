@@ -143,6 +143,16 @@ def table_cells(img: np.ndarray) -> tuple[np.ndarray, np.ndarray, dict]:
         for v in adj.get(stack.pop(), ()):
             if v not in seen:
                 seen.add(v); stack.append(v)
+    # (22차) 밝기 중앙값은 조명을 탄다: 옅은 회색 칸이 밝게 비친 곳에 있으면 그늘진 종이보다 밝아 기준이 되고,
+    # 종이가 1.05 로 풀려 그 칸은 '종이'가 된다(0.95 회색 칸이 지워짐). 이어진 넓은 영역 중 풀린 반사율이 가장
+    # 밝은 쪽(= 종이)으로 기준을 다시 잡는다.
+    big = [r for r in used if r in seen and areas[r] > 0.02 * total]
+    if big:
+        top = max(big, key=lambda r: float(x[idx[r]].mean()))
+        if top != anchor:
+            x = x - x[idx[top]]
+            refl = np.exp(x)
+            anchor = top
     sel = np.zeros(nreg, np.int32)
     colors = []
     for r in used:

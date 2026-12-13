@@ -28,6 +28,12 @@ object Enhance {
     const val BG_KERNEL = 0.025
     const val LARGE_KERNEL = 0.12
     const val PAPER_AB = 22.0
+    const val PALE_AB = 8.0          // (22차) 조명 추정: 색도 거리가 이보다 크고
+    const val PALE_RATIO = 0.35      //        어두워진 정도(ΔL)의 이 배보다 크면 옅은 색 내용 (종이 아님)
+    const val TRANSFER_LO = 0.03     // (22차) 전사: 가장 어두운 채널이 이보다 덜 벗어나면 종이(흰색)
+    const val TRANSFER_HI = 0.08     //        이보다 더 벗어나면 보정된 반사율 그대로 (사이는 섞는다)
+    const val TRANSFER_CHROMA = 0.04 //        채널 차이가 이보다 크고
+    const val TRANSFER_TOP = 0.06    //        가장 밝은 채널이 1 - 이 값보다 밝은 '옅은 색' 덩어리만 옮긴다
     const val BG_DIST = 22.0
     const val BG_BAND = 0.15
     const val SPECKLE = 0.0015
@@ -73,6 +79,7 @@ object Enhance {
         var rejected = false          // (15차) 채택 전 점검에서 걸려 후처리를 되돌렸다
         var inkIn = 0.0               // (15차) 입력 이진화의 잉크 비율
         var inkOut = 0.0              // (15차) 결과 이진화의 잉크 비율
+        var transferFrac = 0.0        // (22차) 옮겨 적은(전사한) 옅은 색 면적 비율
         val notes = ArrayList<String>()
     }
 
@@ -157,7 +164,15 @@ object Enhance {
         val bright = { i: Int -> Lv[i].u() >= med }
         val ra = Stats.percentileU8(ByteArray(n) { lab[3 * it + 1] }, 50.0, n, bright)
         val rb = Stats.percentileU8(ByteArray(n) { lab[3 * it + 2] }, 50.0, n, bright)
-        val paper = FloatArray(n) { if (hypot(lab[3 * it + 1].u() - ra, lab[3 * it + 2].u() - rb) < PAPER_AB) 1f else 0f }
+        val rl = Stats.percentileU8(Lv, 50.0, n, bright)
+        // (22차) 옅은 색 내용(연분홍 칸, 메모지, 번진 형광펜)은 PAPER_AB 보다 색도 차이가 작아 조명으로 흡수되어
+        // 반사율이 1(흰색)이 됐다. 그림자는 많이 어두워지고 색은 조금 바뀐다(ΔL 크고 ab 작음), 옅은 색은 조금 어두워지고
+        // 색이 바뀐다: ab > max(PALE_AB, PALE_RATIO·ΔL) 이면 종이에서 뺀다.
+        val paper = FloatArray(n) {
+            val ab = hypot(lab[3 * it + 1].u() - ra, lab[3 * it + 2].u() - rb)
+            val dL = max(rl - Lv[it].u(), 0.0)
+            if (ab < PAPER_AB && !(ab > max(PALE_AB, PALE_RATIO * dL))) 1f else 0f
+        }
         val pm = paper.average()
         if (pm > 0.2 && pm < 0.999) {
             val sig = k2 / 3.0
@@ -296,6 +311,30 @@ object Enhance {
         val d = Mat(); Imgproc.dilate(MatIO.u8(out, sh, sw), d, Mat.ones(3, 3, CvType.CV_8U))
         val up = Mat(); Imgproc.resize(d, up, sz(w, h), 0.0, 0.0, Imgproc.INTER_NEAREST)
         return MatIO.bytes(up)
+    }
+
+    /** (22차) 종이에 가까운 반사율만 흰색: 가장 어두운 채널이 TRANSFER_LO 보다 덜 벗어나면 1, TRANSFER_HI 보다 더
+     *  벗어나면 반사율 그대로, 사이는 섞는다 (채널을 같은 비율로 섞어 색조는 그대로). */
+    private fun paperWhite(r: FloatArray, i: Int, c: Int): Double {
+        val a = r[3 * i].coerceIn(0f, 1f); val b = r[3 * i + 1].coerceIn(0f, 1f); val d = r[3 * i + 2].coerceIn(0f, 1f)
+        val dev = 1.0 - min(a, min(b, d))
+        val t = ((dev - TRANSFER_LO) / (TRANSFER_HI - TRANSFER_LO)).coerceIn(0.0, 1.0)
+        return 1 - t * (1 - r[3 * i + c].coerceIn(0f, 1f))
+    }
+
+    /** (22차) 옮겨 적을 곳: 종이에서 벗어났고(TRANSFER_LO) 색이 있으며 한 채널은 종이처럼 밝은 덩어리 (옅은 색 잉크는
+     *  빛을 한두 채널만 뺀다; 남은 그림자·구김 음영은 모든 채널을 함께 어둡게 한다). 가는 것(색수차 테두리)은 열기로
+     *  떼고, 이미 글자·면으로 처리한 곳(done)과 배경 띠 근처(keepout)는 뺀다. Python enhance._transfer 와 같다. */
+    private fun transferMask(r: FloatArray, done: BooleanArray, keepout: ByteArray, sw: Double, h: Int, w: Int): BooleanArray {
+        val n = h * w
+        val tint = ByteArray(n) {
+            val a = r[3 * it].coerceIn(0f, 1f); val b = r[3 * it + 1].coerceIn(0f, 1f); val d = r[3 * it + 2].coerceIn(0f, 1f)
+            val lo = min(a, min(b, d)); val hi = max(a, max(b, d))
+            if (keepout[it].toInt() == 0 && 1 - lo > TRANSFER_LO && hi - lo > TRANSFER_CHROMA && hi > 1 - TRANSFER_TOP) 1 else 0
+        }
+        val m = Mat(); Imgproc.morphologyEx(MatIO.u8(tint, h, w), m, Imgproc.MORPH_OPEN, ellipse(kodd(max(5.0, 2.5 * sw))))
+        val mb = MatIO.bytes(m)
+        return BooleanArray(n) { mb[it].toInt() != 0 && !done[it] }
     }
 
     /** (깨끗한 컬러, 이진 스캔본, 정보). paperMask: 펴진 좌표 종이 마스크 (0/1), 없으면 null. */
@@ -500,8 +539,21 @@ object Enhance {
         val rmin = MatIO.floats(er)
         val out = ByteArray(n * 3)
         val lightText = BooleanArray(n)
+        val transfer = transferMask(r0, BooleanArray(n) { keep[it] || isFill[it] }, keepout, sw, h, w)
+        info.transferFrac = transfer.count { it }.toDouble() / n
         for (i in 0 until n) {
-            if (!keep[i]) { out[3 * i] = -1; out[3 * i + 1] = -1; out[3 * i + 2] = -1; continue }
+            if (!keep[i]) {
+                // (22차) 전사: 글자로 남기지 않은 화소라도 옅은 색 덩어리는 그림자를 뺀 반사율을 그대로 옮긴다
+                if (transfer[i]) for (c in 0 until 3) out[3 * i + c] = floor(paperWhite(r0, i, c) * 255).toInt().toByte()
+                else { out[3 * i] = -1; out[3 * i + 1] = -1; out[3 * i + 2] = -1 }
+                continue
+            }
+            if (colorful[i]) {
+                // (22차) 색이 있는 남긴 내용은 늘이지 않고 옮겨 적는다: FAINT(0.86) 흰 점 늘이기는 옅은 색의 밝은 채널을
+                // 1 로 잘라 색조를 지웠다. 굵은 무채색 면은 종전대로 늘인다 (남은 그림자 음영이 얼룩으로 남지 않게).
+                for (c in 0 until 3) out[3 * i + c] = floor(paperWhite(r, i, c) * 255).toInt().toByte()
+                continue
+            }
             val text = !(thick[i] || colorful[i])
             val loL = min(rmin[i].toDouble(), hi - 0.2)
             // (14차) 옅은 글자(연한 인쇄 글자·가는 색 글씨·면 위 글자)는 획 중심 밝기가 0.65~0.85 에 머문다.

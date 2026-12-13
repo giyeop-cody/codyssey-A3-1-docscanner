@@ -84,6 +84,13 @@ FILL_FRAME = 0.1     # (12차) 면 둘레 중 화면 테두리에 닿은 비율�
 FILL_HUE = 5.0       # (13차) 면과 같은 색으로 보는 Lab(a, b) 거리. 연한 면의 빠진 조각을 채운다
 FILL_INK = 0.15     # (12차) 조명을 뺀 뒤 종이보다 이만큼은 어두워야 글자 획이다 (그보다 밝으면 얇은 면일 수 있다)
 TONE_MIN = 0.03      # 면 색이 종이보다 이만큼(가장 어두운 채널 기준) 어두워야 면으로 그린다
+PALE_AB = 8.0        # (22차) 조명 추정: 종이와의 Lab 색도 거리가 이보다 크고
+PALE_RATIO = 0.35    #        어두워진 정도(ΔL)의 이 배보다 크면 옅은 색 내용이다. 그림자는 많이 어두워지고 색은 조금
+                     #        변한다(실사진 손 그림자·깊은 그림자에서 한 픽셀도 걸리지 않음), 옅은 색은 조금 어두워지고 색이 변한다
+TRANSFER_LO = 0.03   # (22차) 전사: 종이에서 가장 어두운 채널이 이보다 덜 벗어나면 종이(흰색)
+TRANSFER_HI = 0.08   #        이보다 더 벗어나면 보정된 반사율을 그대로 옮긴다 (사이는 부드럽게 섞는다)
+TRANSFER_CHROMA = 0.04
+TRANSFER_TOP = 0.06  # (22차) 반사율 채널 차이가 이보다 크면 색이 있는 내용 (무채색 구김·그림자 잔여와 가른다)
 PAPER_MIN = 0.3       # (9차) 종이 마스크가 펴진 영상의 이 비율 미만이면 믿지 않는다
 INK_MIN = 0.005       # (15차) 입력 잉크가 이 비율 미만이면 글자 보존 점검을 하지 않는다 (거의 빈 종이)
 INK_KEEP = 0.5        # (15차) 결과 잉크가 입력의 이 비율 미만으로 줄면 후처리를 되돌린다
@@ -111,6 +118,7 @@ class EnhanceInfo:
     rejected: bool = False             # (15차) 채택 전 점검에서 걸려 후처리를 되돌렸다
     ink_in: float = 0.0                # (15차) 입력 이진화의 잉크 비율
     ink_out: float = 0.0               # (15차) 결과 이진화의 잉크 비율
+    transfer_frac: float = 0.0         # (22차) 지우지 않고 반사율을 그대로 옮긴 면적 비율
     types: list = field(default_factory=list)       # 자동 진단한 열화 유형 (diagnose.py)
     scores: dict = field(default_factory=dict)      # 유형별 점수
     notes: list = field(default_factory=list)
@@ -140,6 +148,39 @@ def _stroke_scale(lum: np.ndarray, border: np.ndarray) -> tuple[float, float]:
     # 중앙값이 아니라 낮은 분위(15%)를 쓴다: 크기가 섞인 페이지에서 작은 글씨 쪽에 맞춰야
     # 작은 글씨가 뭉개지지 않는다. 큰 글씨만 있는 페이지에서도 커널이 지나치게 작아지지 않는다.
     return float(np.percentile(widths, 15)), float(np.percentile(heights, 15))
+
+
+def _transfer(r: np.ndarray, done: np.ndarray, keepout: np.ndarray, sw: float) -> tuple[np.ndarray, float]:
+    """(22차) 종이가 아닌 나머지를 옮겨 적는다. 반환: (h, w, 4) [옮길 색 3 + 옮길 곳 1], 옮긴 면적 비율.
+
+    D = 1 - (가장 어두운 채널의 반사율): 종이에서 벗어난 정도. D 가 TRANSFER_LO 아래면 종이, TRANSFER_HI 위면 반사율
+    그대로, 사이는 섞는다 (경계가 무른 면이 계단 없이 종이로 이어진다). 옮길 곳은 D > TRANSFER_LO 인 '옅은 색' 덩어리:
+    - 채널 차이 > TRANSFER_CHROMA 이고
+    - 가장 밝은 채널이 종이 수준(> 1 - TRANSFER_TOP): 옅은 색 잉크는 빛을 한두 채널만 빼므로 한 채널은 종이처럼
+      밝다. 남은 그림자·구김 음영은 모든 채널을 함께 어둡게 해서(푸른 그늘이라도) 이 조건을 넘지 못한다.
+    - 글자 주변 색수차 테두리처럼 가는 것은 열기로 떼어 낸다.
+    무채색 음영(구겨진 종이의 얼룩, 그늘)은 옮기지 않는다: 반사율만으로는 옅은 회색 면과 가를 수 없고, 옅은
+    회색 칸은 표 칸(cells.py)이 선 비로 따로 찾는다. 이미 글자·면으로 처리한 곳(done)과 배경 띠 근처(keepout)는
+    건드리지 않는다.
+    """
+    rc = np.clip(r, 0, 1)
+    D = 1 - rc.min(axis=2)
+    dev = (D > TRANSFER_LO) & ~keepout
+    tint = dev & ((rc.max(axis=2) - rc.min(axis=2)) > TRANSFER_CHROMA) & (rc.max(axis=2) > 1 - TRANSFER_TOP)
+    ko = _odd(max(5, 2.5 * sw))
+    where = cv2.morphologyEx(tint.astype(np.uint8), cv2.MORPH_OPEN,
+                             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ko, ko))) > 0
+    where &= ~done
+    return np.concatenate([_paper_white(r), where[..., None].astype(np.float32)], axis=2), float(where.mean())
+
+
+def _paper_white(r: np.ndarray) -> np.ndarray:
+    """(22차) 종이에 가까운 반사율만 흰색으로: 가장 어두운 채널이 TRANSFER_LO 보다 덜 벗어나면 1, TRANSFER_HI 보다 더
+    벗어나면 반사율 그대로, 사이는 섞는다. 채널을 같은 비율로 섞으므로 색조가 그대로 남는다."""
+    rc = np.clip(r, 0, 1)
+    D = 1 - rc.min(axis=2)
+    t = np.clip((D - TRANSFER_LO) / (TRANSFER_HI - TRANSFER_LO), 0, 1)[..., None]
+    return 1 - t * (1 - rc)
 
 
 def _unsharp(img: np.ndarray, L: int, sw: float, amount: float) -> np.ndarray:
@@ -608,7 +649,11 @@ def estimate_background(img: np.ndarray, kernel: float = BG_KERNEL, scale: float
     lab = cv2.cvtColor(bg, cv2.COLOR_BGR2LAB).astype(np.float32)
     bright = lab[..., 0] >= np.percentile(lab[..., 0], 50)
     ref = np.median(lab[bright], axis=0)
-    paper = (np.hypot(lab[..., 1] - ref[1], lab[..., 2] - ref[2]) < PAPER_AB).astype(np.float32)
+    ab = np.hypot(lab[..., 1] - ref[1], lab[..., 2] - ref[2])
+    # (22차) 옅은 색(메모지, 연한 하늘색 칸, 번진 형광펜)은 색도 거리가 22 보다 작아 조명으로 흡수되고 하얗게 지워졌다.
+    # 그림자와는 '어두워진 만큼에 비해 색이 얼마나 변했나' 로 가른다 (그림자: 크게 어두워지고 색은 조금).
+    dL = np.maximum(ref[0] - lab[..., 0], 0)
+    paper = ((ab < PAPER_AB) & ~(ab > np.maximum(PALE_AB, PALE_RATIO * dL))).astype(np.float32)
     # (9차) 검은 섬: 커널보다 큰 검은 도형(카탈로그의 카메라)은 닫힘으로 메워지지 않아 조명처럼 보인다.
     # 그림자와의 차이: 그림자는 화면 밖의 물체가 드리워 테두리에서 들어오고 반그림자로 윤곽이 무르다.
     # 테두리에 닿지 않고 윤곽이 날카로운 어두운 섬만 내용으로 보고, 그 자리의 조명은 주변 종이에서 채운다.
@@ -834,8 +879,14 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
             lvl = np.percentile(ri, 75, axis=0)
             # (11차) 칸 색은 경계로 찾은 면 색보다 옅게 나올 수 있다(표가 페이지 대부분이면 바탕 기준이
             # 밀린다). 둘 중 어두운 쪽이 칸의 음영이다: 회색 칸이 하얗게 날아가는 쪽은 택하지 않는다.
-            tone[m] = np.minimum(tone[m], col)
-            div[m] = np.maximum(np.minimum(lvl, col), 0.05)
+            # (22차) 칸 색도 같은 기준: 옅은 색 칸이 조명에 흡수되지 않게 되면(estimate_background) 면 색은 1 로,
+            # 선 비로 푼 칸 색은 실제보다 옅게 나올 수 있다. 칸 안 반사율 수준과 비교해 어두운 쪽을 다시 입힌다.
+            # 칸 안 조명이 고르지 않으면 75 분위는 밝은 쪽으로 밀리므로 칠할 색은 글자 아닌 픽셀의 중앙값으로 잰다.
+            lv = np.maximum(np.minimum(lvl, col), 0.05)
+            bright = ri[ri.min(axis=1) > 0.6]
+            med = np.median(bright, axis=0) if len(bright) > 20 else lvl
+            tone[m] = np.minimum(tone[m], np.clip(np.minimum(med, col), 0.05, 1.0))
+            div[m] = lv
             is_fill |= m
     info.fill_frac = float(is_fill.mean())
     r_raw = r
@@ -960,7 +1011,11 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     lo_l = np.minimum(rmin, hi - 0.2)[..., None]
     local = np.clip((r - lo_l) / (hi - lo_l), 0, 1)
     text = ~(thick | colorful) if remove_crease else np.ones((h, w), bool)
-    stretched = np.where(text[..., None], np.minimum(stretched, local), stretched)
+    # (22차) 색이 있는 남긴 내용은 늘이지 않고 옮겨 적는다. 흰 점이 FAINT(0.86)인 늘이기는 0.86 보다 밝은 채널을
+    # 모두 1로 잘라 옅은 색의 색조를 지웠다 (연분홍 칸 → 거의 흰색). 종이에 가까운 잡음만 희게 한다.
+    # 굵은 무채색 면은 종전대로 늘인다: 그대로 옮기면 남은 그림자·구김 음영이 회색 얼룩으로 남는다 (cv19_09).
+    stretched = np.where(text[..., None], np.minimum(stretched, local),
+                         np.where(colorful[..., None], _paper_white(r), stretched))
     # (14차) 옅은 글자(연한 인쇄 글자, 가는 색 글씨, 면 위 글자)는 획 중심 밝기가 0.65~0.85 에 머문다.
     # 종이 기준 FAINT(0.86)으로 늘이면 하얗게 클리핑되므로, 획 중심이 옅은 글자에만 '배경을 1에 둔 대비 곡선'을
     # 섞어 건다. 획 중심이 어두운 검은 글자는 지금 그대로라 가장자리가 두꺼워지지 않는다.
@@ -972,6 +1027,12 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     stretched = np.where((keep & text)[..., None], (1 - light) * stretched + light * curved, stretched)
     light_text = keep & text & (light[..., 0] > 0.5)   # (14차) 이진 스캔본에서도 옅은 글자는 글자다
     out = np.ones_like(r)
+    # (22차) 전사: 글자로 남기지 않은 화소라도 종이에서 벗어난 내용(옅은 색 면, 번진 형광펜, 아주 옅은 회색 칸)은
+    # 지우지 않고 그림자를 뺀 반사율을 그대로 옮긴다. 종이로 만드는 것은 종이뿐이다.
+    # 단, 가는 무채색 자국(구김, 접힌 선)과 잡음 수준의 차이는 지금처럼 흰색: 색이 있거나 굵은(면) 곳만 옮긴다.
+    if remove_crease:
+        transfer, info.transfer_frac = _transfer(r_raw, keep | is_fill, keepout, sw)
+        out = np.where(transfer[..., 3:] > 0, transfer[..., :3], out)
     out[keep] = stretched[keep]
     out = np.where(is_fill[..., None], out * tone, out)   # 면 색을 다시 입힌다
     out = (out * 255).astype(np.uint8)
