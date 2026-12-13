@@ -19,6 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.codyssey.docscan.Geo
 import com.codyssey.docscan.MatIO
+import com.codyssey.docscan.Multi
 import com.codyssey.docscan.Native
 import com.codyssey.docscan.Orientation
 import com.codyssey.docscan.P
@@ -32,7 +33,9 @@ import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
+import org.opencv.core.Point
 import org.opencv.core.Rect
+import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import java.io.File
@@ -344,7 +347,7 @@ class MainActivity : Activity() {
             // 시스템 카메라 앱으로 찍으면 앞뒤 프레임이 없다: '한 장 더' 에서는 결과를 덮어쓰지 않고 돌아간다
             REQ_CAPTURE -> if (addingShot) { addingShot = false; showResultScreen(); toast(getString(R.string.need_frames)) }
                            else if (captureFile.length() > 0) process(CacheProvider.uriFor(captureFile), null)
-            REQ_PICK -> data?.data?.let { process(it, null) }
+            REQ_PICK -> data?.data?.let { pickPanel(it) }
         }
     }
 
@@ -531,15 +534,62 @@ class MainActivity : Activity() {
         } catch (e: Throwable) { null }
     }
 
-    private fun process(uri: Uri, b: CameraController.Burst?) {
+    /**
+     * (23차 이식) 갤러리 사진이 여러 사진을 이어 붙인 콜라주이면 이음선으로 패널을 나누고 (Multi.splitPanels, Python
+     * docscan/multi.split_panels 와 같은 규칙·같은 결과) 어느 패널을 스캔할지 고르게 한다. 한 장이면 바로 스캔한다.
+     */
+    private fun pickPanel(uri: Uri) {
+        if (!cvReady) { showError("OpenCV 가 없어 처리할 수 없습니다."); return }
+        showResultScreen()
+        resultView.setImageBitmap(null)
+        busy(getString(R.string.working))
+        bg({
+            val bmp = ImageIO.load(this, uri)
+            val m = ImageIO.toMat(bmp)
+            val boxes = try { Multi.splitPanels(m) } catch (e: Throwable) { emptyList() }
+            Triple(bmp, m, boxes)
+        }) { r, e ->
+            if (r == null) { busy(null); showError("사진을 열지 못했습니다.\n\n${e?.message}"); return@bg }
+            val (bmp, m, boxes) = r
+            if (boxes.size <= 1) { process(uri, null, Pair(bmp, m)); return@bg }
+            busy(null)
+            // 번호를 붙인 미리보기: 패널마다 테두리와 번호를 그린다
+            val (sm, k) = Pre.resizeMax(m, 1200)
+            val thick = max(2, (4 * k).toInt())
+            boxes.forEachIndexed { i, bx ->
+                val p0 = Point(bx.x0 * k + thick, bx.y0 * k + thick); val p1 = Point(bx.x1 * k - thick, bx.y1 * k - thick)
+                Imgproc.rectangle(sm, p0, p1, Scalar(0.0, 120.0, 255.0, 255.0), thick)
+                val t = Point(p0.x + 6 * thick, p0.y + 22 * thick)
+                Imgproc.putText(sm, "${i + 1}", t, Imgproc.FONT_HERSHEY_SIMPLEX, 1.6 * thick / 2.5, Scalar(255.0, 255.0, 255.0, 255.0), thick * 3)
+                Imgproc.putText(sm, "${i + 1}", t, Imgproc.FONT_HERSHEY_SIMPLEX, 1.6 * thick / 2.5, Scalar(0.0, 120.0, 255.0, 255.0), thick)
+            }
+            val pv = ImageView(this).apply { setImageBitmap(ImageIO.toBitmap(sm)); adjustViewBounds = true }
+            sm.release()
+            val names = boxes.mapIndexed { i, bx -> "패널 ${i + 1}  (${bx.x1 - bx.x0}×${bx.y1 - bx.y0})" }.toTypedArray()
+            AlertDialog.Builder(this).setTitle("사진 ${boxes.size}장을 이어 붙인 콜라주입니다 — 스캔할 패널을 고르세요")
+                .setView(pv)
+                .setItems(names) { _, i ->
+                    val bx = boxes[i]
+                    val sub = m.submat(bx.y0, bx.y1, bx.x0, bx.x1).clone()
+                    val sb = Bitmap.createBitmap(bmp, bx.x0, bx.y0, bx.x1 - bx.x0, bx.y1 - bx.y0)
+                    m.release()
+                    process(uri, null, Pair(sb, sub))
+                }
+                .setNegativeButton("전체 그대로") { _, _ -> process(uri, null, Pair(bmp, m)) }
+                .setOnCancelListener { m.release(); showCamera() }
+                .show()
+        }
+    }
+
+    private fun process(uri: Uri, b: CameraController.Burst?, pre: Pair<Bitmap, Mat>? = null) {
         if (!cvReady) { showError("OpenCV 가 없어 처리할 수 없습니다."); return }
         burst = b
         showResultScreen()
         resultView.setImageBitmap(null)
         busy(getString(R.string.working))
         bg({
-            val bmp = ImageIO.load(this, uri)
-            var m = ImageIO.toMat(bmp)
+            val bmp = pre?.first ?: ImageIO.load(this, uri)
+            var m = pre?.second ?: ImageIO.toMat(bmp)
             // (15차) 회전 추정: 문서가 항상 정방향이 되게 한다. 검출 전에 돌려 모든 레벨이 같은 방향에서 계산된다.
             stage("회전 추정")
             val rot = try { Orientation.estimate(Pre.scanBinarize(Pre.resizeMax(m, 900).first)) } catch (e: Throwable) { 0 }

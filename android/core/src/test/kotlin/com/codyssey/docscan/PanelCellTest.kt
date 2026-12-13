@@ -1,0 +1,78 @@
+package com.codyssey.docscan
+
+import org.opencv.core.Core
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.MatOfDouble
+import org.opencv.core.Point
+import org.opencv.core.Scalar
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
+import kotlin.math.abs
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** (22·23차 이식) 콜라주 패널 분할(Multi.kt)과 표 칸 음영(Cells.kt). Python tests/test_core.py 의 같은 이름 테스트와 같은 장면. */
+class PanelCellTest {
+    @BeforeTest fun load() { nu.pattern.OpenCV.loadLocally() }
+
+    private fun noise(h: Int, w: Int, lo: Double, hi: Double, seed: Long): Mat {
+        val m = Mat(h, w, CvType.CV_8UC3)
+        Core.setRNGSeed(seed.toInt())
+        Core.randu(m, lo, hi)
+        Imgproc.GaussianBlur(m, m, Size(9.0, 9.0), 0.0)
+        return m
+    }
+
+    @Test fun splitsCollageSeamButNotTableLine() {
+        val img = Mat(); Core.hconcat(listOf(noise(400, 300, 60.0, 120.0, 1), noise(400, 300, 140.0, 220.0, 2)), img)
+        val boxes = Multi.splitPanels(img)
+        assertEquals(2, boxes.size)
+        assertTrue(abs(boxes[0].x1 - 300) <= 1, "seam at ${boxes[0].x1}")
+        assertEquals(0, boxes[0].x0)                            // 흐린 사진 열은 여백이 아니다 (밝기 극단이 아님)
+        val page = Mat(700, 500, CvType.CV_8UC3, Scalar(235.0, 235.0, 235.0))
+        for (y in 60 until 640 step 40) Imgproc.putText(page, "scan text line", Point(40.0, y.toDouble()), 0, 0.8, Scalar(20.0, 20.0, 20.0), 2)
+        Imgproc.line(page, Point(250.0, 0.0), Point(250.0, 699.0), Scalar(0.0, 0.0, 0.0), 2)
+        assertEquals(1, Multi.splitPanels(page).size)
+    }
+
+    @Test fun trimsWhiteGutterBetweenPhotos() {
+        // (23차) 사진 사이 10px 흰 여백: 이음선이 여백 한쪽에 잡혀도 패널에 여백이 남지 않아야 한다
+        val gut = Mat(400, 10, CvType.CV_8UC3, Scalar(250.0, 250.0, 250.0))
+        val img = Mat(); Core.hconcat(listOf(noise(400, 300, 60.0, 120.0, 3), gut, noise(400, 300, 140.0, 200.0, 4)), img)
+        val boxes = Multi.splitPanels(img)
+        assertEquals(2, boxes.size)
+        for (b in boxes) {
+            val sub = img.submat(b.y0, b.y1, b.x0, b.x1)
+            for (x in intArrayOf(0, sub.cols() - 1)) {
+                val mean = MatOfDouble(); val sd = MatOfDouble()
+                val g = Mat(); Imgproc.cvtColor(sub.col(x), g, Imgproc.COLOR_BGR2GRAY)
+                Core.meanStdDev(g, mean, sd)
+                assertTrue(!(sd.toArray()[0] < 6 && mean.toArray()[0] > 225), "gutter column left in panel $b")
+            }
+        }
+    }
+
+    @Test fun tableCellsFindFaintCellUnderShadow() {
+        // Python test_table_cells_recover_faint_cell_under_shadow: 옅은 회색 칸(반사율 0.93), 오른쪽으로 어두워지는 조명
+        val h = 1400; val w = 1000
+        val img = Mat(h, w, CvType.CV_8UC3, Scalar(245.0, 245.0, 245.0))
+        Imgproc.rectangle(img, Point(100.0, 400.0), Point(399.0, 519.0), Scalar(228.0, 228.0, 228.0), -1)
+        for (y in intArrayOf(400, 520, 640)) Imgproc.line(img, Point(100.0, y.toDouble()), Point(900.0, y.toDouble()), Scalar(30.0, 30.0, 30.0), 2)
+        for (x in intArrayOf(100, 400, 900)) Imgproc.line(img, Point(x.toDouble(), 400.0), Point(x.toDouble(), 640.0), Scalar(30.0, 30.0, 30.0), 2)
+        val px = MatIO.bytes(img)
+        for (y in 0 until h) for (x in 0 until w) {
+            val gain = 1 - 0.4 / (1 + kotlin.math.exp(-(x - 500) / 120.0))
+            for (c in 0 until 3) { val i = 3 * (y * w + x) + c; px[i] = (px[i].u() * gain).toInt().coerceIn(0, 255).toByte() }
+        }
+        val res = Cells.tableCells(MatIO.u8(px, h, w, 3))
+        val l = res.labels[460 * w + 250]
+        assertTrue(l > 0, "faint cell not found")
+        val col = res.colors[l - 1]
+        assertTrue(col.average() in 0.88..0.98, "cell colour ${col.toList()}")
+        val wl = res.labels[580 * w + 700]
+        assertTrue(wl == 0 || res.colors[wl - 1].average() > 0.98)   // 흰 칸은 칠하지 않는다
+    }
+}

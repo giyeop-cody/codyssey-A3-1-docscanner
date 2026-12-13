@@ -80,6 +80,7 @@ object Enhance {
         var inkIn = 0.0               // (15차) 입력 이진화의 잉크 비율
         var inkOut = 0.0              // (15차) 결과 이진화의 잉크 비율
         var transferFrac = 0.0        // (22차) 옮겨 적은(전사한) 옅은 색 면적 비율
+        var cells = 0                 // (22차) 표 칸 음영으로 살린 칸 수 (Cells.kt)
         val notes = ArrayList<String>()
     }
 
@@ -396,6 +397,35 @@ object Enhance {
                 }
             }
         }
+        // (22차 이식) 표 칸의 옅은 음영 (Cells.kt = cells.py): 선 양쪽 밝기 비로 푼 칸 반사율. 경계로 찾은 면보다 우선한다.
+        // 조명 추정이 넓은 옅은 칸(0.95 회색, 큰 연파랑 면)을 조명으로 삼켜 하얗게 지웠다.
+        val div = FloatArray(n * 3) { tone[it].u() / 255f }
+        val cells = try { Cells.tableCells(img) } catch (e: Exception) { null }
+        info.cells = cells?.cells ?: 0
+        val members = if (cells == null) emptyList() else List(cells.colors.size) { ArrayList<Int>() }
+        if (cells != null) for (i in 0 until n) {
+            val l = cells.labels[i]
+            if (l > 0 && border[i].toInt() == 0) members[l - 1].add(i)
+        }
+        if (cells != null) for ((ci, col) in cells.colors.withIndex()) {
+            val idxs = members[ci]
+            if (idxs.isEmpty()) continue
+            // 조명이 칸 음영을 이미 흡수했을 수 있다: 칸 안 '글자 아닌' 픽셀의 r 수준(75 분위)으로 나눈다
+            val lvl = DoubleArray(3) { c -> Stats.percentile(FloatArray(idxs.size) { r[3 * idxs[it] + c] }, 75.0) }
+            // 칠할 색은 글자 아닌 픽셀의 중앙값 (칸 안 조명이 고르지 않으면 75 분위가 밝은 쪽으로 밀린다)
+            val bright = idxs.filter { min(r[3 * it], min(r[3 * it + 1], r[3 * it + 2])) > 0.6f }
+            val med = if (bright.size > 20) DoubleArray(3) { c -> Stats.median(FloatArray(bright.size) { r[3 * bright[it] + c] }) } else lvl
+            for (c in 0 until 3) {
+                val lv = max(min(lvl[c], col[c].toDouble()), 0.05).toFloat()
+                val tc = min(med[c], col[c].toDouble()).coerceIn(0.05, 1.0)
+                for (i in idxs) {
+                    val t8 = min(tone[3 * i + c].u(), (tc * 255).roundToInt())
+                    tone[3 * i + c] = t8.toByte()
+                    div[3 * i + c] = lv
+                }
+            }
+            for (i in idxs) isFill[i] = true
+        }
         var fillCnt = 0
         for (i in 0 until n) if (isFill[i]) fillCnt++
         info.fillFrac = fillCnt.toDouble() / n
@@ -405,7 +435,7 @@ object Enhance {
                 0.299f * r[3 * it + 2].coerceIn(0f, 1f)
         }
         val r0 = r
-        r = FloatArray(n * 3) { if (isFill[it / 3]) r0[it] / max(tone[it].u() / 255f, 0.05f) else r0[it] }
+        r = FloatArray(n * 3) { if (isFill[it / 3]) r0[it] / max(div[it], 0.05f) else r0[it] }
         r = FloatArray(n * 3) { r[it].coerceIn(0f, 1.2f) }
         // (12차) 흐림 진단: 가장자리 기울기 / 대비가 작으면 글자 획이 넓게 번려 있다.
         val dm = ByteArray(n) { if (border[it].toInt() == 0) 1 else 0 }
