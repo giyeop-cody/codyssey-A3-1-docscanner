@@ -223,11 +223,14 @@ OUTLINE_PADDED = True     # (11차) 여백을 두고 펴고 종이 외곽으로 
 
 
 INNER_SIDE = 0.7   # (23차) 화면을 채운 종이: 화면 안쪽 변마다 이 비율 이상이 경계(엣지) 위에 있어야 한다
+INNER_REACH = 0.15  # (23차) 그리고 꼭짓점이 화면 밖으로 긴 변의 이 비율 넘게 나가지 않아야 한다
+                    #        (DocUNet 10_1: 물병 위 종이 대신 탁자 전체가 화면 높이의 33% 밖까지 뻗은 사각형으로 통과했다)
 
 
 def _inner_sides_ok(small_bgr: np.ndarray, quad, tol: float = 3.0, margin: int = 4) -> tuple[bool, list]:
     """(23차) 사각형의 변 중 화면 안쪽에 놓인 변(표본의 절반 이상이 화면 안, 테두리에서 margin 넘게 떨어짐)만
-    경계 지지율을 잰다. 안쪽 변이 하나 이상이고 모두 INNER_SIDE 이상이며 안이 종이 색이면 통과."""
+    경계 지지율을 잰다. 안쪽 변이 하나 이상이고 모두 INNER_SIDE 이상이며, 꼭짓점이 화면 밖으로 INNER_REACH 넘게
+    나가지 않고, 안이 종이 색이면 통과. 반환 목록의 마지막 값은 화면 밖으로 나간 정도."""
     h, w = small_bgr.shape[:2]
     ref = detect.reference_edges(to_gray(small_bgr))
     dist = cv2.distanceTransform(255 - ref, cv2.DIST_L2, 3)
@@ -241,8 +244,11 @@ def _inner_sides_ok(small_bgr: np.ndarray, quad, tol: float = 3.0, margin: int =
             continue   # 화면 테두리를 따라가거나 화면 밖으로 나간 변
         p = pts[inside].round().astype(int)
         sups.append(round(float((dist[p[:, 1], p[:, 0]] <= tol).mean()), 3))
-    ok = bool(sups) and min(sups) >= INNER_SIDE and paper_fill(small_bgr, q) >= PAPER_MIN_FILL
-    return ok, sups
+    reach = max(float(np.max(-q[:, 0])), float(np.max(q[:, 0] - (w - 1))),
+                float(np.max(-q[:, 1])), float(np.max(q[:, 1] - (h - 1))), 0.0) / max(h, w)
+    ok = bool(sups) and min(sups) >= INNER_SIDE and reach <= INNER_REACH and \
+        paper_fill(small_bgr, q) >= PAPER_MIN_FILL
+    return ok, sups + [round(reach, 3)]
 
 
 def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, high: int = 150,
