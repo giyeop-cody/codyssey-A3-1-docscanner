@@ -89,8 +89,11 @@ PALE_RATIO = 0.35    #        어두워진 정도(ΔL)의 이 배보다 크면 �
                      #        변한다(실사진 손 그림자·깊은 그림자에서 한 픽셀도 걸리지 않음), 옅은 색은 조금 어두워지고 색이 변한다
 TRANSFER_LO = 0.03   # (22차) 전사: 종이에서 가장 어두운 채널이 이보다 덜 벗어나면 종이(흰색)
 TRANSFER_HI = 0.08   #        이보다 더 벗어나면 보정된 반사율을 그대로 옮긴다 (사이는 부드럽게 섞는다)
-TRANSFER_CHROMA = 0.04
-TRANSFER_TOP = 0.06  # (22차) 반사율 채널 차이가 이보다 크면 색이 있는 내용 (무채색 구김·그림자 잔여와 가른다)
+TRANSFER_CHROMA = 0.04  # (22차) 반사율 채널 차이가 이보다 크면 색이 있는 내용
+TRANSFER_TOP = 0.06  #        가장 밝은 채널이 1 - 이 값보다 밝아야 옅은 색 (무채색 구김·그림자 잔여는 모든 채널이 어둡다)
+RESID_GRID = 12      # (23차) 보정 잔여 점검 그리드: 긴 변을 이 수의 칸으로 나눈다
+RESID_DEV = 0.04     #        칸의 조명 차이 bg/shade 중앙값이 1 에서 이만큼 벗어나고 면 색으로 설명되지 않으면 잔여 칸
+RESID_SPREAD = 0.06  #        이어진 잔여 칸들의 값 범위가 이보다 크면 조명(그림자) 잔여, 작으면 고른 면이라 남긴다
 PAPER_MIN = 0.3       # (9차) 종이 마스크가 펴진 영상의 이 비율 미만이면 믿지 않는다
 INK_MIN = 0.005       # (15차) 입력 잉크가 이 비율 미만이면 글자 보존 점검을 하지 않는다 (거의 빈 종이)
 INK_KEEP = 0.5        # (15차) 결과 잉크가 입력의 이 비율 미만으로 줄면 후처리를 되돌린다
@@ -119,6 +122,7 @@ class EnhanceInfo:
     ink_in: float = 0.0                # (15차) 입력 이진화의 잉크 비율
     ink_out: float = 0.0               # (15차) 결과 이진화의 잉크 비율
     transfer_frac: float = 0.0         # (22차) 지우지 않고 반사율을 그대로 옮긴 면적 비율
+    residual_cells: int = 0            # (23차) 보정 잔여(면 분리가 만든 그림자 잔여)로 고친 그리드 칸 수
     types: list = field(default_factory=list)       # 자동 진단한 열화 유형 (diagnose.py)
     scores: dict = field(default_factory=dict)      # 유형별 점수
     notes: list = field(default_factory=list)
@@ -629,10 +633,11 @@ def dark_islands(bg: np.ndarray, small: np.ndarray) -> np.ndarray:
 
 
 def estimate_background(img: np.ndarray, kernel: float = BG_KERNEL, scale: float = 0.25,
-                        fills: bool = True) -> tuple[np.ndarray, np.ndarray]:
+                        fills: bool = True, grid_out: list | None = None) -> tuple[np.ndarray, np.ndarray]:
     """채널마다 '글자 없는 종이 밝기' bg, 거기서 칠해진 면을 뺀 조명 shade, 면 색 tone (종이 = 1) 을 원래 크기로 돌려준다.
 
     fills=False 면 shade = bg (칠해진 면도 조명으로 보고 지운다, 7차 첫 버전).
+    grid_out: 리스트를 주면 보정 잔여 칸 지도(residual_grid)를 덧붙인다.
     """
     h, w = img.shape[:2]
     small = cv2.resize(img, (max(8, int(w * scale)), max(8, int(h * scale))), interpolation=cv2.INTER_AREA)
@@ -673,10 +678,56 @@ def estimate_background(img: np.ndarray, kernel: float = BG_KERNEL, scale: float
         keep = cv2.dilate((tone.min(axis=2) < 1).astype(np.uint8), np.ones((7, 7), np.uint8))
         shade, (vx, vy) = separate_fills(bg, fine, k, (vx & keep, vy & keep), region=keep)
         tone = fill_layer(fine, shade, vx | vy, bg, known=(tone.min(axis=2) < 1).astype(np.uint8))
+        shade, cmap = residual_grid(bg, shade, tone)
+        if grid_out is not None:
+            grid_out.append(cmap)
     else:
         shade, tone = bg.astype(np.float32), np.ones(bg.shape, np.float32)
     up = lambda x: cv2.resize(x, (w, h), interpolation=cv2.INTER_LINEAR)
     return up(bg), up(shade), up(tone)
+
+
+def residual_grid(bg: np.ndarray, shade: np.ndarray, tone: np.ndarray,
+                  grid: int = RESID_GRID) -> tuple[np.ndarray, np.ndarray]:
+    """(23차) 보정 후 남은 부분을 그리드로 찾아 고친다. 반환: (고친 shade, 칸 지도 (gh, gw): 0 정상 / 1 잔여 / 2 고른 면).
+
+    면 분리(separate_fills)는 bg 의 계단 중 '면의 경계'를 지우고 다시 적분한다. 강한 그림자의 날카로운 경계를 면의
+    경계로 잘못 지우면 그림자 쪽 조명이 들어 올려지는데(shade > bg), 면 색(tone)은 붙지 않아 그 자리 반사율이 0.7~0.9 로
+    남는다 (cv19_09: 페이지 왼쪽 위 쐐기에만). 이런 잔여는 페이지 전체가 아니라 일부에만 생기므로 칸마다 따진다.
+      - 칸의 q = bg/shade 중앙값 (면 색이 붙은 화소는 뺀다). q 가 1 에서 RESID_DEV 넘게 벗어나면 '면 분리가 조명을
+        바꿨는데 면 색으로 설명되지 않는' 칸이다.
+      - 이어진 잔여 칸 덩어리의 q 범위가 RESID_SPREAD 보다 크면 조명 잔여다: 적분이 만든 기울기가 남는다.
+        인쇄된 면은 한 색이라 q 가 고르다 — 이런 덩어리는 내용으로 보고 그대로 둔다.
+    조명 잔여 칸(과 이웃 한 칸, 부드럽게)은 면 분리 전의 bg 를 조명으로 쓴다. bg 는 그림자 경계를 그대로 따른다.
+    면 색(tone)이 붙은 화소는 건드리지 않는다: 그림자 속의 진짜 칠한 면은 면 분리 조명으로 나눠야 색이 남는다.
+    잔여 칸 안의 표 칸은 그림자를 뺀 영상에서 다시 찾는다 (enhance 의 table_cells).
+    """
+    h, w = bg.shape[:2]
+    s = max(4, int(np.ceil(max(h, w) / grid)))
+    gh, gw = -(-h // s), -(-w // s)
+    q = (bg.astype(np.float32) / np.maximum(shade, 1.0)).mean(axis=2)
+    filled = tone.min(axis=2) < 1 - TONE_MIN / 2
+    qm = np.ones((gh, gw), np.float32)
+    for i in range(gh):
+        for j in range(gw):
+            sl = (slice(i * s, (i + 1) * s), slice(j * s, (j + 1) * s))
+            free = ~filled[sl]
+            if free.mean() > 0.5:
+                qm[i, j] = float(np.median(q[sl][free]))
+    dev = (np.abs(qm - 1) > RESID_DEV).astype(np.uint8)
+    cmap = np.zeros((gh, gw), np.uint8)
+    n, cc = cv2.connectedComponents(dev, connectivity=8)
+    for k in range(1, n):
+        comp = cc == k
+        cmap[comp] = 1 if float(qm[comp].max() - qm[comp].min()) > RESID_SPREAD else 2
+    resid = (cmap == 1).astype(np.uint8)
+    if not resid.any():
+        return shade, cmap
+    resid = cv2.dilate(resid, np.ones((3, 3), np.uint8))
+    m = cv2.resize(resid.astype(np.float32), (gw * s, gh * s), interpolation=cv2.INTER_NEAREST)[:h, :w]
+    m = cv2.GaussianBlur(m, (0, 0), s / 2)
+    m = np.where(filled, 0, m)[..., None]   # 면 색이 붙은 화소는 면 분리 조명을 그대로 쓴다 (그림자 속 하늘색 머리줄)
+    return shade * (1 - m) + bg.astype(np.float32) * m, cmap
 
 
 def border_background(bg: np.ndarray, dist: float = BG_DIST, band: float = BG_BAND) -> np.ndarray:
@@ -835,7 +886,9 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         info.graphic = graphic_fraction(img, paper_mask)
         if info.graphic > GRAPHIC_FRAC:
             return _enhance_graphic(img, paper_mask, crop, remove_border, sharpen, info)
-    bg, shade, tone = estimate_background(img, fills=keep_fills)
+    grid = []
+    bg, shade, tone = estimate_background(img, fills=keep_fills, grid_out=grid)
+    info.residual_cells = int((grid[0] == 1).sum()) if grid else 0
     if not remove_border:
         border = np.zeros((h, w), np.uint8)
     elif paper_mask is not None:
@@ -869,6 +922,18 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         # 표 칸의 옅은 음영 (cells.py): 선 양쪽 밝기 비로 푼 칸 반사율. 경계로 찾은 면보다 우선한다.
         from .cells import table_cells
         cl, ccol, cinfo = table_cells(img)
+        if info.residual_cells:
+            # (23차) 그림자가 표를 가로지르면 선을 따라 잰 밝기 비가 고르지 않아 칸이 버려진다 (cv19_09 의 회색 머리줄).
+            # 잔여를 고친 페이지에서는 그림자를 뺀 영상으로 한 번 더 찾고, 아직 칸이 아닌 곳의 칸만 보탠다.
+            rimg = np.clip(img / np.maximum(shade, 1.0) * 235, 0, 255).astype(np.uint8)
+            cl2, ccol2, _ = table_cells(rimg)
+            ccol = list(ccol)
+            for i2, col2 in enumerate(ccol2, 1):
+                m2 = cl2 == i2
+                if (cl[m2] > 0).mean() < 0.5:
+                    ccol.append(col2)
+                    cl = np.where(m2 & (cl == 0), len(ccol), cl)
+            cinfo = {"cells": len(ccol)}
         info.cells = int(cinfo.get("cells", 0))
         for i, col in enumerate(ccol, 1):
             m = (cl == i) & (border == 0)

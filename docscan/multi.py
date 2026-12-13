@@ -17,6 +17,10 @@ import numpy as np
 SEAM = 0.9          # sharp, cross 문턱
 SEAM_SHARP = 0.93   # sharp 문턱 (꽉 찬 표 선은 0.91 까지 나왔다: cv19_17. cross 가 한 번 더 거른다)
 MIN_PANEL = 0.15    # 패널 한 변의 최소 길이 (나눌 축 길이 비율)
+GUTTER_STD = 6.0    # (23차) 패널 가장자리의 여백 줄: 줄을 따라 밝기 표준편차가 이보다 작은 행·열
+GUTTER_MAX = 0.06   #        걷어낼 여백의 최대 폭 (패널 변 길이 비율)
+GUTTER_LUM = (30, 225)  #     여백은 흰색(평균 > 225) 이나 검은색(< 30) 이다. 흐린 사진의 열도 표준편차는 2 안팎이라
+                        #     고르기만으로는 가를 수 없다 (tests: 흐린 잡음 두 장의 콜라주)
 
 
 def _seams(g: np.ndarray) -> list[int]:
@@ -49,8 +53,40 @@ def split_panels(image_bgr: np.ndarray) -> list[tuple[int, int, int, int]]:
     for x0, x1 in zip(xs[:-1], xs[1:]):
         strip = g[:, x0:x1]
         ys = [0] + [y + 1 for y in _seams(strip.T)] + [h]
-        boxes += [(x0, y0, x1, y1) for y0, y1 in zip(ys[:-1], ys[1:])]
+        boxes += [_trim_gutter(g, (x0, y0, x1, y1)) for y0, y1 in zip(ys[:-1], ys[1:])]
     return boxes
+
+
+def _trim_gutter(g: np.ndarray, box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """(23차) 콜라주 사진 사이의 흰(또는 검은) 여백 줄을 패널에서 걷어낸다.
+
+    이음선은 여백과 사진의 경계가 아니라 여백 한가운데나 다른 사진과의 경계에 잡힌다. 그러면 패널 가장자리에 약 10px 의
+    고른 흰 띠가 남는데, 흰 종이와 이어져 보여 (1) 사진의 테두리가 종이 변으로 잡히거나(cv19_20 의 3번: 수료증 대신 사진 틀),
+    (2) 종이 영역이 여백을 타고 패널 전체로 번진다(7, 8번). 줄 전체가 고른 행·열(표준편차 < GUTTER_STD)을 가장자리에서부터
+    GUTTER_MAX 까지만 걷는다 (흰색·검은색 줄만). 사진 안의 행·열은 배경·종이 경계·글자가 섞여 이렇게 고르지 않다.
+    """
+    x0, y0, x1, y1 = box
+    p = g[y0:y1, x0:x1]
+    h, w = p.shape
+    lo, hi = GUTTER_LUM
+    cm, rm = p.mean(axis=0), p.mean(axis=1)
+    col = (p.std(axis=0) < GUTTER_STD) & ((cm > hi) | (cm < lo))
+    row = (p.std(axis=1) < GUTTER_STD) & ((rm > hi) | (rm < lo))
+
+    def run(flags, n):
+        # 이음선 칸(1~2px, 옆 사진의 끝)이 여백 앞에 붙어 있을 수 있다: 그만큼은 건너뛰고 고른 줄의 연속을 센다
+        lim = min(len(flags), int(GUTTER_MAX * n))
+        for s0 in range(3):
+            k = s0
+            while k < lim and flags[k]:
+                k += 1
+            if k - s0 >= 3:
+                return k
+        return 0
+
+    l, r = run(col, w), run(col[::-1], w)
+    t, b = run(row, h), run(row[::-1], h)
+    return (x0 + l, y0 + t, x1 - r, y1 - b)
 
 
 def scan_panels(image_bgr: np.ndarray, level: int = 3, **kw):

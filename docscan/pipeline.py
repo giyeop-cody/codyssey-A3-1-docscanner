@@ -222,6 +222,29 @@ OUTLINE_LINES = True      # (11차) 곡면 맞춤에 종이 위/아래 외곽선
 OUTLINE_PADDED = True     # (11차) 여백을 두고 펴고 종이 외곽으로 자른다
 
 
+INNER_SIDE = 0.7   # (23차) 화면을 채운 종이: 화면 안쪽 변마다 이 비율 이상이 경계(엣지) 위에 있어야 한다
+
+
+def _inner_sides_ok(small_bgr: np.ndarray, quad, tol: float = 3.0, margin: int = 4) -> tuple[bool, list]:
+    """(23차) 사각형의 변 중 화면 안쪽에 놓인 변(표본의 절반 이상이 화면 안, 테두리에서 margin 넘게 떨어짐)만
+    경계 지지율을 잰다. 안쪽 변이 하나 이상이고 모두 INNER_SIDE 이상이며 안이 종이 색이면 통과."""
+    h, w = small_bgr.shape[:2]
+    ref = detect.reference_edges(to_gray(small_bgr))
+    dist = cv2.distanceTransform(255 - ref, cv2.DIST_L2, 3)
+    q = order_points(np.asarray(quad, np.float32))
+    sups = []
+    for i in range(4):
+        a, b = q[i], q[(i + 1) % 4]
+        pts = detect._side_samples(a, b, 2.0)
+        inside = (pts[:, 0] >= margin) & (pts[:, 0] < w - margin) & (pts[:, 1] >= margin) & (pts[:, 1] < h - margin)
+        if inside.mean() < 0.5:
+            continue   # 화면 테두리를 따라가거나 화면 밖으로 나간 변
+        p = pts[inside].round().astype(int)
+        sups.append(round(float((dist[p[:, 1], p[:, 0]] <= tol).mean()), 3))
+    ok = bool(sups) and min(sups) >= INNER_SIDE and paper_fill(small_bgr, q) >= PAPER_MIN_FILL
+    return ok, sups
+
+
 def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, high: int = 150,
          aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES,
          enhance_output: bool = True) -> ScanResult:
@@ -246,6 +269,15 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
             quad_s = q2
             steps["paper_mask"] = (bm * 255).astype(np.uint8)
             res.stage = stage + "+expand"
+            # (23차) 화면을 채운 종이 (cv19_20 콜라주 8번: 종이 아래·오른쪽이 사진 밖): 관문 품질은 네 변의 경계 증거를
+            # 재는데, 화면 테두리에 걸친 변에는 경계가 있을 수 없어 품질이 낮다. 화면 안쪽의 변만 다시 잰다.
+            if not res.valid and res.reason == "below_gate" and \
+                    (res.expand_info.get("shape") or {}).get("type") == "fills_frame":
+                ok, sup_in = _inner_sides_ok(small, quad_s)
+                res.expand_info["inner_sides"] = sup_in
+                if ok:
+                    res.valid, res.reason = True, "fills_frame_sides"
+                    res.stage = res.stage.replace("(below_gate)", "")
     quad = order_points(quad_s / s)
     if level >= 1:
         # 원본 해상도에서 변을 다시 맞춘다 (화면 밖 꼭짓점은 변 각도 오차에 민감하다).
