@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from .geometry import order_points, polygon_area, validate_quad
+from .geometry import is_convex, order_points, polygon_area, validate_quad
 from .preprocess import flatten_adaptive, flatten_divide, gaussian_blur, odd, to_gray
 
 GATE_QUALITY = 0.75   # (support + contrast)/2 의 게이트
@@ -39,6 +39,7 @@ class Candidate:
     fill: float = -1.0            # 사각형 안쪽이 종이 색인 비율 (pipeline 이 채운다, -1 = 미계산)
     score: float = 0.0
     extra: dict = field(default_factory=dict)
+    partial: bool = False     # (20차) 한 변은 대칭으로 채웠다 — 품질은 관측된 세 변만으로 잰다
 
     @property
     def quality(self) -> float:
@@ -183,15 +184,90 @@ class QuadScorer:
             per.append(float((dd > thr).mean()))
         return self._combine(per)
 
+    def support_sides(self, quad, tol: float = 3.0, step: float = 3.0):
+        """변별 지지율 (4개). 화면 밖으로 나가 판정 불가인 변은 None."""
+        q = np.asarray(quad, np.float64)
+        out = []
+        for i in range(4):
+            pts = _side_samples(q[i], q[(i + 1) % 4], step)
+            ok = self._inside(pts)
+            if ok.sum() < 0.3 * len(pts):
+                out.append(None)
+                continue
+            p = np.round(pts[ok]).astype(int)
+            out.append(float((self.dist[p[:, 1], p[:, 0]] <= tol).mean()))
+        return out
+
     def evaluate(self, c: Candidate, min_area: float | None = None) -> Candidate:
         if min_area is None:
             min_area = self.min_area
         c.valid, c.reason = validate_quad(c.quad, (self.h, self.w), min_area=min_area)
         c.area_ratio = polygon_area(c.quad) / float(self.h * self.w)
         if c.valid:
-            c.support = self.support(c.quad)
-            c.contrast = self.contrast(c.quad)
+            if c.partial:
+                # 대칭으로 채운 변은 엣지가 없는 게 정상이다 — 관측된 세 변만으로 잰다.
+                sides = self.support_sides(c.quad)
+                keep = [v for v in sides if v is not None]
+                c.support = self._combine(keep) if len(keep) >= 3 else 0.0
+                c.contrast = self.contrast_partial(c.quad, sides)
+            else:
+                c.support = self.support(c.quad)
+                c.contrast = self.contrast(c.quad)
         return c
+
+    def contrast_partial(self, quad, sides, off: float = 6.0, step: float = 4.0, thr: float = 8.0):
+        """지지율이 없는 변(가려진 변) 을 빼고 안팎 색 대비를 잰다."""
+        q = np.asarray(quad, np.float64)
+        c = q.mean(0)
+        per = []
+        for i in range(4):
+            if sides[i] is None:
+                continue
+            a, b = q[i], q[(i + 1) % 4]
+            d = (b - a) / (np.linalg.norm(b - a) + 1e-9)
+            n = np.array([-d[1], d[0]])
+            if np.dot(c - a, n) < 0:
+                n = -n
+            pts = _side_samples(a, b, step, 0.05, 0.95)
+            pi, po = pts + off * n, pts - off * n
+            ok = self._inside(pi, 0) & self._inside(po, 0)
+            if ok.sum() < 0.3 * len(pts):
+                continue
+            li = self.lab[pi[ok, 1].astype(int), pi[ok, 0].astype(int)]
+            lo = self.lab[po[ok, 1].astype(int), po[ok, 0].astype(int)]
+            dd = np.sqrt((0.5 * (li[:, 0] - lo[:, 0])) ** 2 + (li[:, 1] - lo[:, 1]) ** 2 + (li[:, 2] - lo[:, 2]) ** 2)
+            per.append(float((dd > thr).mean()))
+        return self._combine(per)
+
+
+def complete_by_symmetry(quad, sides, dead: float = 0.15, good: float = 0.5):
+    """(20차) 대칭 규칙: 문서는 직사각형이므로, 세 변이 믿을 만하고 한 변만 죽어 있으면
+    그 한 변을 마주보는 변의 평행이동으로 채운다(평행사변형 사전 지식).
+
+    가려진 변(손, 그림자, 화면 밖) 은 엣지 지지율이 0 에 가깝다. 네 변을 다시 맞추는 대신
+    "반대편 변 + (옆 모서리 − 반대편 모서리)" 로 네 점을 정하면 가려진 쪽이 복원된다.
+    반환: (새 꼭짓점 4×2 | None, 믿은 변의 지지율 최솟값)
+    """
+    q = order_points(np.asarray(quad, np.float64))
+    s = [v for v in sides]
+    n_dead = sum(1 for v in s if v is not None and v < dead)
+    if n_dead != 1:
+        return None, None
+    k = next(i for i, v in enumerate(s) if v is not None and v < dead)
+    alive = [i for i in range(4) if i != k and s[i] is not None]
+    if len(alive) != 3 or min(s[i] for i in alive) < good:
+        return None, None
+    # k 번째 변은 q[k] -> q[k+1]. 마주보는 변은 q[k+2] -> q[k+3] (반대 방향).
+    a, b = q[k].copy(), q[(k + 1) % 4].copy()
+    c, d = q[(k + 2) % 4].copy(), q[(k + 3) % 4].copy()
+    # 마주보는 변을 그 길이·방향 그대로 옮긴다: 새 a = d + (c - b), 새 b = c + (d - a) 와 같은 꼴
+    new_a = d + (c - b)
+    new_b = c + (d - a)
+    out = q.copy()
+    out[k], out[(k + 1) % 4] = new_a, new_b
+    if not is_convex(out):
+        return None, None
+    return out, min(s[i] for i in alive)
 
 
 def edge_support(quad: np.ndarray, ref_edges: np.ndarray, tol: float = 3.0) -> float:
@@ -415,7 +491,8 @@ def score_candidates(cands: list[Candidate], scorer: QuadScorer, gate: float = G
 
 def level1_candidates(image_bgr: np.ndarray, blur_k: int = 5, low: int = 50, high: int = 150,
                       scorer: QuadScorer | None = None, use_flatten: bool = True,
-                      use_mask: bool = True, use_hough: bool = True, use_lsd: bool = True):
+                      use_mask: bool = True, use_hough: bool = True, use_lsd: bool = True,
+                      use_symmetry: bool = False):
     """Level 1 의 폴백 후보 전체를 만든다. (후보 리스트, 중간 산출물) 반환."""
     gray = to_gray(image_bgr)
     scorer = scorer or QuadScorer(image_bgr)
@@ -440,6 +517,17 @@ def level1_candidates(image_bgr: np.ndarray, blur_k: int = 5, low: int = 50, hig
         cands += [Candidate(q, "contour_ref") for q in contour_quads(cv2.dilate(scorer.ref, np.ones((3, 3), np.uint8)))]
     if use_lsd:
         cands += segment_candidates(gray, scorer)
+    # (20차) 대칭 규칙(게슈탈트 symmetry): 세 변은 믿을 만하고 한 변만 죽어 있는 후보를
+    # 평행사변형으로 완성한다 — 가려진 변(손·그림자·화면 밖) 을 되살리려는 시도.
+    # 측정 결과: 완성된 후보의 꼭짓점 오차가 0.43~0.49 로 크다. 이유는 **한 변이 통째로 가려지면
+    # 대칭만으로는 위치가 정해지지 않는다** 는 것이다 — 평행사변형 조건은 '방향' 만 주고
+    # '그 방향으로 얼마나 갈지' 는 남는다(자유도 1). 그래서 기본값은 꺼 둔다.
+    if use_symmetry:
+        for c in list(cands):
+            sides = scorer.support_sides(c.quad)
+            new, _ = complete_by_symmetry(c.quad, sides)
+            if new is not None:
+                cands.append(Candidate(new, c.method + "+symmetry", partial=True))
     return cands, steps
 
 

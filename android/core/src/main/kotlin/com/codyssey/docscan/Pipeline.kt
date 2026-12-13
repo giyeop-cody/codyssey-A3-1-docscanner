@@ -17,6 +17,7 @@ object Pipeline {
     const val WORK_SIDE = 1000
     const val OUT_SIDE = 2000
     const val MV_BOW_OK = 1.0   // 이 아래면 곧다 (휜 것으로 보는 기준 2.0 의 절반)
+    const val MV_TEXT_REFINE = true   // (20차) L5 뒤에 글줄 기반 2D 곡면(L4) 을 한 번 더 얹는다
     const val OUTLINE_MIN_AREA = 0.6  // (15차) 외곽 곡률 뒤 종이 면적이 이 비율 미만이면 파편이다
 
     class Detection(val quad: Quad?, val stage: String, val quality: Double, val valid: Boolean,
@@ -264,8 +265,21 @@ object Pipeline {
         val r = try { MultiView.dewarp(frames, ref, q, focal, outImg, outScale, oh) }
                 catch (e: Exception) { MultiView.Result(null, false, "error: ${e.message}", emptyMap()) }
         t["multiview"] = (System.nanoTime() - t0) / 1_000_000
-        val out = r.out
-        if (out == null || !r.ok) return copyMv(base, r, false, base.bow, t)
+        val out0 = r.out
+        if (out0 == null || !r.ok) return copyMv(base, r, false, base.bow, t)
+        var out: Mat = out0
+        // (20차) L5 출력에 글줄 기반 2D 곡면(L4) 을 한 번 더 얹는다 — "다시 갤러리에서 불러오면
+        // 더 깔끔해진다" 는 사용자 관찰의 정체다. L5 의 깊이 모델은 B-spline(7) + 24 메시라 매끈한
+        // 저차만 표현할 수 있어, 철부 근처나 모서리 말림 같은 고차 휨이 남는다. 글줄 모델은 다른 오차를
+        // 가지므로 두 모델을 거치면 잔여 휨이 줄어든다 (scripts/residual_probe.py: bow 0.444 -> 0.200).
+        // L4 는 라인이 모자라면 스스로 applied=false 를 돌려주므로 그대로 둔다.
+        if (MV_TEXT_REFINE) {
+            val (dw, _, di) = Dewarp.dewarp(out)
+            if (di.applied && di.accepted && dw != null) {
+                out.release(); out = dw
+                t["text_refine"] = (System.nanoTime() - t0) / 1_000_000
+            }
+        }
         val b3s = Pre.scanBinarize(out)
         val bow3 = Dewarp.bow(b3s); val bow2 = base.bow
         val accept = bow3 == null || bow2 == null || bow3 <= max(1.2 * bow2 + 0.1, MV_BOW_OK)   // Level 3 는 휨 비교에서 늘 이기므로 실패만 거른다

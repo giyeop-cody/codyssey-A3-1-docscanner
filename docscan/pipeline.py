@@ -387,7 +387,8 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
     return res
 
 
-MV_BOW_OK = 1.0   # (12차 보완) 이 아래면 '곧다' (휜 것으로 보는 기준 2.0 의 절반)
+MV_BOW_OK = 1.0          # (12차 보완) 이 아래면 '곧다' (휜 것으로 보는 기준 2.0 의 절반)
+MV_TEXT_REFINE = True    # (20차) L5 뒤에 글줄 기반 2D 곡면(L4) 을 한 번 더 얹는다
 
 
 def sharpest(frames) -> int:
@@ -428,6 +429,13 @@ def scan_multiview(frames, ref: int | None = None, enhance_output: bool = True, 
             mv["bow_L3"], mv["bow_L4"] = bow2, bow3
             mv["accepted"] = bool(bow3 is None or bow2 is None or bow3 <= max(1.2 * bow2 + 0.1, MV_BOW_OK))
             if mv["accepted"]:
+                # (20차) L5 뒤에 글줄 기반 2D 곡면(L4) 을 한 번 더 — 3D 메시가 표현 못 한 고차 휨을 잡는다.
+                # 사용자가 "다시 갤러리에서 불러오면 깨끗해진다" 고 본 효과를 파이프라인 안으로 옮긴 것.
+                if MV_TEXT_REFINE:
+                    dw, dinfo, _ = dewarp_surface(out, return_maps=True)
+                    if dinfo.get("applied") and dinfo.get("accepted", True):
+                        out, b3, s3 = dw, scan_binarize(dw), straightness(scan_binarize(dw))
+                        mv["text_refine"] = True
                 res.warped, res.scan, res.straight_after = out, b3, s3
                 res.paper_warped = res.inphoto_warped = None
         else:

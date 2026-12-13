@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import csv
 import json
 import os
@@ -24,6 +25,9 @@ import time
 
 import cv2
 import numpy as np
+
+if os.environ.get("DOCSCAN_THREADS"):
+    cv2.setNumThreads(int(os.environ["DOCSCAN_THREADS"]))   # 병렬 실행 때 스레드 억제 (2 코어에서 경합 방지)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -40,6 +44,30 @@ DATASETS = {
     "docunet": ([(f"{i}.png", [f"{i}_1.jpg", f"{i}_2.jpg"]) for i in range(1, 9)]),
     "book100": ([(f"{i:02d}.png", [f"{i:02d}.jpg"]) for i in range(1, 4)]),
 }
+IMG_EXT = (".png", ".jpg", ".jpeg")
+
+
+def _page_key(name):
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
+
+
+def discover(dataset):
+    """받아 둔 파일만으로 쌍을 만든다 (전체 테스트셋). 스캔 X.png <-> 사진 X_*.jpg|X.jpg."""
+    d = os.path.join(ROOT, "data", "pairs", dataset)
+    def names(sub):
+        p = os.path.join(d, sub)
+        if not os.path.isdir(p):
+            return []
+        return sorted((f for f in os.listdir(p) if f.lower().endswith(IMG_EXT)), key=_page_key)
+    scans, photos = names("scan"), names("photo")
+    out = []
+    for sc in scans:
+        page = sc.rsplit(".", 1)[0]
+        ph = [f for f in photos
+              if f.rsplit(".", 1)[0] == page or f.rsplit(".", 1)[0].startswith(page + "_")]
+        if ph:
+            out.append((sc, ph))
+    return out
 CONDS = ("gt", "L4", "L1", "raw", "badcrop")
 
 
@@ -123,6 +151,8 @@ def gt_ocr_cached(gt, key):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", default="docunet", choices=sorted(DATASETS))
+    ap.add_argument("--all", action="store_true", help="받아 둔 전체 파일을 쓴다 (기본 예시 목록 대신)")
+    ap.add_argument("--shard", default="", help="i/n: 쌍을 n 조각으로 나눠 i 번째만 돈다 (병렬 실행용)")
     ap.add_argument("--conds", default="gt,L4,L1,raw,badcrop")
     ap.add_argument("--out", default="")
     ap.add_argument("--limit", type=int, default=0)
@@ -139,9 +169,14 @@ def main():
             labels = json.load(f)
     rows = []
     t0 = time.time()
-    pairs = DATASETS[args.dataset]
+    pairs = discover(args.dataset) if args.all else DATASETS[args.dataset]
+    if not pairs:
+        raise SystemExit(f"쌍이 없다: data/pairs/{args.dataset}/{{scan,photo}}")
     if args.limit:
         pairs = pairs[:args.limit]
+    if args.shard:
+        i, n = (int(x) for x in args.shard.split("/"))
+        pairs = pairs[i::n]
     for scan, photos in pairs:
         gt = load_gt(args.dataset, scan)
         gto = gt_ocr_cached(scoring.normalize(gt), f"{args.dataset}_{scan}")

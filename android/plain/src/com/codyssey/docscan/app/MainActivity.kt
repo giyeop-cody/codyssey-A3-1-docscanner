@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private var result: Pipeline.ScanResult? = null
     private var levels = arrayOfNulls<Pipeline.ScanResult>(5)   // L1~L5 (L2~L5 는 채택됐을 때만)
     private var burst: CameraController.Burst? = null
+    @Volatile private var capturing = false      // (20차) 셔터 뒤 1 초는 계기가 안내 문구를 덮어쓰지 않게
     private var lastL4: Pipeline.ScanResult? = null             // L4 시도 결과 (채택 안 됐어도 이유 표시용)
     private var addingShot = false                               // '한 장 더' 로 돌아온 촬영인가 (프레임을 모은다)
     private var orientation = 0                                  // (15차) 문서를 정방향으로 만든 회전 (0/90/180/270)
@@ -104,6 +105,8 @@ class MainActivity : Activity() {
         btnApply = v(R.id.btnApply); mode = v(R.id.mode); levelGroup = v(R.id.level)
         outButtons = listOf(v(R.id.btnJpg), v(R.id.btnPdf), v(R.id.btnShare))
         camera = CameraController(this, v<TextureView>(R.id.preview)) { msg -> runOnUiThread { camStatus.text = msg } }
+        // (20차) 시차 계기: "움직였는가" 와 "휘었는가" 를 따로 보여 준다 — 셔터를 누르기 전에 알 수 있다.
+        camera.onParallax = { msg -> runOnUiThread { if (!capturing) camStatus.text = msg } }
 
         // OpenCV: libc++_shared 를 먼저 올린 뒤 opencv_java5
         cvReady = try {
@@ -211,11 +214,14 @@ class MainActivity : Activity() {
             return
         }
         btnCamera.isEnabled = false
-        camStatus.text = getString(R.string.working)
-        // 사진 + 누르기 '전' 미리보기 프레임 (Level 4). 누른 뒤는 기다리지 않으므로 결과가 바로 나온다.
+        capturing = true
+        // (20차) 누른 뒤 1 초 동안 프레임을 더 모은다 — 그동안 폰을 옮겨야 시차가 생긴다.
+        camStatus.text = getString(R.string.hint_move_for_parallax)
         camera.captureBurst(onJpeg = { bytes -> captureFile.writeBytes(bytes) }, onBurst = { b ->
             runOnUiThread {
                 btnCamera.isEnabled = true
+                capturing = false
+                camStatus.text = ""
                 if (addingShot) { addingShot = false; addFrames(b) }
                 else process(CacheProvider.uriFor(captureFile), b)
             }
@@ -265,7 +271,10 @@ class MainActivity : Activity() {
                 result = l4
                 if (levelGroup.checkedRadioButtonId != levelIds[4]) levelGroup.check(levelIds[4]) else showResult()
             }
-            status.text = "프레임 ${burst?.frames?.size ?: 0}장 · " + levelText()
+            // (20차) 왜 시차가 안 쓰였는지도 보여 준다 — "프레임은 있는데 왜 안 되지" 를 알 수 있어야 한다.
+            val why = l4?.takeIf { !it.mvAccepted }?.multiview?.reason
+            status.text = "프레임 ${burst?.frames?.size ?: 0}장 · " + levelText() +
+                (if (why != null) " · 시차 미적용: $why" else "")
         }
     }
 
@@ -406,16 +415,24 @@ class MainActivity : Activity() {
             if (docRot >= 0) { val t = Mat(); Core.rotate(g, t, docRot); g = t }
             return g
         }
-        val frames = b.frames.map { f -> gray(f) }
+        // (20차) 흐릿한 프레임은 뺀다 — 번진 프레임의 추적 오차가 번들 조정을 흔든다.
+        // "가장 또렷한 것만" 고르면 움직이지 않은(=시차 0) 프레임만 남으므로 절대 순위가 아니라
+        // 최댓값의 절반 이하만 자른다. 시간적 폭은 보존되고 L5 는 그 중 시차 큰 6 장을 고른다.
+        val best = b.frames.maxOfOrNull { it.sharp } ?: 0.0
+        val idx = b.frames.indices.filter { b.frames[it].sharp >= 0.5 * best }.ifEmpty { b.frames.indices.toList() }
+        val frames = idx.map { gray(b.frames[it]) }
         val fw = frames[0].cols(); val fh = frames[0].rows()
         if (Math.abs(m.cols().toDouble() / m.rows() - fw.toDouble() / fh) > 0.02) return null   // 사진과 흐름의 화각이 다름
         // (14차) 두 번째 카메라 프레임은 초점거리가 다르다. 첫 카메라의 초점거리로 크기를 맞추면(주점은 이미지
         // 중심) 두 카메라의 K 가 같아져 MultiView 의 한 개 K 로 그대로 쓸 수 있다. 비율이 다르면 가운데를 맞춰 자른다.
         val s2 = if (b.focalPx != null && b.focalPx2 != null && b.focalPx2 > 0) b.focalPx / b.focalPx2 else null
-        val frames2 = b.frames2.map { f -> rescale(gray(f), s2, fw, fh) }
+        val best2 = b.frames2.maxOfOrNull { it.sharp } ?: 0.0
+        val idx2 = b.frames2.indices.filter { b.frames2[it].sharp >= 0.5 * best2 }.ifEmpty { b.frames2.indices.toList() }
+        val frames2 = idx2.map { rescale(gray(b.frames2[it]), s2, fw, fh) }
         val all = frames + frames2
         val k = m.cols().toDouble() / fw
-        val ref = b.frames.indices.minByOrNull { Math.abs(b.frames[it].t - b.jpegTime) } ?: 0
+        val refPos = idx.minByOrNull { Math.abs(b.frames[it].t - b.jpegTime) } ?: idx.first()
+        val ref = idx.indexOf(refPos)
         return Pipeline.scanMultiview(base, all, ref, quad.map { P(it.x / k, it.y / k) }, b.focalPx, m, k)
     }
 

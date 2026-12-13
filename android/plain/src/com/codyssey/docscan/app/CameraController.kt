@@ -17,6 +17,14 @@ import android.util.Size
 import android.view.Surface
 import android.view.TextureView
 import android.widget.FrameLayout
+import com.codyssey.docscan.MatIO
+import com.codyssey.docscan.MultiView
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.MatOfPoint
+import org.opencv.core.Point
+import org.opencv.core.Scalar
+import org.opencv.imgproc.Imgproc
 import kotlin.math.abs
 
 /**
@@ -60,7 +68,8 @@ class CameraController(private val ctx: Context, private val view: TextureView, 
     private val ring2 = ArrayDeque<Frame>()
 
     /** 밝기 프레임 (센서 방향, w×h, 줄 간격 없이 채움). t = 센서 시각 (ns, JPEG 와 같은 시계). */
-    class Frame(val y: ByteArray, val w: Int, val h: Int, val t: Long)
+    /** sharp: 선명도(밝기 차분 절댓값의 평균) — 클수록 또렷. 번진 프레임은 작다. */
+    class Frame(val y: ByteArray, val w: Int, val h: Int, val t: Long, val sharp: Double = 0.0)
     class Burst(val frames: List<Frame>, val jpegTime: Long, val sensorOrientation: Int, val focalPx: Double?,
                 val frames2: List<Frame> = emptyList(), val focalPx2: Double? = null)
 
@@ -69,11 +78,17 @@ class CameraController(private val ctx: Context, private val view: TextureView, 
     private var pendingJpegT = 0L
 
     companion object {
-        const val PRE = 12           // 누르기 전에 남겨 둘 프레임 (약 0.8 초)
-        const val FRAME_GAP_NS = 60_000_000L   // 약 15 fps 로 솎는다
+        const val PRE = 40           // (20차) 누르기 전에 남겨 둘 프레임 — 5 fps × 40 = 8 초
+        const val POST = 8           // (20차) 누른 뒤에도 더 모을 프레임
+        const val POST_MS = 1000L    // (20차) 누른 뒤 프레임을 모으는 시간
+        const val FRAME_GAP_NS = 200_000_000L  // (20차) 약 5 fps 로 솎는다 — 15 fps 로 모으면 1.5 초치밖에 안 남는다
     }
 
     val hasStream get() = stream != null && withStream
+
+    /** (20차) 시차 계기 결과 ("움직임 24.0px · 휨 1.9px — 시차(휨) 충분"). 카메라 스레드에서 부른다. */
+    var onParallax: ((String) -> Unit)? = null
+    private var lastMeterNs = 0L
 
     val isOpen get() = device != null
 
@@ -280,8 +295,8 @@ class CameraController(private val ctx: Context, private val view: TextureView, 
             if (rs == w) { buf.position(0); buf.get(y, 0, w * h) }
             else for (row in 0 until h) { buf.position(row * rs); buf.get(y, row * w, w) }
             synchronized(ring2) {
-                ring2.addLast(Frame(y, w, h, t))
-                while (ring2.size > PRE + 2) ring2.removeFirst()
+                ring2.addLast(Frame(y, w, h, t, sharp(y, w, h)))
+                while (ring2.size > PRE + POST + 2) ring2.removeFirst()   // (20차) 뒷면과 같은 길이
             }
         } catch (_: Exception) {
         } finally { img.close() }
@@ -323,6 +338,24 @@ class CameraController(private val ctx: Context, private val view: TextureView, 
         }
     }
 
+    /**
+     * (20차) 선명도. 4 픽셀마다 한 번씩 옆 픽셀과의 밝기 차를 더한다 — 번진(흐릿한) 프레임은 차가 작다.
+     * OpenCV 없이 카메라 스레드에서 바로 계산해 프레임당 1 ms 도 걸리지 않는다.
+     */
+    private fun sharp(y: ByteArray, w: Int, h: Int): Double {
+        var sum = 0L
+        var n = 0
+        var i = 0
+        while (i < y.size - 4) {
+            val a = y[i].toInt() and 0xff
+            val b = y[i + 4].toInt() and 0xff
+            sum += if (a > b) a - b else b - a
+            n++
+            i += 4
+        }
+        return if (n == 0) 0.0 else sum.toDouble() / n
+    }
+
     /** YUV 한 장: 밝기만 꺼내 링 버퍼에 넣는다 (카메라 스레드). */
     private fun onStreamImage(r: ImageReader) {
         val img = r.acquireLatestImage() ?: return
@@ -337,23 +370,75 @@ class CameraController(private val ctx: Context, private val view: TextureView, 
             if (rs == w) { buf.position(0); buf.get(y, 0, w * h) }
             else for (row in 0 until h) { buf.position(row * rs); buf.get(y, row * w, w) }
             synchronized(ring) {
-                ring.addLast(Frame(y, w, h, t))
-                while (ring.size > PRE + 2) ring.removeFirst()
+                ring.addLast(Frame(y, w, h, t, sharp(y, w, h)))
+                while (ring.size > PRE + POST + 2) ring.removeFirst()
             }
+            if (t - lastMeterNs > 500_000_000L) { lastMeterNs = t; meter() }
         } catch (_: Exception) {
         } finally { img.close() }
     }
 
-    /** 누르기 전에 링 버퍼에 쌓여 있던 프레임만으로 묶음을 만든다 (누른 뒤는 기다리지 않는다). */
-    private fun preBurst(): Burst? {
+    /**
+     * (20차) 시차 계기. 링 버퍼의 양 끝 프레임으로
+     *   flow  = 추적점이 화면에서 움직인 거리의 중앙값 (px)  -> 카메라가 움직였는가
+     *   paper = 종이 영역의 평면 시차 잔차 (px)             -> 종이가 휘었는가
+     * 를 재서 한 문장으로 알려 준다. 임계값은 MultiView.MIN_PARALLAX(0.5 px) 와 맞춘다.
+     * 평면은 카메라가 움직여도 잔차가 0 이라, "안 움직였다" 와 "평평하다" 를 따로 재야 구분된다.
+     */
+    private fun meter() {
+        val cb = onParallax ?: return
+        val snap = synchronized(ring) { ring.toList() }
+        if (snap.size < 2) return
+        val f0 = snap.first(); val f1 = snap.last()
+        if (f1.t - f0.t < 500_000_000L) return
+        var g0: Mat? = null
+        var g1: Mat? = null
+        var region: Mat? = null
+        try {
+            g0 = MatIO.u8(f0.y, f0.h, f0.w)
+            g1 = MatIO.u8(f1.y, f1.h, f1.w)
+            val a = g0!!; val b = g1!!
+            if (a.cols() != b.cols() || a.rows() != b.rows()) return
+            region = Mat.ones(a.rows(), a.cols(), CvType.CV_8U)
+            val tr = MultiView.track(a, listOf(b), region!!, 200)
+            if (tr.n == 0 || tr.obs.isEmpty()) return
+            val d = DoubleArray(tr.n) { i ->
+                if (tr.ok(0, i)) Math.hypot(tr.obs[0][2 * i] - tr.x[2 * i], tr.obs[0][2 * i + 1] - tr.x[2 * i + 1])
+                else Double.NaN
+            }.filter { !it.isNaN() }.sorted().toDoubleArray()
+            val flow = if (d.isEmpty()) 0.0 else d[d.size / 2]
+            val paper = MultiView.planeParallax(tr).maxOrNull() ?: 0.0
+            val verdict = when {
+                flow < 2.0 -> "카메라가 거의 안 움직였습니다 — 옆으로 5~10cm 옮기세요"
+                paper >= MultiView.MIN_PARALLAX -> "시차(휨) 충분 — 셔터를 누르세요"
+                flow < 12.0 -> "조금 더 움직여 주세요 — 아직 시차가 부족합니다"
+                else -> "문서가 평평합니다 — L5 로 얻을 게 없습니다 (L1/L2 로 충분)"
+            }
+            cb(String.format(java.util.Locale.US, "움직임 %.1fpx · 휨 %.1fpx — %s", flow, paper, verdict))
+        } catch (_: Throwable) {
+        } finally {
+            region?.release(); g0?.release(); g1?.release()
+        }
+    }
+
+    /**
+     * (20차) 누르기 전 프레임과 누른 뒤 POST_MS 동안의 프레임을 합쳐 묶음을 만든다.
+     * 예전에는 누르기 전 프레임만 썼다 — 셔터를 누를 때는 폰이 거의 멈춰 있어 시차가 0 이 되고,
+     * L5 가 "시차 없음" 으로 거부됐다. 누른 뒤에도 조금 더 모으고, 그동안 화면에 "옆으로 움직이세요"
+     * 를 보여야 사용자가 폰을 옮긴다.
+     */
+    private fun buildBurst(): Burst? {
         val jpegT = pendingJpegT
         if (jpegT == 0L) return null
-        val frames = synchronized(ring) { ring.filter { it.t <= jpegT }.takeLast(PRE) }
+        val limit = jpegT + POST_MS * 1_000_000L
+        val pre = synchronized(ring) { ring.filter { it.t <= jpegT }.takeLast(PRE) }
+        val post = synchronized(ring) { ring.filter { it.t > jpegT && it.t <= limit }.take(POST) }
+        val frames = pre + post
         if (frames.size < 3) return null
         val fpx = if (focalMm > 0 && sensorWmm > 0)
             focalMm.toDouble() / sensorWmm * maxOf(frames[0].w, frames[0].h) else null
         // (14차) 두 번째 카메라의 누르기 전 프레임. 두 카메라의 센서 시각은 같은 시계다.
-        val frames2 = synchronized(ring2) { ring2.filter { it.t <= jpegT }.takeLast(PRE) }
+        val frames2 = synchronized(ring2) { ring2.filter { it.t <= limit }.takeLast(PRE + POST) }   // (20차) 누른 뒤 포함
         val fpx2 = if (frames2.isNotEmpty() && focalMm2 > 0 && sensorWmm2 > 0)
             focalMm2.toDouble() / sensorWmm2 * maxOf(frames2[0].w, frames2[0].h) else null
         return Burst(frames, jpegT, sensorOrientation, fpx, frames2, fpx2)
@@ -367,7 +452,10 @@ class CameraController(private val ctx: Context, private val view: TextureView, 
         if (!hasStream) { capture { onJpeg(it); onBurst(null) }; return }
         pendingJpegT = 0L
         capture(onJpegTime = { t -> pendingJpegT = t },
-                onJpeg = { b -> onJpeg(b); onBurst(preBurst()) })
+                onJpeg = { b ->
+                    onJpeg(b)
+                    handler.postDelayed({ onBurst(buildBurst()) }, POST_MS)   // (20차) 누른 뒤 프레임까지
+                })
     }
 
     /** 사진 한 장을 찍어 JPEG 바이트를 돌려준다 (카메라 스레드에서 호출됨). onJpegTime: 사진의 센서 시각. */

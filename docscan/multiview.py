@@ -32,6 +32,11 @@ BA_ITERS = 200
 HUBER = 1.0            # px
 SPLINE_N = 7           # B-스플라인 조절점 (한 축)
 SPLINE_SMOOTH = 0.003
+# (20차) 종이는 가행곡면(developable surface) 이다 — 가우스 곡률 K = z_xx·z_yy − z_xy² 이 0 이다.
+# 이것은 3D 문서 모델링에서 쓰는 고전 규칙이고, 학습과 무관하다. 아래 fit() 이 이를 벌점으로 넣는다.
+DEVELOPABLE = False      # 기본값 꺼짐 — 측정 결과(README 28.9): 살짝 휜 페이지에서는 오히려 나빴다
+DEVELOP_W = 0.02
+DEVELOP_MODE = "ruling"   # "ruling" | "gauss"
 MESH = 24              # 펼치기 격자 (긴 축 마디 수)
 
 
@@ -357,6 +362,52 @@ class DepthSurface:
                 A[rows, (iy + a) * self.n + ix + c] += By[:, a] * Bx[:, c]
         return A
 
+    def _second_ops(self):
+        """조절점 격자에서 2차 미분(z_xx, z_yy, z_xy) 을 내는 행렬. 균일 B-스플라인이라
+        조절점에서의 2차 미분은 조절점 값의 2차 차분과 비례한다."""
+        n = self.n
+        N = n * n
+        xx, yy, xy = [], [], []
+        for j in range(n):
+            for i in range(1, n - 1):
+                r = np.zeros(N); r[j * n + i - 1], r[j * n + i], r[j * n + i + 1] = 1, -2, 1; xx.append(r)
+        for j in range(1, n - 1):
+            for i in range(n):
+                r = np.zeros(N); r[(j - 1) * n + i], r[j * n + i], r[(j + 1) * n + i] = 1, -2, 1; yy.append(r)
+        for j in range(1, n - 1):
+            for i in range(1, n - 1):
+                r = np.zeros(N)
+                r[(j - 1) * n + i - 1] += 0.25; r[(j - 1) * n + i + 1] -= 0.25
+                r[(j + 1) * n + i - 1] -= 0.25; r[(j + 1) * n + i + 1] += 0.25
+                xy.append(r)
+        return np.array(xx), np.array(yy), np.array(xy)
+
+    def _developable_rows(self, Dxx, Dyy, Dxy):
+        """가우스 곡률 K = z_xx·z_yy − z_xy² 을 0 으로 끄는 벌점 행.
+
+        DEVELOP_MODE == "ruling": 현재 곡면에서 '주곡률이 작은 방향' 을 찾아 그 방향 곡률을 0 으로
+            끈다. 가행곡면은 한 방향 곡률이 0 이므로 이것이 K=0 의 충분조건이다. 강하다.
+        DEVELOP_MODE == "gauss" : K 자체를 현재 값 주변에서 선형화해 끈다. 부드럽다.
+        """
+        a = Dxx @ self.c; b = Dxy @ self.c; d = Dyy @ self.c
+        m = min(len(a), len(b), len(d))
+        a, b, d = a[:m], b[:m], d[:m]
+        if DEVELOP_MODE == "gauss":
+            sc = (np.mean(np.abs(a)) + np.mean(np.abs(d)) + 1e-12) ** 2
+            rows = (d[:, None] * Dxx[:m] + a[:, None] * Dyy[:m] - 2 * b[:, None] * Dxy[:m]) / sc
+            return rows
+        tr = (a + d) / 2.0
+        disc = np.sqrt(((a - d) / 2.0) ** 2 + b ** 2)
+        l1, l2 = tr + disc, tr - disc                     # 고유값 두 개
+        use1 = np.abs(l1) <= np.abs(l2)                   # 절댓값이 작은 쪽 = 곡률 0 인 방향
+        lam = np.where(use1, l1, l2)
+        # (H - lam I) v = 0 인 단위 고유벡터
+        vx = np.where(np.abs(b) > 1e-12, b, 1.0)
+        vy = np.where(np.abs(b) > 1e-12, lam - a, 0.0)
+        nv = np.sqrt(vx ** 2 + vy ** 2) + 1e-12
+        vx, vy = vx / nv, vy / nv
+        return vx[:, None] ** 2 * Dxx[:m] + 2 * vx[:, None] * vy[:, None] * Dxy[:m] + vy[:, None] ** 2 * Dyy[:m]
+
     def fit(self, x, y, z, smooth=SPLINE_SMOOTH, rounds=4):
         n = self.n
         A = self._design(x, y)
@@ -366,11 +417,17 @@ class DepthSurface:
                 r = np.zeros(n * n); r[j * n + i - 1], r[j * n + i], r[j * n + i + 1] = 1, -2, 1; D.append(r)
                 r = np.zeros(n * n); r[(i - 1) * n + j], r[i * n + j], r[(i + 1) * n + j] = 1, -2, 1; D.append(r)
         D = np.array(D)
+        Dxx, Dyy, Dxy = self._second_ops() if DEVELOPABLE else (None, None, None)
         wgt = np.ones(len(z))
         lam = smooth * len(z) / D.shape[0]
-        for _ in range(rounds):
+        dev = None
+        for it in range(rounds):
             Aw = A * wgt[:, None]
-            self.c = np.linalg.solve(Aw.T @ A + lam * D.T @ D + 1e-9 * np.eye(n * n), Aw.T @ z)
+            M = Aw.T @ A + lam * D.T @ D + 1e-9 * np.eye(n * n)
+            if DEVELOPABLE and it > 0:                     # 첫 회차는 그냥 맞추고 둘째부터 곡률을 본다
+                dev = self._developable_rows(Dxx, Dyy, Dxy)
+                M = M + DEVELOP_W * len(z) / max(1, dev.shape[0]) * (dev.T @ dev)
+            self.c = np.linalg.solve(M, Aw.T @ z)
             r = A @ self.c - z
             s = 1.4826 * np.median(np.abs(r)) + 1e-9
             wgt = np.where(np.abs(r) < 2.5 * s, 1.0, 2.5 * s / np.abs(r))

@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 촬영은 시스템 카메라 앱(ACTION_IMAGE_CAPTURE)에 맡기므로 CAMERA 권한이 필요 없다. -->
+    <!-- (19차) 실시간 꼭짓점 검출은 CameraX 로 프레임을 받으므로 CAMERA 권한이 필요하다.
+         거부되면 LiveScanActivity 가 시스템 카메라(ACTION_IMAGE_CAPTURE) 로 돌아간다. -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
@@ -28,6 +30,11 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".LiveScanActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

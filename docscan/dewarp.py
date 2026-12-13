@@ -446,6 +446,41 @@ def _choose_cubic(shape, lines, maps, info, region=None, keep_box=None):
             cv2.remap(cmy, m2[0], m2[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))
 
 
+LINE_EXTEND = False     # (21차) 글줄을 종이 좌우 끝까지 연장한다. 측정 결과: 합성 16장에서 ink 0.5911→0.5039,
+                        # bow 0.175→0.304 로 나빠져 기본값은 끈다. 글줄이 폭의 40%만 덮어도 끝 기울기로 30% 폭을
+                        # 외삽하면 노이즈가 커진다. min_run=20 도 같았다 (0.5826/0.218).
+
+
+def extend_lines(lines, w, min_run: int = 8, margin: float = 1.0):
+    """각 글줄을 종이의 왼쪽·오른쪽 끝까지 끝 기울기로 이어 붙인다.
+
+    글줄은 문단 폭과 같아서 페이지 폭보다 짧다. 그대로 쓰면 좌우 여백의 곡면은 밖으로 던진
+    추정(외삽)이 된다. 끝부분 min_run 개 점의 기울기로 곧게 이어 붙이면 여백에서도 같은
+    곡면이 이어진다. 기울기는 글자 하나의 요철에 흔들리지 않게 여러 점으로 잰다.
+    """
+    if not lines:
+        return lines
+    out = []
+    for xs, ys in lines:
+        xs = np.asarray(xs, float)
+        ys = np.asarray(ys, float)
+        if len(xs) < min_run:
+            out.append((xs, ys))
+            continue
+        k = min(min_run, len(xs) // 2)
+        if xs[0] > margin:
+            sl = np.polyfit(xs[:k], ys[:k], 1)
+            xs = np.concatenate([[0.0], xs])
+            ys = np.concatenate([[float(sl[1])], ys])
+        if xs[-1] < w - 1 - margin:
+            sr = np.polyfit(xs[-k:], ys[-k:], 1)
+            xe = float(w - 1)
+            xs = np.concatenate([xs, [xe]])
+            ys = np.concatenate([ys, [float(sr[0] * xe + sr[1])]])
+        out.append((xs, ys))
+    return out
+
+
 FLOW_REJECT = True     # (11차) 곡면 펴기 전에, 다른 줄들의 흐름을 잇지 않는 줄을 버린다
 FLOW_OUTLIER = 3.0     # 나머지 줄로 맞춘 곡면에서 벗어난 정도가 중앙값의 이 배를 넘는 줄은 버린다
 FLOW_MIN_PX = 0.004    # (높이 비율) 이보다 작게 벗어나면 버리지 않는다
@@ -491,6 +526,8 @@ def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_
     if line_region is not None:   # (11차) 여백을 둔 영상: 종이 밖(배경, 옆 페이지)의 글자 줄은 쓰지 않는다
         binary = np.where(line_region > 0, binary, 255).astype(np.uint8)
     lines, info_flow = text_lines(binary), None
+    if LINE_EXTEND:
+        lines = extend_lines(lines, warped_bgr.shape[1])
     if FLOW_REJECT:
         lines, info_flow = reject_flow_outliers(lines, warped_bgr.shape, min_lines, witnesses=outlines)
     info = {"n_lines": len(lines), "applied": False, "method": "surface", "flow": info_flow}
