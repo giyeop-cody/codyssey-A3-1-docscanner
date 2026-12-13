@@ -57,6 +57,9 @@ RELAX_DEPTH = 0.5     # 완화: 국소 깊이 문턱 DEPTH x 0.5      # 흐림�
 EDGE_GROW = 0.006     # 종이 마스크 경계에서 이만큼(긴 변 비율) 더 지운다: 가장자리 그늘선
 CROP_MARGIN = 0.02   # 자를 때 남기는 여백 (긴 변 비율)
 THICK = 0.012        # 이보다 굵은 약한 면은 내용(사진, 음영 상자)으로 보고 남긴다 (긴 변 비율)
+THICK_SPAN = 0.3     # (24차) 굵은 무채색 덩어리의 창(THICK) 안 밝기 범위가 이보다 크면 늘이고(바코드), 작으면 반사율을 옮긴다(명도 단계)
+THICK_SEED = 0.6     # (24차) 넓히기 씨앗: 굵은 덩어리의 5 백분위 밝기가 이보다 어두워야 한다 (구김 그늘 제외)
+THICK_GROW = 0.05    # (24차) 굵은 덩어리와 이어진 옅은 영역이 화면의 이 비율보다 작을 때만 덩어리째 남긴다
 STROKE = 0.008       # 획 깊이를 재는 닫힘 커널 (긴 변 비율): 작은 글씨 획보다 굵게
 DEPTH = 0.22         # 주변보다 이만큼 어두운 좁은 획은 글자 씨앗
 LOCAL_INK = 0.012    # 글자 대비를 늘릴 때 획 중심(국소 최솟값)을 찾는 범위 (긴 변 비율)
@@ -73,6 +76,7 @@ EDGE_SHARP = 0.5     # 그 한 픽셀 변화가 양옆 4px 에 걸친 전체 변
 EDGE_AXIS = 2.0      # 경계에 수직인 방향의 기울기가 평행 방향의 이 배 이상 (문서 축에 맞은 가로·세로 경계)
 EDGE_END = 0.02     # 경계가 양쪽 화면 끝에서 이 비율 안까지 이어지면 면의 경계가 아니다
 EDGE_LINE = 0.04     # 그런 경계가 이 길이(긴 변 비율) 이상 곧게 이어져야 인쇄된 면의 경계
+EDGE_GAP = 5          # (24차) 곧은 경계의 길이를 잴 때 이을 틈 (1/4 해상도 픽셀): 맞닿은 수직 경계에서 끊긴 자리
 FILL_DEPTH = 0.6    # 면으로 칠할 픽셀은 면 깊이의 이 비율 이상 어두워야 한다 (옅게 번진 얼룩 제외)
 DARK_FILL = 0.5     # 이보다 어두운 면은 이진 스캔본에서 검게 칠한다
 FILL_MAX = 0.2      # 이보다 큰(면적 비율) 덩어리는 면이 아니다 (콜라주의 다른 종이, 배경)
@@ -246,8 +250,14 @@ def fill_edges(fine: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     sx = ((ax > EDGE_STEP) & (ax > EDGE_AXIS * my)).astype(np.uint8)
     sy = ((ay > EDGE_STEP) & (ay > EDGE_AXIS * mx)).astype(np.uint8)
     n = _odd(EDGE_LINE * max(lum.shape))
-    vx = cv2.morphologyEx(cv2.dilate(sx, np.ones((1, 2), np.uint8)), cv2.MORPH_OPEN, np.ones((n, 1), np.uint8)) & sx
-    vy = cv2.morphologyEx(cv2.dilate(sy, np.ones((2, 1), np.uint8)), cv2.MORPH_OPEN, np.ones((1, n), np.uint8)) & sy
+    # (24차) 곧은 경계가 맞닿은 수직 경계(명도 단계 띠의 칸 경계, 표의 세로 선)와 만나는 T 자 자리에서는 축 검사에
+    # 걸려 몇 픽셀씩 끊긴다. 칸이 좁으면 끊긴 조각이 모두 EDGE_LINE 보다 짧아 띠의 위아래 경계를 통째로 잃었다.
+    # 길이를 재기 전에 GAP 픽셀 이하의 틈은 잇는다 (경계 픽셀로 남기는 것은 여전히 원래 sx, sy 뿐이다).
+    g = EDGE_GAP
+    vx = cv2.morphologyEx(cv2.morphologyEx(cv2.dilate(sx, np.ones((1, 2), np.uint8)), cv2.MORPH_CLOSE, np.ones((g, 1), np.uint8)),
+                          cv2.MORPH_OPEN, np.ones((n, 1), np.uint8)) & sx
+    vy = cv2.morphologyEx(cv2.morphologyEx(cv2.dilate(sy, np.ones((2, 1), np.uint8)), cv2.MORPH_CLOSE, np.ones((1, g), np.uint8)),
+                          cv2.MORPH_OPEN, np.ones((1, n), np.uint8)) & sy
     # 화면 끝에서 끝까지(양쪽 테두리 근처까지) 이어진 곧은 경계는 면이 아니라 날카로운 그림자나 종이 가장자리다
     # (인쇄된 면은 종이 여백 안에서 끝난다)
     for v, axis in ((vx, 0), (vy, 1)):
@@ -333,6 +343,7 @@ def separate_fills(bg: np.ndarray, fine: np.ndarray, k: int, edges: tuple | None
     return S, (vx, vy)
 
 
+_ZONE_LOG = None   # 디버그: (24차) 굵은 덩어리 넓히기 전후를 기록한다
 _FILL_LOG = None   # 디버그: 리스트를 넣으면 덩어리별 판정을 기록한다
 
 
@@ -1058,6 +1069,30 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         if info.crease_frac <= FAINT_TEXT or not adaptive:
             break
         info.notes.append(f"faint text: {info.crease_frac:.1%} faint pixels without seed -> relaxed seeds")
+    # (24차) 굵은 덩어리의 옅은 쪽 끝(명도 단계 띠의 70~90% 칸, 사진의 밝은 부분)은 반사율이 FAINT(0.86) 언저리라
+    # 픽셀마다 잡음에 따라 남거나 하얗게 지워져 얼룩이 된다 (cv19_11 의 명도 단계). 굵은 덩어리와 이어진 '종이보다
+    # 조금이라도 어두운' 영역을 덩어리째 남긴다. 그 영역이 크면(그림자 잔여가 남은 종이와 이어짐) 굵은 덩어리 둘레
+    # tk 만큼만 넓힌다. 남긴 곳은 아래에서 반사율을 옮겨 적고, 종이에 가까운 값은 _paper_white 가 흰색으로 잇는다.
+    if remove_crease and thick.any():
+        lightc = ((lum < 1 - TRANSFER_LO) & ~keepout).astype(np.uint8)
+        n_l, cc_l, st_l, _ = cv2.connectedComponentsWithStats(lightc, 8)
+        # 씨앗은 진한 부분이 있는 굵은 덩어리만: 구김 그늘(cv19_04)은 굵어도 가장 어두운 곳이 0.7 이라 씨앗이 아니다.
+        n_t, cc_t = cv2.connectedComponents(thick.astype(np.uint8), connectivity=8)
+        dark_t = np.zeros(n_t, bool)
+        for i in range(1, n_t):
+            dark_t[i] = np.percentile(lum[cc_t == i], 5) < THICK_SEED
+        seed = dark_t[cc_t]
+        hit = np.zeros(n_l, bool)
+        hit[np.unique(cc_l[seed])] = True
+        hit[0] = False
+        hit &= st_l[:, cv2.CC_STAT_AREA] < THICK_GROW * h * w
+        zone = hit[cc_l] | ((cv2.dilate(seed.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (tk, tk))) > 0)
+                            & (lightc > 0))
+        zone &= ~(colorful | (keep & ~thick))   # 글자·색 내용은 종전대로
+        if _ZONE_LOG is not None:
+            _ZONE_LOG.append(dict(lum=lum, thick=thick.copy(), zone=zone.copy()))
+        thick = thick | zone
+        keep = keep | zone
     # (14차) 면 위 씨앗은 면의 잡음 점(1~3px)도 건다. 글자는 획이 이어져 덩어리가 크므로, 면 안에서 덩어리가
     # 4px 미만인 것은 지운다 (글자의 점·가느다란 조각은 주변 획과 이어져 남는다).
     if fill_zone.any() and keep.any():
@@ -1079,8 +1114,20 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     # (22차) 색이 있는 남긴 내용은 늘이지 않고 옮겨 적는다. 흰 점이 FAINT(0.86)인 늘이기는 0.86 보다 밝은 채널을
     # 모두 1로 잘라 옅은 색의 색조를 지웠다 (연분홍 칸 → 거의 흰색). 종이에 가까운 잡음만 희게 한다.
     # 굵은 무채색 면은 종전대로 늘인다: 그대로 옮기면 남은 그림자·구김 음영이 회색 얼룩으로 남는다 (cv19_09).
+    # (24차) 굵은 무채색 내용(사진, 회색 상자, 명도 단계 띠)도 옮겨 적는다. 글자용 늘이기 [0.275, 0.86] → [0, 1] 은
+    # 반사율 0.3 아래를 모두 검정으로, 0.86 위를 모두 흰색으로 잘라 명도 단계 12개 중 7개를 합쳤다 (wedge_eval).
+    # 23차 그리드 잔여 보정으로 그림자 잔여가 조명에서 빠지므로, cv19_09 의 회색 얼룩 걱정은 조명 쪽에서 막는다.
+    # 다만 국소 대비가 큰 굵은 덩어리(흐려서 막대가 붙은 바코드, 흰 바탕의 검은 도형)는 종전처럼 늘여 선명하게 둔다:
+    # 명도 단계·회색 상자는 이웃 명도 차가 작아(≤ 0.1) 창 안 범위가 작고, 바코드는 0.5 를 넘는다.
+    if remove_crease:
+        kr = cv2.getStructuringElement(cv2.MORPH_RECT, (tk, tk))
+        span = cv2.dilate(lum, kr) - cv2.erode(lum, kr)
+        crisp = np.clip((span - THICK_SPAN) / 0.1, 0, 1)[..., None]
+        thick_out = (1 - crisp) * _paper_white(r) + crisp * stretched
+    else:
+        thick_out = _paper_white(r)
     stretched = np.where(text[..., None], np.minimum(stretched, local),
-                         np.where(colorful[..., None], _paper_white(r), stretched))
+                         np.where(colorful[..., None], _paper_white(r), thick_out))
     # (14차) 옅은 글자(연한 인쇄 글자, 가는 색 글씨, 면 위 글자)는 획 중심 밝기가 0.65~0.85 에 머문다.
     # 종이 기준 FAINT(0.86)으로 늘이면 하얗게 클리핑되므로, 획 중심이 옅은 글자에만 '배경을 1에 둔 대비 곡선'을
     # 섞어 건다. 획 중심이 어두운 검은 글자는 지금 그대로라 가장자리가 두꺼워지지 않는다.

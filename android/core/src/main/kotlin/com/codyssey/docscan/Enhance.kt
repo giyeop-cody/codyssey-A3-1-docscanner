@@ -6,7 +6,10 @@ import org.opencv.core.Mat
 import org.opencv.core.Rect
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -44,6 +47,15 @@ object Enhance {
     const val EDGE_GROW = 0.006
     const val CROP_MARGIN = 0.02
     const val THICK = 0.012
+    const val ISLAND_DARK = 0.6     // (9차 이식) 검은 섬: 조명 추정이 종이 밝기(75% 분위)의 이 배 미만
+    const val ISLAND_MAX = 0.15     //            최대 면적 (화면 비율)
+    const val ISLAND_SHARP = 0.22   //            윤곽 날카로움 문턱 (그림자 <= 0.19, 인쇄된 검은 도형 >= 0.25)
+    const val RESID_GRID = 12       // (23차 이식) 보정 잔여 점검 그리드: 긴 변을 이 수의 칸으로 나눈다
+    const val RESID_DEV = 0.04      //            칸의 bg/shade 중앙값이 1 에서 이만큼 벗어나면 잔여 후보
+    const val RESID_SPREAD = 0.06   //            이어진 잔여 칸 값 범위가 이보다 크면 조명 잔여, 작으면 고른 면
+    const val THICK_SPAN = 0.3      // (24차) 굵은 무채색 덩어리의 창 안 밝기 범위가 이보다 크면 늘이고(바코드), 작으면 반사율을 옮긴다
+    const val THICK_SEED = 0.6      // (24차) 넓히기 씨앗: 굵은 덩어리의 5 백분위 밝기가 이보다 어두워야 한다 (구김 그늘 제외)
+    const val THICK_GROW = 0.05     // (24차) 굵은 덩어리와 이어진 옅은 영역이 화면의 이 비율보다 작을 때만 덩어리째 남긴다
     const val STROKE = 0.008
     const val DEPTH = 0.22
     const val LOCAL_INK = 0.012
@@ -81,6 +93,7 @@ object Enhance {
         var inkOut = 0.0              // (15차) 결과 이진화의 잉크 비율
         var transferFrac = 0.0        // (22차) 옮겨 적은(전사한) 옅은 색 면적 비율
         var cells = 0                 // (22차) 표 칸 음영으로 살린 칸 수 (Cells.kt)
+        var residualCells = 0         // (23차 이식) 보정 잔여로 고친 그리드 칸 수
         val notes = ArrayList<String>()
     }
 
@@ -147,6 +160,96 @@ object Enhance {
     private fun ellipse(k: Int) = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(k.toDouble(), k.toDouble()))
     private fun sz(w: Int, h: Int) = Size(w.toDouble(), h.toDouble())
 
+    @Volatile private var lastResidual = 0
+
+    /** (9차 이식, Python dark_islands) 조명 추정 bg 에 남은 '검은 섬' 마스크 (작은 해상도): bg 밝기가 종이(75% 분위)의
+     *  ISLAND_DARK 배 미만인 덩어리 중 화면 테두리에 닿지 않고, 면적이 ISLAND_MAX 이하이며, 윤곽이 날카로운 것. */
+    private fun darkIslands(bg: Mat, small: Mat): ByteArray {
+        val sh = small.rows(); val sw = small.cols(); val n = sh * sw
+        val gM = Mat(); Imgproc.cvtColor(bg, gM, Imgproc.COLOR_BGR2GRAY)
+        val lum = MatIO.bytes(gM)
+        val p75 = Stats.percentileU8(lum, 75.0)
+        val m = ByteArray(n) { if (lum[it].u() < ISLAND_DARK * p75) 1 else 0 }
+        val out = ByteArray(n)
+        if (m.none { it.toInt() != 0 }) return out
+        val ks = kodd(STROKE * max(sh, sw) * 1.5)
+        val fM = Mat(); Imgproc.morphologyEx(small, fM, Imgproc.MORPH_CLOSE, ellipse(ks))
+        Imgproc.medianBlur(fM, fM, 3)
+        val fg = Mat(); Imgproc.cvtColor(fM, fg, Imgproc.COLOR_BGR2GRAY)
+        val fb = MatIO.bytes(fg)
+        val lg = FloatArray(n) { ln(fb[it].u() + 1f) }
+        val R = 4
+        fun at(y: Int, x: Int) = lg[y.coerceIn(0, sh - 1) * sw + x.coerceIn(0, sw - 1)]
+        val sp = FloatArray(n); val ratio = FloatArray(n)
+        for (y in 0 until sh) for (x in 0 until sw) {
+            val i = y * sw + x
+            sp[i] = max(abs(at(y, x + R) - at(y, x - R)), abs(at(y + R, x) - at(y - R, x)))
+            // Sobel ksize=1 은 [-1 0 1] (BORDER_REFLECT_101): 양옆 차의 절반이 한 픽셀 기울기
+            fun rf(v: Int, nmax: Int) = if (v < 0) -v else if (v >= nmax) 2 * nmax - 2 - v else v
+            val gx = abs(lg[y * sw + rf(x + 1, sw)] - lg[y * sw + rf(x - 1, sw)])
+            val gy = abs(lg[rf(y + 1, sh) * sw + x] - lg[rf(y - 1, sh) * sw + x])
+            ratio[i] = max(gx, gy) / 2f / max(sp[i], 1e-3f)
+        }
+        val labM = Mat(); val stM = Mat(); val cenM = Mat()
+        val nc = Imgproc.connectedComponentsWithStats(MatIO.u8(m, sh, sw), labM, stM, cenM, 8, CvType.CV_32S)
+        val cc = IntArray(n); labM.get(0, 0, cc)
+        val cm = MatIO.u8(m, sh, sw)
+        for (c in 1 until nc) {
+            val x = stM.get(c, 0)[0].toInt(); val y = stM.get(c, 1)[0].toInt()
+            val bw = stM.get(c, 2)[0].toInt(); val bh = stM.get(c, 3)[0].toInt(); val a = stM.get(c, 4)[0]
+            if (a < 0.002 * n || a > ISLAND_MAX * n) continue
+            if (x <= 1 || y <= 1 || x + bw >= sw - 1 || y + bh >= sh - 1) continue
+            val comp = ByteArray(n) { if (cc[it] == c) 1 else 0 }
+            val dM = Mat(); Imgproc.dilate(MatIO.u8(comp, sh, sw), dM, Mat.ones(3, 3, CvType.CV_8U))
+            val db = MatIO.bytes(dM)
+            val vals = ArrayList<Float>()
+            for (i in 0 until n) if (db[i].toInt() != 0 && comp[i].toInt() == 0 && sp[i] > 0.1f) vals.add(ratio[i])
+            if (vals.isNotEmpty() && Stats.median(vals.toFloatArray()) >= ISLAND_SHARP)
+                for (i in 0 until n) if (comp[i].toInt() != 0) out[i] = 1
+        }
+        cm.release()
+        val oM = Mat(); Imgproc.dilate(MatIO.u8(out, sh, sw), oM, Mat.ones(3, 3, CvType.CV_8U))
+        return MatIO.bytes(oM)
+    }
+
+    /** (23차 이식, Python residual_grid) 면 분리가 남긴 그림자 잔여를 그리드로 찾아 그 칸의 조명만 bg 로 되돌린다.
+     *  반환: (고친 shade, 잔여 칸 수). bg, shade 는 작은 해상도 float (sh*sw*3), tone 은 0..1. */
+    private fun residualGrid(bg: FloatArray, shade: FloatArray, tone: FloatArray, h: Int, w: Int): Pair<FloatArray, Int> {
+        val n = h * w
+        val s = max(4, ceil(max(h, w) / RESID_GRID.toDouble()).toInt())
+        val gh = (h + s - 1) / s; val gw = (w + s - 1) / s
+        val q = FloatArray(n) { i -> (0 until 3).sumOf { c -> (bg[3 * i + c] / max(shade[3 * i + c], 1f)).toDouble() }.toFloat() / 3f }
+        val filled = BooleanArray(n) { i -> min(tone[3 * i], min(tone[3 * i + 1], tone[3 * i + 2])) < 1 - Fills.TONE_MIN / 2 }
+        val qm = FloatArray(gh * gw) { 1f }
+        for (gi in 0 until gh) for (gj in 0 until gw) {
+            val vals = ArrayList<Float>(); var tot = 0
+            for (y in gi * s until min(h, (gi + 1) * s)) for (x in gj * s until min(w, (gj + 1) * s)) {
+                tot++; val i = y * w + x
+                if (!filled[i]) vals.add(q[i])
+            }
+            if (vals.size > 0.5 * tot) qm[gi * gw + gj] = Stats.median(vals.toFloatArray()).toFloat()
+        }
+        val dev = ByteArray(gh * gw) { if (abs(qm[it] - 1f) > RESID_DEV) 1 else 0 }
+        val labM = Mat()
+        val nc = Imgproc.connectedComponents(MatIO.u8(dev, gh, gw), labM, 8, CvType.CV_32S)
+        val cc = IntArray(gh * gw); labM.get(0, 0, cc)
+        val resid = ByteArray(gh * gw)
+        for (c in 1 until nc) {
+            var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
+            for (k in cc.indices) if (cc[k] == c) { lo = min(lo, qm[k]); hi = max(hi, qm[k]) }
+            if (hi - lo > RESID_SPREAD) for (k in cc.indices) if (cc[k] == c) resid[k] = 1
+        }
+        val nRes = resid.count { it.toInt() != 0 }
+        if (nRes == 0) return shade to 0
+        val rd = Mat(); Imgproc.dilate(MatIO.u8(resid, gh, gw), rd, Mat.ones(3, 3, CvType.CV_8U))
+        val rb = MatIO.bytes(rd)
+        val mf = FloatArray(n) { i -> val y = i / w; val x = i % w; rb[(y / s) * gw + (x / s)].toFloat() }
+        val mb = Mat(); Imgproc.GaussianBlur(MatIO.f32(mf, h, w), mb, Size(0.0, 0.0), s / 2.0)
+        val m = MatIO.floats(mb)
+        val out = FloatArray(n * 3) { j -> val i = j / 3; val a = if (filled[i]) 0f else m[i]; shade[j] * (1 - a) + bg[j] * a }
+        return out to nRes
+    }
+
     /** 채널마다 '글자 없는 종이 밝기' (원래 크기). (bg uint8, 조명 shade float h*w*3, 면 색 tone u8 h*w*3) */
     fun estimateBackground(img: Mat, scale: Double = 0.25): Triple<Mat, FloatArray, ByteArray> {
         val h = img.rows(); val w = img.cols()
@@ -174,6 +277,9 @@ object Enhance {
             val dL = max(rl - Lv[it].u(), 0.0)
             if (ab < PAPER_AB && !(ab > max(PALE_AB, PALE_RATIO * dL))) 1f else 0f
         }
+        // (9차 이식) 검은 섬(인쇄된 검은 도형, 카메라 사진)은 종이가 아니다: 조명을 주변 종이에서 채운다
+        val isl = darkIslands(bg, small)
+        for (i in 0 until n) if (isl[i].toInt() != 0) paper[i] = 0f
         val pm = paper.average()
         if (pm > 0.2 && pm < 0.999) {
             val sig = k2 / 3.0
@@ -192,7 +298,6 @@ object Enhance {
         }
         val bgUp = Mat(); Imgproc.resize(bg, bgUp, sz(w, h), 0.0, 0.0, Imgproc.INTER_LINEAR)
         val bgF = Mat(); bg.convertTo(bgF, CvType.CV_32F)
-        val shUp = Mat(); Imgproc.resize(bgF, shUp, sz(w, h), 0.0, 0.0, Imgproc.INTER_LINEAR)
         // (11차) 칠해진 면을 조명에서 떼어 낸다: 조명 S 와 면 색 tone 으로 나눈다.
         val bgS = MatIO.floats(bgF)
         val ks = kodd(STROKE * max(sh, sw) * 1.5)
@@ -211,6 +316,12 @@ object Enhance {
         val vy2 = ByteArray(sh * sw) { if (ed.second[it].toInt() != 0 && keep[it].toInt() != 0) 1 else 0 }
         val (shade2, _) = Fills.separate(bgS, fine, sh, sw, k, Pair(vx2, vy2), keep)
         tone = Fills.layer(fineF, shade2, union(vx2, vy2), sh, sw, bgS, known)
+        // (24차 이식) 조명은 Python 과 같이 면을 뗀 조명(shade2)을 쓴다. 지금까지는 bg 를 그대로 조명으로 써서 닫힘 커널보다
+        // 굵은 고른 내용(작은 명도 단계 띠, 회색 상자)이 조명으로 흡수되어 하얗게 지워졌다. 면 분리가 남기는 그림자 잔여는
+        // 그리드 점검(residualGrid, 23차)으로 그 칸만 bg 로 되돌린다.
+        val (shadeFix, nResid) = residualGrid(bgS, shade2, tone, sh, sw)
+        lastResidual = nResid
+        val shUp = Mat(); Imgproc.resize(MatIO.f32(shadeFix, sh, sw, 3), shUp, sz(w, h), 0.0, 0.0, Imgproc.INTER_LINEAR)
         // 면 색은 메모리를 아끼려고 u8 (0..255 = 0..1) 로 원래 크기에 올린다
         val toneM = MatIO.f32(tone, sh, sw, 3)
         val tone8 = Mat(); toneM.convertTo(tone8, CvType.CV_8U, 255.0)
@@ -314,6 +425,41 @@ object Enhance {
         return MatIO.bytes(up)
     }
 
+    /** (24차) 진한 부분(5 백분위 밝기 < THICK_SEED)이 있는 굵은 덩어리와 이어진 옅은 영역(lum < 1 - TRANSFER_LO)을
+     *  덩어리째 굵은 내용·남길 픽셀로 넓힌다. 그 영역이 화면의 THICK_GROW 이상이면(그림자 잔여가 남은 종이와 이어짐)
+     *  씨앗 둘레 tk 만큼만. 글자로 남긴 픽셀과 색 내용은 건드리지 않는다. thick, keep 을 고친다. */
+    private fun growThick(thick: BooleanArray, keep: BooleanArray, lum: FloatArray, keepout: ByteArray,
+                          colorful: BooleanArray, tk: Int, h: Int, w: Int) {
+        val n = h * w
+        if (!thick.any { it }) return
+        val labT = Mat()
+        val nT = Imgproc.connectedComponents(MatIO.u8(ByteArray(n) { if (thick[it]) 1 else 0 }, h, w), labT, 8, CvType.CV_32S)
+        val ccT = IntArray(n); labT.get(0, 0, ccT)
+        val hist = Array(nT) { IntArray(256) }
+        for (i in 0 until n) if (ccT[i] > 0) hist[ccT[i]][(lum[i] / 1.2f * 255).toInt().coerceIn(0, 255)]++
+        val dark = BooleanArray(nT)
+        for (t in 1 until nT) {
+            val tot = hist[t].sum(); var acc = 0; var b = 0
+            while (b < 255 && acc + hist[t][b] < 0.05 * tot) { acc += hist[t][b]; b++ }
+            dark[t] = (b + 0.5) / 255.0 * 1.2 < THICK_SEED
+        }
+        val seed = ByteArray(n) { if (dark[ccT[it]]) 1 else 0 }
+        val lightc = ByteArray(n) { if (lum[it] < 1 - TRANSFER_LO && keepout[it].toInt() == 0) 1 else 0 }
+        val labL = Mat(); val stL = Mat(); val cenL = Mat()
+        val nL = Imgproc.connectedComponentsWithStats(MatIO.u8(lightc, h, w), labL, stL, cenL, 8, CvType.CV_32S)
+        val ccL = IntArray(n); labL.get(0, 0, ccL)
+        val hit = BooleanArray(nL)
+        for (i in 0 until n) if (seed[i].toInt() != 0) hit[ccL[i]] = true
+        hit[0] = false
+        for (l in 1 until nL) if (stL.get(l, Imgproc.CC_STAT_AREA)[0] >= THICK_GROW * n) hit[l] = false
+        val dM = Mat(); Imgproc.dilate(MatIO.u8(seed, h, w), dM, ellipse(tk))
+        val db = MatIO.bytes(dM)
+        for (i in 0 until n) {
+            val z = hit[ccL[i]] || (db[i].toInt() != 0 && lightc[i].toInt() != 0)
+            if (z && !colorful[i] && !(keep[i] && !thick[i])) { thick[i] = true; keep[i] = true }
+        }
+    }
+
     /** (22차) 종이에 가까운 반사율만 흰색: 가장 어두운 채널이 TRANSFER_LO 보다 덜 벗어나면 1, TRANSFER_HI 보다 더
      *  벗어나면 반사율 그대로, 사이는 섞는다 (채널을 같은 비율로 섞어 색조는 그대로). */
     private fun paperWhite(r: FloatArray, i: Int, c: Int): Double {
@@ -400,7 +546,26 @@ object Enhance {
         // (22차 이식) 표 칸의 옅은 음영 (Cells.kt = cells.py): 선 양쪽 밝기 비로 푼 칸 반사율. 경계로 찾은 면보다 우선한다.
         // 조명 추정이 넓은 옅은 칸(0.95 회색, 큰 연파랑 면)을 조명으로 삼켜 하얗게 지웠다.
         val div = FloatArray(n * 3) { tone[it].u() / 255f }
-        val cells = try { Cells.tableCells(img) } catch (e: Exception) { null }
+        var cells = try { Cells.tableCells(img) } catch (e: Exception) { null }
+        info.residualCells = lastResidual
+        if (info.residualCells > 0) {
+            // (23차 이식) 그림자가 표를 가로지르면 선을 따라 잰 비가 고르지 않아 칸이 버려진다: 그림자를 뺀 영상으로
+            // 한 번 더 찾고, 아직 칸이 아닌 곳의 칸만 보탠다.
+            val rb = ByteArray(n * 3) { (px[it].u() / max(shade[it], 1f) * 235f).roundToInt().coerceIn(0, 255).toByte() }
+            val c2 = try { Cells.tableCells(MatIO.u8(rb, h, w, 3)) } catch (e: Exception) { null }
+            if (c2 != null && c2.colors.isNotEmpty()) {
+                val labels = cells?.labels?.copyOf() ?: IntArray(n)
+                val colors = ArrayList(cells?.colors ?: emptyList())
+                val tot = IntArray(c2.colors.size + 1); val hit = IntArray(c2.colors.size + 1)
+                for (i in 0 until n) { val l = c2.labels[i]; if (l > 0) { tot[l]++; if (labels[i] > 0) hit[l]++ } }
+                for (l in 1..c2.colors.size) {
+                    if (tot[l] == 0 || hit[l] >= 0.5 * tot[l]) continue
+                    colors.add(c2.colors[l - 1])
+                    for (i in 0 until n) if (c2.labels[i] == l && labels[i] == 0) labels[i] = colors.size
+                }
+                cells = Cells.Result(labels, colors, colors.size)
+            }
+        }
         info.cells = cells?.cells ?: 0
         val members = if (cells == null) emptyList() else List(cells.colors.size) { ArrayList<Int>() }
         if (cells != null) for (i in 0 until n) {
@@ -552,6 +717,9 @@ object Enhance {
             if (info.creaseFrac <= FAINT_TEXT || !relaxFaint) break
             info.notes.add("faint text: ${"%.1f".format(info.creaseFrac * 100)}% faint pixels without seed -> relaxed seeds")
         }
+        // (24차) 굵은 덩어리의 옅은 쪽 끝(명도 단계 70~90% 칸, 사진의 밝은 부분)은 FAINT 언저리라 픽셀마다 남거나
+        // 지워져 얼룩이 된다. 진한 부분이 있는 굵은 덩어리와 이어진 '종이보다 조금이라도 어두운' 영역을 덩어리째 남긴다.
+        growThick(thick, keep, lum, keepout, colorful, tk, h, w)
         // (14차) 면 위 씨앗은 면의 잡음 점(1~3px)도 건다. 글자는 획이 이어져 덩어리가 크므로, 면 안에서 덩어리가
         // 4px 미만인 것은 지운다 (글자의 점·가느다란 조각은 주변 획과 이어져 남는다).
         fillZone?.let { fz ->
@@ -567,6 +735,11 @@ object Enhance {
         val er = Mat(); Imgproc.erode(lumM, er, ellipse(lk))
         Imgproc.GaussianBlur(er, er, Size(0.0, 0.0), lk / 2.0)
         val rmin = MatIO.floats(er)
+        // (24차) 굵은 무채색 덩어리는 반사율을 옮긴다. 국소 대비가 큰 곳(흐려 붙은 바코드 막대)만 종전처럼 늘인다.
+        val kr = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(tk.toDouble(), tk.toDouble()))
+        val dlM = Mat(); Imgproc.dilate(lumM, dlM, kr)
+        val elM = Mat(); Imgproc.erode(lumM, elM, kr)
+        val dl = MatIO.floats(dlM); val el = MatIO.floats(elM)
         val out = ByteArray(n * 3)
         val lightText = BooleanArray(n)
         val transfer = transferMask(r0, BooleanArray(n) { keep[it] || isFill[it] }, keepout, sw, h, w)
@@ -594,11 +767,13 @@ object Enhance {
             lightText[i] = text && light > 0.5
             val g = max(lum[i].toDouble(), 1e-3)
             val curvedG = ((g - lo) / (1 - lo)).coerceIn(0.0, 1.0).pow(LIGHT_GAMMA)
+            val crisp = ((dl[i] - el[i] - THICK_SPAN) / 0.1).coerceIn(0.0, 1.0)
             for (c in 0 until 3) {
                 val v = r[3 * i + c].toDouble()
                 var s = ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0)
                 if (text) s = min(s, ((v - loL) / (hi - loL)).coerceIn(0.0, 1.0))
                 if (text) s = (1 - light) * s + light * (v * curvedG / g)
+                else s = (1 - crisp) * paperWhite(r, i, c) + crisp * s
                 out[3 * i + c] = floor(s * 255).toInt().toByte()
             }
         }

@@ -36,6 +36,7 @@ object Fills {
     const val EDGE_AXIS = 2.0
     const val EDGE_END = 0.02
     const val EDGE_LINE = 0.04
+    const val EDGE_GAP = 5          // (24차) 곧은 경계 길이를 잴 때 이을 틈 (1/4 해상도 픽셀): 맞닿은 수직 경계에서 끊긴 자리
     const val FILL_DEPTH = 0.6
     const val FILL_EDGE = 0.4
     const val TONE_MIN = 0.03
@@ -138,11 +139,14 @@ object Fills {
         val sx = ByteArray(n) { if (ax[it] > EDGE_STEP && ax[it] > EDGE_AXIS * myf[it]) 1 else 0 }
         val sy = ByteArray(n) { if (ay[it] > EDGE_STEP && ay[it] > EDGE_AXIS * mxf[it]) 1 else 0 }
         val nl = odd(EDGE_LINE * max(sh, sw))
+        // (24차) T 자로 맞닿은 수직 경계(명도 단계 칸, 표의 세로 선)에서 끊긴 틈은 길이를 재기 전에 잇는다
         val sxD = Mat(); Imgproc.dilate(u8(sx, sh, sw), sxD, ones(1, 2))
+        Imgproc.morphologyEx(sxD, sxD, Imgproc.MORPH_CLOSE, ones(EDGE_GAP, 1))
         val vxM = Mat(); Imgproc.morphologyEx(sxD, vxM, Imgproc.MORPH_OPEN, ones(nl, 1))
         val vxb = MatIO.bytes(vxM)
         val vx = ByteArray(n) { if (vxb[it].toInt() != 0 && sx[it].toInt() != 0) 1 else 0 }
         val syD = Mat(); Imgproc.dilate(u8(sy, sh, sw), syD, ones(2, 1))
+        Imgproc.morphologyEx(syD, syD, Imgproc.MORPH_CLOSE, ones(1, EDGE_GAP))
         val vyM = Mat(); Imgproc.morphologyEx(syD, vyM, Imgproc.MORPH_OPEN, ones(1, nl))
         val vyb = MatIO.bytes(vyM)
         val vy = ByteArray(n) { if (vyb[it].toInt() != 0 && sy[it].toInt() != 0) 1 else 0 }

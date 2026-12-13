@@ -106,11 +106,16 @@ def table_cells(img: np.ndarray) -> tuple[np.ndarray, np.ndarray, dict]:
         if c < PAIR_MIN:
             continue
         seg = dv[s0:s0 + c]
-        rows.append((lo[s0], hi[s0], np.median(seg, axis=0), c))
         # 선을 따라 비가 고르지 않으면(한쪽이 회색 머리줄+흰 본문으로 섞인 영역) 그 영역은 한 색의 칸이 아니다
         q = np.percentile(seg.mean(axis=1), [25, 75])
+        iqr = float(q[1] - q[0])
+        # (24차) 섞인 쌍은 풀이에 넣지 않는다. 선이 안 보이는 진한 칸들이 종이와 한 영역으로 합쳐지면(명도 단계 띠),
+        # 그 영역과 옆 칸의 비는 칸 경계 쪽(옆 진한 칸)과 띠 위아래(종이) 표본이 섞여 중앙값이 엉뚱한 쪽을 고른다.
+        # 섞인 영역의 판정도 '모든 쌍이 섞였을 때' 로 바꾼다: 한 쌍만 섞였으면 섞인 쪽은 상대 영역일 수 있다.
+        if iqr <= SPREAD:
+            rows.append((lo[s0], hi[s0], np.median(seg, axis=0), c))
         for r in (lo[s0], hi[s0]):
-            spread[r] = max(spread.get(r, 0.0), float(q[1] - q[0]))
+            spread[r] = min(spread.get(r, np.inf), iqr)
     if not rows:
         return empty
     areas = np.bincount(lab.ravel(), minlength=nreg)

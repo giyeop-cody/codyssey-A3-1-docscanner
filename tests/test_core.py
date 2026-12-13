@@ -610,3 +610,18 @@ def test_select_key_prefers_paper_colored_candidate():
     mid = Candidate(np.zeros((4, 2), np.float32), "c")
     mid.support, mid.contrast, mid.fill = 0.9, 0.9, SELECT_FILL
     assert _select_key(mid) == pytest.approx(_select_key(good))
+
+
+def test_enhance_keeps_gray_step_wedge():
+    """(24차) 명도 단계 띠: 검정 → 흰색 12단계가 그림자 아래에서도 모두 단계로 남는다 (어두운 쪽이 검정으로, 옅은 쪽이
+    흰색으로 뭉개지지 않는다). experiments/wedge_eval.py 의 small_border_shadow 장면."""
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "experiments"))
+    import wedge_eval as we
+    from docscan.enhance import enhance
+    img, boxes, rb, paper = we.scene("small", True, "shadow", np.random.default_rng(0))
+    out, _, _ = enhance(img, crop=False)
+    r = we.measure(out, boxes, rb, paper)
+    assert r["merged"] == 0, r
+    assert r["max_err"] < 0.06, r

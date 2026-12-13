@@ -75,4 +75,34 @@ class PanelCellTest {
         val wl = res.labels[580 * w + 700]
         assertTrue(wl == 0 || res.colors[wl - 1].average() > 0.98)   // 흰 칸은 칠하지 않는다
     }
+
+    @Test fun keepsGrayStepWedge() {
+        // (24차) 명도 단계 띠 (wedge_eval 의 small_border_shadow 와 같은 장면): 검정 → 흰색 12단계가 모두 단계로 남는다
+        val h = 1400; val w = 1000
+        val steps = doubleArrayOf(0.04, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 0.95, 1.00)
+        val refl = FloatArray(h * w) { 1f }
+        val x0 = 300; val x1 = 700; val y0 = 520; val y1 = 570
+        val edges = IntArray(steps.size + 1) { Math.round(x0 + (x1 - x0) * it / steps.size.toDouble()).toInt() }
+        for (k in steps.indices) for (y in y0 until y1) for (x in edges[k] until edges[k + 1]) refl[y * w + x] = steps[k].toFloat()
+        val m = Mat(h, w, CvType.CV_32F); m.put(0, 0, refl)
+        for (e in edges) Imgproc.line(m, Point(e.toDouble(), y0.toDouble()), Point(e.toDouble(), (y1 - 1).toDouble()), Scalar(0.1), 2)
+        Imgproc.rectangle(m, Point(x0.toDouble(), y0.toDouble()), Point((x1 - 1).toDouble(), (y1 - 1).toDouble()), Scalar(0.1), 2)
+        for (y in intArrayOf(150, 250, 350, 800, 900, 1000)) Imgproc.putText(m, "The quick brown fox 2024", Point(80.0, y.toDouble()), 0, 1.0, Scalar(0.08), 2)
+        m.get(0, 0, refl)
+        val px = ByteArray(h * w * 3)
+        for (y in 0 until h) for (x in 0 until w) {
+            val lt = (0.62 + 0.38 * (0.5 * x / w + 0.5 * y / h)) * (1 - 0.35 * kotlin.math.exp(-(((x - 650) / 300.0).let { it * it } + ((y - 560) / 260.0).let { it * it })))
+            for (c in 0 until 3) px[3 * (y * w + x) + c] = (255 * 0.93 * refl[y * w + x] * lt).toInt().coerceIn(0, 255).toByte()
+        }
+        val out = Enhance.enhance(MatIO.u8(px, h, w, 3), null, crop = false).clean
+        val g = Mat(); Imgproc.cvtColor(out, g, Imgproc.COLOR_BGR2GRAY)
+        val gb = MatIO.bytes(g)
+        val vals = steps.indices.map { k ->
+            val cx = (edges[k] + edges[k + 1]) / 2
+            val v = IntArray(9) { gb[(545 + (it / 3 - 1) * 5) * w + cx + (it % 3 - 1) * 3].u() }.sorted()[4]
+            v / 255.0
+        }
+        for (k in steps.indices) assertTrue(abs(vals[k] - steps[k]) < 0.06, "step ${steps[k]} -> ${vals[k]}  all $vals")
+        for (k in 1 until steps.size) assertTrue(vals[k] > vals[k - 1] + 0.02, "steps merged: $vals")
+    }
 }

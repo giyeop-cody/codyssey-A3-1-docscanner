@@ -139,10 +139,11 @@ object Cells {
             if (seg.size < PAIR_MIN) continue
             val a = (key / nreg).toInt(); val b = (key % nreg).toInt()
             val med = DoubleArray(3) { c -> Stats.median(FloatArray(seg.size) { seg[it][c] }) }
-            rows.add(Row(a, b, med, seg.size))
             val mean = FloatArray(seg.size) { (seg[it][0] + seg[it][1] + seg[it][2]) / 3f }
             val q = Stats.percentile(mean, 75.0) - Stats.percentile(mean, 25.0)
-            for (r in intArrayOf(a, b)) spread[r] = max(spread[r] ?: 0.0, q)
+            // (24차) 섞인 쌍(선을 따라 비가 고르지 않음)은 풀이에 넣지 않고, 영역은 모든 쌍이 섞였을 때만 섞인 영역이다
+            if (q <= SPREAD) rows.add(Row(a, b, med, seg.size))
+            for (r in intArrayOf(a, b)) spread[r] = min(spread[r] ?: Double.POSITIVE_INFINITY, q)
         }
         if (rows.isEmpty()) return empty
         val areas = IntArray(nreg)
