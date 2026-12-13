@@ -161,6 +161,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (capturing) {   // 셔터 뒤 1 초 안에 앱을 벗어나 onBurst 가 오지 않은 경우: 셔터를 다시 켠다
+            capturing = false            // addingShot 은 그대로: 다음 셔터가 '한 장 더' 를 이어 간다
+            btnCamera.isEnabled = true
+            camStatus.text = ""
+        }
         if (!showingResult) startCamera()
     }
 
