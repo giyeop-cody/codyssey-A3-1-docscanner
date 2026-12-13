@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">문서 스캐너</string>
+    <string name="take_photo">촬영</string>
+    <string name="pick_photo">갤러리</string>
+    <string name="hint">문서를 찍거나 사진을 고르세요.\n찾은 꼭짓점은 끌어서 고칠 수 있습니다.</string>
+    <string name="apply_corners">꼭짓점 적용</string>
+    <string name="mode_color">컬러</string>
+    <string name="mode_bw">흑백</string>
+    <string name="mode_raw">보정 없음</string>
+    <string name="save_jpg">JPG 저장</string>
+    <string name="save_pdf">PDF 저장</string>
+    <string name="share">공유</string>
+    <string name="working">처리 중…</string>
+    <string name="retake">다시 찍기</string>
+    <string name="fullscreen">전체화면</string>
+    <string name="window_restore">화면 복원</string>
+    <string name="cam_hint">문서를 화면에 담고 촬영을 누르세요. 누르기 전에 휴대폰을 살짝 움직여 두면 그 움직임이 L5 (시차) 펴기에 쓰입니다.</string>
+    <string name="add_shot">한 장 더</string>
+    <string name="hint_move_for_parallax">살짝 옆으로 움직이세요 — 프레임 사이에 시차가 생겨야 L5 로 펴집니다 (0.7초)</string>
+    <string name="need_frames">앞뒤 프레임이 없습니다. 카메라로 찍은 사진만 L5 에 프레임을 더할 수 있습니다.</string>
+    <string name="hint_add_shot">같은 문서를 그대로 두고 휴대폰만 살짝 옮겨서 한 장 더 찍으세요. 프레임이 모일수록 L5 (시차) 가 정확해집니다.</string>
+    <string name="level_1">L1 원근</string>
+    <string name="level_2">L2 외곽 곡률</string>
+    <string name="level_3">L3 경계 보정</string>
+    <string name="level_4">L4 글줄 큐빅</string>
+    <string name="level_5">L5 시차</string>
+    <string name="front_camera">전면</string>
+    <string name="back_camera">후면</string>
+    <string name="no_camera_perm">카메라 권한이 없습니다. 촬영을 누르면 시스템 카메라 앱으로 찍습니다.</string>
+</resources>

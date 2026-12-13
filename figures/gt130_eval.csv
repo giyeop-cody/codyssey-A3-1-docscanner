@@ -1,0 +1,13 @@
+name,iou,corner_err,ink_iou,stage
+sample_000,0.998,1.0,0.868,L0:contour
+sample_001,0.998,1.8,0.743,L0:contour
+sample_002,0.998,1.0,0.812,L0:contour
+sample_003,0.998,0.9,0.778,L0:contour
+sample_004,0.998,0.8,0.69,L0:contour
+sample_005,0.998,1.3,0.811,L0:contour
+sample_006,0.998,1.0,0.852,L0:contour
+sample_007,0.998,1.8,0.724,L0:contour
+sample_008,0.998,0.9,0.793,L0:contour
+sample_009,0.998,0.9,0.755,L0:contour
+sample_010,0.998,1.0,0.74,L0:contour
+sample_011,0.998,1.3,0.8,L0:contour

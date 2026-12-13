@@ -1,0 +1,574 @@
+package com.codyssey.docscan
+
+import org.opencv.core.Core
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.Rect
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
+import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * 펴진 결과의 기본 후처리 (docscan/enhance.py 의 1단계 부분).
+ * 조명(배경) 추정 -> 배경 띠·테두리 물체 지우기 -> 반사율 r = I / B (그림자 제거)
+ * -> 글자/구김/노이즈 가르기 (히스테리시스) -> 대비 늘이기 -> 언샤프 -> 이진 스캔본 -> 여백 자르기.
+ * (11차) 칠해진 면(회색 표 칸·그라데이션·옅은 색 인쇄물)은 조명이 아니라 면으로 보고 색을 보존한다 (Fills.kt).
+ * (아직 없음: 검은 섬, 그림 위주 모드, 잡음·흐림 진단)
+ */
+object Enhance {
+    const val INK_CORE = 0.55
+    const val FAINT = 0.86
+    const val CORE_REACH = 0.004
+    const val BG_KERNEL = 0.025
+    const val LARGE_KERNEL = 0.12
+    const val PAPER_AB = 22.0
+    const val BG_DIST = 22.0
+    const val BG_BAND = 0.15
+    const val SPECKLE = 0.0015
+    const val SHARPEN = 0.6
+    const val FAINT_TEXT = 0.015
+    const val RELAX_CORE = 0.15
+    const val RELAX_DEPTH = 0.5
+    const val EDGE_GROW = 0.006
+    const val CROP_MARGIN = 0.02
+    const val THICK = 0.012
+    const val STROKE = 0.008
+    const val DEPTH = 0.22
+    const val LOCAL_INK = 0.012
+    const val CHROMA = 0.15
+    const val FILL_TEXT_DEPTH = 0.05  // (14차) 면 위 글자 씨앗: 면 색으로 나눈 뒤 국소 대비가 이보다 큰 좁은 획
+    const val LIGHT_SEED_LUM = 0.90   // (14차) 옅은 글자 씨앗·이진본 글자 판정의 밝기 윗끝 (면의 농담·잡음은 더 밝다)
+    const val LIGHT_FAINT = 0.93      // (14차) 면 위·가는 색 글씨가 글자일 수 있는 밝기 윗끝 (FAINT 보다 높다)
+    const val LIGHT_CORE_LO = 0.62    // (14차) 획 중심(국소 최솟값)이 이보다 어두우면 검은 글자: 지금 방식 그대로
+    const val LIGHT_CORE_HI = 0.82    // (14차) 획 중심이 이보다 밝으면 옅은 글자: 배경을 1에 둔 대비 곡선으로 늘인다
+    const val LIGHT_GAMMA = 3.0       // (14차) 옅은 글자의 대비 곡선: 배경(종이·면 색)을 1에 두고 중간톤을 내린다
+    const val PAPER_MIN = 0.3
+    const val OBJ_CHROMA = 0.25
+    const val OBJ_WHITE = 0.3
+    const val OBJ_WIN = 0.02
+    const val OBJ_MIN = 0.002
+    const val OBJ_PAPER = 0.95
+    const val DARK_FILL = 0.5
+    const val BLUR_SHARP = 0.3     // (12차) 가장자리 기울기 / 대비. 이보다 작으면 흐린 글씨다
+    const val BLUR_INK = 0.08      // 흐림이면 이진 스캔본의 글자 문턱을 이만큼 낮춘다
+    const val BLUR_TEXT_DEPTH = 0.08   // 흐린 글씨: 국소 바탕보다 이만큼만 어두워도 글자로 본다 (씨앗 근처만)
+    private const val DIST_L2 = 2      // org.opencv.imgproc.Imgproc.DIST_L2 (openpnp 4.9.0 바인딩에 상수가 없다)
+    const val INK_MIN = 0.005      // (15차) 입력 잉크가 이 비율 미만이면 글자 보존 점검을 하지 않는다
+    const val INK_KEEP = 0.5       // (15차) 결과 잉크가 입력의 이 비율 미만으로 줄면 후처리를 되돌린다
+    const val AREA_KEEP = 0.25     // (15차) 결과 면적이 입력 종이 면적의 이 비율 미만이면 되돌린다
+
+    class Info {
+        var borderFrac = 0.0
+        var objectsFrac = 0.0
+        var creaseFrac = 0.0
+        var fillFrac = 0.0
+        var speckles = 0
+        var crop: IntArray? = null
+        var rejected = false          // (15차) 채택 전 점검에서 걸려 후처리를 되돌렸다
+        var inkIn = 0.0               // (15차) 입력 이진화의 잉크 비율
+        var inkOut = 0.0              // (15차) 결과 이진화의 잉크 비율
+        val notes = ArrayList<String>()
+    }
+
+    class Result(val clean: Mat, val binary: Mat, val info: Info)
+
+    private fun kodd(k: Double): Int { val kk = max(3, k.toInt()); return if (kk % 2 == 1) kk else kk + 1 }
+
+    /** (획 두께 px) 어두운 픽셀의 연결 성분마다 거리 변환 최댓값으로 잰다. 낮은 분위(15%)를 써서
+     *  크기가 섞인 페이지에서 작은 글씨 쪽에 맞춘다. 잉크가 거의 없으면 0. */
+    private fun strokeWidth(lum: FloatArray, border: ByteArray, h: Int, w: Int): Double {
+        var cnt = 0
+        val ink = ByteArray(h * w)
+        for (i in 0 until h * w)
+            if (border[i].toInt() == 0 && lum[i] < 0.5 * (INK_CORE + FAINT)) { ink[i] = 1; cnt++ }
+        if (cnt < 64) return 0.0
+        val src = MatIO.u8(ink, h, w)
+        val dt = Mat(); Imgproc.distanceTransform(src, dt, DIST_L2, 5)
+        val dtf = MatIO.floats(dt)
+        val lab = Mat(); val st = Mat(); val cent = Mat()
+        val n = Imgproc.connectedComponentsWithStats(src, lab, st, cent, 8, CvType.CV_32S)
+        val lbl = IntArray(h * w); lab.get(0, 0, lbl)
+        val sta = IntArray(n * 5); st.get(0, 0, sta)
+        val widths = ArrayList<Float>()
+        for (i in 1 until n) {
+            val x = sta[i * 5]; val y = sta[i * 5 + 1]; val bw = sta[i * 5 + 2]; val bh = sta[i * 5 + 3]
+            if (sta[i * 5 + 4] < 4) continue
+            var mx = 0f
+            for (yy in y until y + bh) {
+                val row = yy * w
+                for (xx in x until x + bw) if (lbl[row + xx] == i && dtf[row + xx] > mx) mx = dtf[row + xx]
+            }
+            widths.add(2f * mx)
+        }
+        return if (widths.isEmpty()) 0.0 else Stats.percentile(widths.toFloatArray(), 15.0)
+    }
+
+    /** (12차) 흐림 진단: 반사율 밝기의 기울기 상위 0.5% / 글자 대비. 계단 경계 폭(px)의 역수에 비례한다. */
+    private fun sharpness(r: FloatArray, m: ByteArray, h: Int, w: Int): Double {
+        val n = h * w
+        val lum = FloatArray(n) { (r[3 * it].coerceIn(0f, 1.2f) + r[3 * it + 1].coerceIn(0f, 1.2f) + r[3 * it + 2].coerceIn(0f, 1.2f)) / 3f * 255f }
+        val lm = MatIO.f32(lum, h, w)
+        val lb = Mat(); Imgproc.GaussianBlur(lm, lb, Size(0.0, 0.0), 0.7)   // 잡음이 기울기를 부풀리지 않도록
+        val gx = Mat(); val gy = Mat()
+        Imgproc.Sobel(lb, gx, CvType.CV_32F, 1, 0, 3)
+        Imgproc.Sobel(lb, gy, CvType.CV_32F, 0, 1, 3)
+        val gxf = MatIO.floats(gx); val gyf = MatIO.floats(gy); val lbf = MatIO.floats(lb)
+        val idx = ArrayList<Int>()
+        for (i in 0 until n) if (m[i].toInt() != 0) idx.add(i)
+        if (idx.isEmpty()) return 1.0
+        val gm = FloatArray(idx.size) { hypot(gxf[idx[it]].toDouble(), gyf[idx[it]].toDouble()).toFloat() / 8f }
+        val lv = FloatArray(idx.size) { lbf[idx[it]] }
+        val contrast = Stats.percentile(lv, 95.0) - Stats.percentile(lv, 0.5)
+        return Stats.percentile(gm, 99.5) / max(contrast, 1.0)
+    }
+
+    /** 언샤프 마스크: 시그마와 세기를 획 두께에 맞춘다 (가는 획에 σ≈1 블러는 헤일로를 만든다). */
+    private fun unsharp(img: Mat, L: Int, sw: Double, amount: Double): Mat {
+        val sig = max(0.5, min(max(0.8, L / 2000.0), 0.55 * sw))
+        val amt = amount * min(1.0, max(0.4, sw / 2.5))
+        val blur = Mat(); Imgproc.GaussianBlur(img, blur, Size(0.0, 0.0), sig)
+        val out = Mat(); Core.addWeighted(img, 1 + amt, blur, -amt, 0.0, out)
+        return out
+    }
+    private fun ellipse(k: Int) = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(k.toDouble(), k.toDouble()))
+    private fun sz(w: Int, h: Int) = Size(w.toDouble(), h.toDouble())
+
+    /** 채널마다 '글자 없는 종이 밝기' (원래 크기). (bg uint8, 조명 shade float h*w*3, 면 색 tone u8 h*w*3) */
+    fun estimateBackground(img: Mat, scale: Double = 0.25): Triple<Mat, FloatArray, ByteArray> {
+        val h = img.rows(); val w = img.cols()
+        val small = Mat(); Imgproc.resize(img, small, sz(max(8, (w * scale).toInt()), max(8, (h * scale).toInt())), 0.0, 0.0, Imgproc.INTER_AREA)
+        val sh = small.rows(); val sw = small.cols()
+        val k = kodd(BG_KERNEL * max(sh, sw))
+        var bg = Mat(); Imgproc.morphologyEx(small, bg, Imgproc.MORPH_CLOSE, ellipse(k))
+        Imgproc.medianBlur(bg, bg, kodd((k / 2).toDouble()))
+        val k2 = kodd(LARGE_KERNEL * max(sh, sw))
+        // 종이와 색도가 다른 곳(색 도형, 사진)의 조명은 주변 종이에서 정규화 컨볼루션으로 채운다.
+        val labM = Mat(); Imgproc.cvtColor(bg, labM, Imgproc.COLOR_BGR2Lab)
+        val lab = MatIO.bytes(labM)
+        val n = sh * sw
+        val Lv = ByteArray(n) { lab[3 * it] }
+        val med = Stats.percentileU8(Lv, 50.0)
+        val bright = { i: Int -> Lv[i].u() >= med }
+        val ra = Stats.percentileU8(ByteArray(n) { lab[3 * it + 1] }, 50.0, n, bright)
+        val rb = Stats.percentileU8(ByteArray(n) { lab[3 * it + 2] }, 50.0, n, bright)
+        val paper = FloatArray(n) { if (hypot(lab[3 * it + 1].u() - ra, lab[3 * it + 2].u() - rb) < PAPER_AB) 1f else 0f }
+        val pm = paper.average()
+        if (pm > 0.2 && pm < 0.999) {
+            val sig = k2 / 3.0
+            val bgb = MatIO.bytes(bg)
+            val num = FloatArray(n * 3) { bgb[it].u() * paper[it / 3] }
+            val nb = Mat(); Imgproc.GaussianBlur(MatIO.f32(num, sh, sw, 3), nb, Size(0.0, 0.0), sig)
+            val db = Mat(); Imgproc.GaussianBlur(MatIO.f32(paper, sh, sw, 1), db, Size(0.0, 0.0), sig)
+            val nf = MatIO.floats(nb); val df = MatIO.floats(db)
+            val out = ByteArray(n * 3) { i ->
+                if (paper[i / 3] > 0) bgb[i] else {
+                    val v = nf[i] / max(df[i / 3], 1e-3f)
+                    (if (v <= 0f) 0 else if (v >= 255f) 255 else floor(v).toInt()).toByte()
+                }
+            }
+            bg = MatIO.u8(out, sh, sw, 3)
+        }
+        val bgUp = Mat(); Imgproc.resize(bg, bgUp, sz(w, h), 0.0, 0.0, Imgproc.INTER_LINEAR)
+        val bgF = Mat(); bg.convertTo(bgF, CvType.CV_32F)
+        val shUp = Mat(); Imgproc.resize(bgF, shUp, sz(w, h), 0.0, 0.0, Imgproc.INTER_LINEAR)
+        // (11차) 칠해진 면을 조명에서 떼어 낸다: 조명 S 와 면 색 tone 으로 나눈다.
+        val bgS = MatIO.floats(bgF)
+        val ks = kodd(STROKE * max(sh, sw) * 1.5)
+        val fineM = Mat(); Imgproc.morphologyEx(small, fineM, Imgproc.MORPH_CLOSE, ellipse(ks))
+        Imgproc.medianBlur(fineM, fineM, 3)
+        val fine = MatIO.bytes(fineM)
+        val fineF = FloatArray(sh * sw * 3) { fine[it].u().toFloat() }
+        var (shadeS, ed) = Fills.separate(bgS, fine, sh, sw, k)
+        var tone = Fills.layer(fineF, shadeS, union(ed.first, ed.second), sh, sw, bgS, null)
+        // (12차) 면이 남은 곳의 경계만 다시 써서 조명을 한 번 더 정제한다. 표 줄 안의 그림자진 종이는
+        // 면이 아니므로 그곳의 기울기는 지우지 않는다(지우면 조명이 그림자를 따라가지 못해 종이가 회색으로 남는다).
+        val known = ByteArray(sh * sw) { i -> if (min(tone[3 * i], min(tone[3 * i + 1], tone[3 * i + 2])) < 1f) 1 else 0 }
+        val kd = Mat(); Imgproc.dilate(MatIO.u8(known, sh, sw), kd, Mat.ones(7, 7, CvType.CV_8U))
+        val keep = MatIO.bytes(kd)
+        val vx2 = ByteArray(sh * sw) { if (ed.first[it].toInt() != 0 && keep[it].toInt() != 0) 1 else 0 }
+        val vy2 = ByteArray(sh * sw) { if (ed.second[it].toInt() != 0 && keep[it].toInt() != 0) 1 else 0 }
+        val (shade2, _) = Fills.separate(bgS, fine, sh, sw, k, Pair(vx2, vy2), keep)
+        tone = Fills.layer(fineF, shade2, union(vx2, vy2), sh, sw, bgS, known)
+        // 면 색은 메모리를 아끼려고 u8 (0..255 = 0..1) 로 원래 크기에 올린다
+        val toneM = MatIO.f32(tone, sh, sw, 3)
+        val tone8 = Mat(); toneM.convertTo(tone8, CvType.CV_8U, 255.0)
+        val toneUp = Mat(); Imgproc.resize(tone8, toneUp, sz(w, h), 0.0, 0.0, Imgproc.INTER_LINEAR)
+        return Triple(bgUp, MatIO.floats(shUp), MatIO.bytes(toneUp))
+    }
+
+    private fun union(a: ByteArray, b: ByteArray) = ByteArray(a.size) { if (a[it].toInt() != 0 || b[it].toInt() != 0) 1 else 0 }
+
+    /** 테두리에 닿은 덩어리 (stats 로) 를 out 에 1 로 칠한다. keep(i, x,y,w,h,area) 가 true 인 것만. */
+    private fun components(m: ByteArray, h: Int, w: Int, keep: (Int, Int, Int, Int, Int, Int, IntArray) -> Boolean): ByteArray {
+        val lab = Mat(); val st = Mat(); val cen = Mat()
+        val n = Imgproc.connectedComponentsWithStats(MatIO.u8(m, h, w), lab, st, cen, 8, CvType.CV_32S)
+        val cc = IntArray(h * w); lab.get(0, 0, cc)
+        val s = IntArray(n * 5); st.get(0, 0, s)
+        val ok = BooleanArray(n)
+        for (i in 1 until n) ok[i] = keep(i, s[5 * i], s[5 * i + 1], s[5 * i + 2], s[5 * i + 3], s[5 * i + 4], cc)
+        return ByteArray(h * w) { if (ok[cc[it]]) 1 else 0 }
+    }
+
+    /** 펴진 좌표 종이 마스크 밖의, 화면 테두리에 닿은 덩어리 (가장자리 그늘선까지 grow 만큼 넓힘). */
+    fun borderFromPaperMask(paper: ByteArray, h: Int, w: Int): ByteArray {
+        val non = ByteArray(h * w) { if (paper[it].toInt() == 0) 1 else 0 }
+        val out = components(non, h, w) { _, x, y, ww, hh, _, _ -> x == 0 || y == 0 || x + ww >= w || y + hh >= h }
+        val k = kodd(EDGE_GROW * max(h, w))
+        val d = Mat(); Imgproc.dilate(MatIO.u8(out, h, w), d, ellipse(k))
+        return MatIO.bytes(d)
+    }
+
+    /** 종이 마스크가 없을 때: 조명 추정 bg 의 색이 종이 기준색과 먼, 테두리에 닿은 덩어리. */
+    fun borderBackground(bg: Mat): ByteArray {
+        val h = bg.rows(); val w = bg.cols()
+        val labM = Mat(); Imgproc.cvtColor(bg, labM, Imgproc.COLOR_BGR2Lab)
+        val lab = MatIO.bytes(labM)
+        // (11차) 기준색은 화면 중앙이 아니라 '가장 밝은 큰 면', 즉 종이다. 표가 페이지 대부분을 덮으면 중앙이
+        // 회색 면이 되고, 종이인 흰 여백이 기준과 달라 배경 띠로 몰린다. 그러면 면 전체가 배경에 닿은 것으로
+        // 보여 지워진다. 밝은 쪽(종이)을 기준으로 잡으면 어두운 배경(책상)만 배경 띠로 남는다.
+        val thr = Stats.percentileU8(ByteArray(h * w) { lab[3 * it] }, 70.0)
+        val bright = { i: Int -> lab[3 * i].u() >= thr }
+        val ref = DoubleArray(3) { c -> Stats.percentileU8(ByteArray(h * w) { lab[3 * it + c] }, 50.0, h * w, bright) }
+        val m = ByteArray(h * w) {
+            val dl = 0.35 * (lab[3 * it].u() - ref[0]); val da = lab[3 * it + 1].u() - ref[1]; val db = lab[3 * it + 2].u() - ref[2]
+            if (sqrt(dl * dl + da * da + db * db) > BG_DIST) 1 else 0
+        }
+        val bh = (BG_BAND * h).toInt(); val bw = (BG_BAND * w).toInt()
+        return components(m, h, w) { i, x, y, ww, hh, area, cc ->
+            val touches = x == 0 || y == 0 || x + ww >= w || y + hh >= h
+            if (!touches || area < 0.002 * h * w) false else {
+                var deep = 0
+                for (yy in max(y, bh) until min(y + hh, h - bh)) for (xx in max(x, bw) until min(x + ww, w - bw))
+                    if (cc[yy * w + xx] == i) deep++
+                deep <= 0.2 * area
+            }
+        }
+    }
+
+    /** 화면 테두리로 들어온 문서 아닌 물체 (상대 채도, 흰 바탕 비율). */
+    fun borderObjects(img: Mat, r: FloatArray, paper: ByteArray?, scale: Double = 0.25): ByteArray {
+        val h = img.rows(); val w = img.cols()
+        val sw = max(8, (w * scale).toInt()); val sh = max(8, (h * scale).toInt())
+        val imS = Mat(); Imgproc.resize(img, imS, sz(sw, sh), 0.0, 0.0, Imgproc.INTER_AREA)
+        val rc = FloatArray(r.size) { r[it].coerceIn(0f, 1.2f) }
+        val rsM = Mat(); Imgproc.resize(MatIO.f32(rc, h, w, 3), rsM, sz(sw, sh), 0.0, 0.0, Imgproc.INTER_AREA)
+        val im = MatIO.bytes(imS); val rs = MatIO.floats(rsM)
+        val n = sw * sh
+        val k = kodd(OBJ_WIN * max(sw, sh))
+        val rel = FloatArray(n) {
+            val b = im[3 * it].u(); val g = im[3 * it + 1].u(); val rr = im[3 * it + 2].u()
+            val mx = max(b, max(g, rr)); val mn = min(b, min(g, rr))
+            if ((mx - mn).toFloat() / max(mx, 1) > OBJ_CHROMA) 1f else 0f
+        }
+        val white = FloatArray(n) { if ((rs[3 * it] + rs[3 * it + 1] + rs[3 * it + 2]) / 3 > 0.85f) 1f else 0f }
+        fun boxBlur(a: FloatArray, kk: Int): FloatArray {
+            val o = Mat(); Imgproc.blur(MatIO.f32(a, sh, sw), o, Size(kk.toDouble(), kk.toDouble())); return MatIO.floats(o)
+        }
+        val colB = boxBlur(rel, k); val texB = boxBlur(white, 2 * k + 1)
+        val col = ByteArray(n) { if (colB[it] > 0.5f) 1 else 0 }
+        val tex = ByteArray(n) { if (texB[it] < OBJ_WHITE) 1 else 0 }
+        val ps: ByteArray? = paper?.let {
+            val o = Mat(); Imgproc.resize(MatIO.u8(it, h, w), o, sz(sw, sh), 0.0, 0.0, Imgproc.INTER_NEAREST); MatIO.bytes(o)
+        }
+        val out = ByteArray(n)
+        for ((m0, needOneSide) in listOf(col to true, tex to false)) {
+            val mc = Mat(); Imgproc.morphologyEx(MatIO.u8(m0, sh, sw), mc, Imgproc.MORPH_CLOSE, Mat.ones(k, k, CvType.CV_8U))
+            val sel = components(MatIO.bytes(mc), sh, sw) { i, x, y, ww, hh, area, cc ->
+                if (area < OBJ_MIN * sw * sh) return@components false
+                val l = x == 0; val t = y == 0; val rr = x + ww >= sw; val b = y + hh >= sh
+                if (!(l || t || rr || b)) return@components false
+                if (needOneSide && ((l && rr) || (t && b))) return@components false
+                if (ps != null) {
+                    var inP = 0
+                    for (yy in y until y + hh) for (xx in x until x + ww) { val j = yy * sw + xx; if (cc[j] == i && ps[j].toInt() != 0) inP++ }
+                    if (inP >= OBJ_PAPER * area) return@components false
+                }
+                true
+            }
+            for (j in 0 until n) if (sel[j].toInt() != 0) out[j] = 1
+        }
+        val d = Mat(); Imgproc.dilate(MatIO.u8(out, sh, sw), d, Mat.ones(3, 3, CvType.CV_8U))
+        val up = Mat(); Imgproc.resize(d, up, sz(w, h), 0.0, 0.0, Imgproc.INTER_NEAREST)
+        return MatIO.bytes(up)
+    }
+
+    /** (깨끗한 컬러, 이진 스캔본, 정보). paperMask: 펴진 좌표 종이 마스크 (0/1), 없으면 null. */
+    fun enhance(img: Mat, paperMask0: ByteArray?, crop: Boolean = true, sharpen: Boolean = true,
+                relaxFaint: Boolean = true): Result {
+        val info = Info()
+        val h = img.rows(); val w = img.cols(); val n = h * w
+        val L = max(h, w)
+        var paperMask = paperMask0
+        if (paperMask != null) {
+            val frac = paperMask.count { it.toInt() != 0 }.toDouble() / n
+            if (frac < PAPER_MIN) { info.notes.add("paper mask ${"%.0f".format(frac * 100)}% < 30%: ignored"); paperMask = null }
+        }
+        val (bg, shade, tone) = estimateBackground(img)
+        val border = if (paperMask != null) borderFromPaperMask(paperMask, h, w) else borderBackground(bg)
+        // 그림자 제거: 반사율 r = I / B
+        val px = MatIO.bytes(img)
+        var r = FloatArray(n * 3) { px[it].u() / max(shade[it], 1f) }
+        val obj = borderObjects(img, r, paperMask)
+        info.objectsFrac = obj.count { it.toInt() != 0 }.toDouble() / n
+        for (i in 0 until n) if (obj[i].toInt() != 0) border[i] = 1
+        info.borderFrac = border.count { it.toInt() != 0 }.toDouble() / n
+        // (11차) 칠해진 면: 면 색으로 한 번 더 나눠 글자만 가른 뒤, 마지막에 면 색을 다시 입힌다.
+        // 종이만 흰색으로 정규화되고 회색 표 칸·그라데이션·옅은 색 인쇄물은 색을 그대로 남긴다.
+        val isFill = BooleanArray(n) {
+            border[it].toInt() == 0 &&
+                min(tone[3 * it].u(), min(tone[3 * it + 1].u(), tone[3 * it + 2].u())) / 255f < 1f - Fills.TONE_MIN / 2
+        }
+        var anyFill = false
+        for (i in 0 until n) if (isFill[i]) { anyFill = true; break }
+        if (anyFill) {
+            var anyBorder = false
+            for (i in 0 until n) if (border[i].toInt() != 0) { anyBorder = true; break }
+            if (anyBorder) {
+                // 배경 띠에 둘레의 절반 이상이 닿은 면은 번진 것이므로 버린다
+                val fillB = ByteArray(n) { if (isFill[it]) 1 else 0 }
+                val lab = Mat(); val st = Mat(); val cen = Mat()
+                val m = Imgproc.connectedComponentsWithStats(MatIO.u8(fillB, h, w), lab, st, cen, 8, CvType.CV_32S)
+                val cc = IntArray(n); lab.get(0, 0, cc)
+                val sa = IntArray(m * 5); st.get(0, 0, sa)
+                val er = Mat(); Imgproc.erode(MatIO.u8(fillB, h, w), er, Mat.ones(3, 3, CvType.CV_8U))
+                val eb = MatIO.bytes(er)
+                val ring = ByteArray(n) { if (fillB[it].toInt() != 0 && eb[it].toInt() == 0) 1 else 0 }
+                val nearB = Mat()
+                Imgproc.dilate(MatIO.u8(ByteArray(n) { if (border[it].toInt() != 0) 1 else 0 }, h, w), nearB,
+                    Mat.ones(5, 5, CvType.CV_8U))
+                val nb = MatIO.bytes(nearB)
+                for (i in 1 until m) {
+                    val x = sa[5 * i]; val y = sa[5 * i + 1]; val ww = sa[5 * i + 2]; val hh = sa[5 * i + 3]
+                    var rc = 0; var rn = 0
+                    for (yy in y until y + hh) {
+                        val row = yy * w
+                        for (xx in x until x + ww) {
+                            val j = row + xx
+                            if (cc[j] == i && ring[j].toInt() != 0) { rc++; if (nb[j].toInt() != 0) rn++ }
+                        }
+                    }
+                    if (rc > 0 && rn.toDouble() / rc > 0.5) for (j in 0 until n) if (cc[j] == i) isFill[j] = false
+                }
+            }
+        }
+        var fillCnt = 0
+        for (i in 0 until n) if (isFill[i]) fillCnt++
+        info.fillFrac = fillCnt.toDouble() / n
+        // 이진 스캔본에서 '진한 면' 판정에 쓸 반사율 (면 색으로 나누기 전)
+        val lumAbs = FloatArray(n) {
+            0.114f * r[3 * it].coerceIn(0f, 1f) + 0.587f * r[3 * it + 1].coerceIn(0f, 1f) +
+                0.299f * r[3 * it + 2].coerceIn(0f, 1f)
+        }
+        val r0 = r
+        r = FloatArray(n * 3) { if (isFill[it / 3]) r0[it] / max(tone[it].u() / 255f, 0.05f) else r0[it] }
+        r = FloatArray(n * 3) { r[it].coerceIn(0f, 1.2f) }
+        // (12차) 흐림 진단: 가장자리 기울기 / 대비가 작으면 글자 획이 넓게 번려 있다.
+        val dm = ByteArray(n) { if (border[it].toInt() == 0) 1 else 0 }
+        val dmUse = if (dm.count { it.toInt() != 0 } >= 0.05 * n) dm else ByteArray(n) { 1 }
+        val blurry = sharpness(r0, dmUse, h, w) < BLUR_SHARP
+        if (blurry) info.notes.add("blur: unsharp x2, ink threshold -$BLUR_INK")
+        val sharpenAmt = if (blurry) SHARPEN * 2 else SHARPEN
+        var inkMid = 0.5 * (INK_CORE + FAINT)
+        if (blurry) inkMid -= BLUR_INK
+        // lum = gray(uint8(r*255/1.2)) * 1.2/255
+        val r8 = ByteArray(n * 3) { floor((r[it] * 255f / 1.2f).toDouble()).toInt().coerceIn(0, 255).toByte() }
+        val g8 = Mat(); Imgproc.cvtColor(MatIO.u8(r8, h, w, 3), g8, Imgproc.COLOR_BGR2GRAY)
+        val gb = MatIO.bytes(g8)
+        val lum = FloatArray(n) { gb[it].u() * 1.2f / 255f }
+        val lumM = MatIO.f32(lum, h, w)
+        // (10차) 커널은 페이지 크기가 아니라 획 두께에 맞춘다: 작은 글씨(획 1~2px)에 긴 변 0.8% 닫힘과
+        // 0.4% 씨앗 확장을 걸면 옆 글자·구멍이 붙어 더 알아보기 어려워진다.
+        val sw0 = strokeWidth(lum, border, h, w)
+        val sw = max(1.0, if (sw0 > 0) sw0 else STROKE * L)
+        // 국소 깊이 (작은 닫힘 - 원래): 좁고 깊은 획 = 글자
+        val sk = kodd(min(max(1.6 * sw, 3.0), STROKE * L))
+        var reach = kodd(min(max(1.6 * sw, 3.0), 2 * CORE_REACH * L + 1))
+        val cl = Mat(); Imgproc.morphologyEx(lumM, cl, Imgproc.MORPH_CLOSE, ellipse(sk))
+        val clf = MatIO.floats(cl)
+        var depth = FloatArray(n) { clf[it] - lum[it] }
+        if (blurry) {
+            // 흐린 글씨는 획이 넓게 번져 작은 닫힘으로는 바탕이 돌아오지 않아 깊이가 거의 잡히지 않는다(씨앗 없음).
+            // 번진 획 두께에 맞춘 닫힘으로도 잰다. 구김은 이보다 넓고 얕아 여전히 깊이가 작다.
+            val skb = kodd(min(max(2.5 * sw, 5.0), STROKE * L))
+            val cl2 = Mat(); Imgproc.morphologyEx(lumM, cl2, Imgproc.MORPH_CLOSE, ellipse(skb))
+            val cl2f = MatIO.floats(cl2)
+            depth = FloatArray(n) { max(depth[it], cl2f[it] - lum[it]) }
+            reach = max(reach, kodd(min(max(2.5 * sw, 5.0), 2 * CORE_REACH * L + 1)))
+        }
+        // 배경 띠(손, 책상)과 그 경계의 어두운 선(손 그림자의 가장자리, 종이 가장자리 그늘)은 글자가 아니다:
+        // 띠에서 EDGE_GROW 만큼 안쪽까지 글자로 보지 않는다.
+        val kg = kodd(max(3.0, EDGE_GROW * L))
+        val koM = Mat(); Imgproc.dilate(MatIO.u8(border, h, w), koM, ellipse(kg))
+        val keepout = MatIO.bytes(koM)
+        // 번진 글씨는 반사율이 0.85~0.95 에 머는다: '국소 바탕보다 조금 어두운' 픽셀도 글자로 보고 씨앗 근처만 남긴다.
+        val faint = BooleanArray(n) {
+            (lum[it] < FAINT || (blurry && depth[it] > BLUR_TEXT_DEPTH)) && keepout[it].toInt() == 0
+        }
+        val tk = kodd(max(THICK * L, 2.5 * sw))
+        val thM = Mat(); Imgproc.morphologyEx(MatIO.u8(ByteArray(n) { if (faint[it]) 1 else 0 }, h, w), thM, Imgproc.MORPH_OPEN, ellipse(tk))
+        val thb = MatIO.bytes(thM)
+        val thick = BooleanArray(n) { thb[it].toInt() != 0 }
+        val colorful = BooleanArray(n) {
+            val a = r[3 * it]; val b = r[3 * it + 1]; val c = r[3 * it + 2]
+            max(a, max(b, c)) - min(a, min(b, c)) > CHROMA
+        }
+        // (14차) 가는 색 글씨(연한 파란 글자)와 면 위 글자는 밝기가 FAINT 위에 머문다. 색이 있거나 면 위인
+        // 픽셀은 글자 후보로 본다. 배경 띠(keepout)는 그대로 뺀다.
+        for (i in 0 until n)
+            if (keepout[i].toInt() == 0 && lum[i] < LIGHT_FAINT && (colorful[i] || isFill[i])) faint[i] = true
+        // (14차) 면 위 글자 씨앗을 찾을 영역: 면 마스크는 잉크를 빼므로 면 위의 글자는 구멍이다. 구멍을 메우고
+        // (닫힘) 바깥쪽을 뺀 내부에서만 찾는다 — 면과 종이의 경계는 국소 대비가 커서 글자처럼 보이기 때문이다.
+        var fillZone: BooleanArray? = null
+        if (isFill.any { it }) {
+            val kz = kodd(2 * sw + 1)
+            val solidM = Mat()
+            Imgproc.morphologyEx(MatIO.u8(ByteArray(n) { if (isFill[it]) 1 else 0 }, h, w), solidM,
+                                 Imgproc.MORPH_CLOSE, ellipse(kz))
+            val innerM = Mat(); Imgproc.erode(solidM, innerM, ellipse(5))
+            val ib = MatIO.bytes(innerM)
+            fillZone = BooleanArray(n) { ib[it].toInt() != 0 }
+        }
+        var keep = BooleanArray(n)
+        var core = ByteArray(n)
+        var anyBorder = false
+        for (i in 0 until n) if (border[i].toInt() != 0) { anyBorder = true; break }
+        val zone = if (anyBorder) {
+            val kz = 3 * kg - 2
+            val zM = Mat(); Imgproc.dilate(MatIO.u8(border, h, w), zM, ellipse(if (kz % 2 == 1) kz else kz + 1))
+            MatIO.bytes(zM)
+        } else null
+        val deepRelax = if (blurry) 0.35 else RELAX_DEPTH
+        for ((inkCore, deep) in listOf(INK_CORE to DEPTH, (INK_CORE + RELAX_CORE) to DEPTH * deepRelax)) {
+            val fz = fillZone
+            val c0 = ByteArray(n) {
+                val base = keepout[it].toInt() == 0 && (lum[it] < inkCore || (depth[it] > deep && lum[it] < FAINT))
+                // (14차) 면 위 글자는 국소 대비가 작아 전역 DEPTH 로는 씨앗이 되지 못한다. 면 안에서는
+                // '면보다 조금만 어두운 좁은 획'도 씨앗으로 본다 (구김·면의 농담은 이보다 넓고 얕아 깊이가 작다).
+                val fs = fz != null && fz[it] && keepout[it].toInt() == 0 &&
+                        depth[it] > FILL_TEXT_DEPTH && lum[it] < LIGHT_SEED_LUM
+                if (base || fs) 1 else 0
+            }
+            val minA = (SPECKLE * L) * (SPECKLE * L)
+            var nSmall = 0
+            core = components(c0, h, w) { _, _, _, _, _, area, _ -> if (area < minA) { nSmall++; false } else true }
+            info.speckles = nSmall
+            if (zone != null) {
+                // 배경 띠(손·책상)에 붙어서 시작하는 어두운 성분은 띠의 그림자 가장자리·그늘선이다: 손이 플래시를
+                // 막아 생긴 그림자의 경계는 좁고 깊어 글자 씨앗처럼 보이지만 띠에서 떨어져 끝난다.
+                val labC = Mat(); val stC = Mat(); val cenC = Mat()
+                val nC = Imgproc.connectedComponentsWithStats(MatIO.u8(core, h, w), labC, stC, cenC, 8, CvType.CV_32S)
+                if (nC > 1) {
+                    val ccC = IntArray(n); labC.get(0, 0, ccC)
+                    val touch = BooleanArray(nC)
+                    for (i in 0 until n) if (zone[i].toInt() != 0) touch[ccC[i]] = true
+                    touch[0] = false
+                    core = ByteArray(n) { if (touch[ccC[it]]) 0 else core[it] }
+                }
+            }
+            val nearM = Mat(); Imgproc.dilate(MatIO.u8(core, h, w), nearM, ellipse(reach))
+            val nb = MatIO.bytes(nearM)
+            var crease = 0
+            keep = BooleanArray(n) {
+                val near = nb[it].toInt() != 0 || thick[it] || colorful[it]
+                if (faint[it] && !near) crease++
+                faint[it] && near
+            }
+            info.creaseFrac = crease.toDouble() / n
+            if (info.creaseFrac <= FAINT_TEXT || !relaxFaint) break
+            info.notes.add("faint text: ${"%.1f".format(info.creaseFrac * 100)}% faint pixels without seed -> relaxed seeds")
+        }
+        // (14차) 면 위 씨앗은 면의 잡음 점(1~3px)도 건다. 글자는 획이 이어져 덩어리가 크므로, 면 안에서 덩어리가
+        // 4px 미만인 것은 지운다 (글자의 점·가느다란 조각은 주변 획과 이어져 남는다).
+        fillZone?.let { fz ->
+            if (keep.any { it }) {
+                val ft = ByteArray(n) { if (keep[it] && fz[it]) 1 else 0 }
+                val kept = components(ft, h, w) { _, _, _, _, _, area, _ -> area >= 4 }
+                for (i in 0 until n) if (fz[i] && kept[i].toInt() == 0) keep[i] = false
+            }
+        }
+        // 대비 늘이기: 전역 [INK_CORE*0.5, FAINT] -> [0,1], 글자는 국소 최솟값(획 중심)을 검정으로
+        val lo = INK_CORE * 0.5; val hi = FAINT
+        val lk = kodd(min(max(2.2 * sw, 3.0), LOCAL_INK * L))
+        val er = Mat(); Imgproc.erode(lumM, er, ellipse(lk))
+        Imgproc.GaussianBlur(er, er, Size(0.0, 0.0), lk / 2.0)
+        val rmin = MatIO.floats(er)
+        val out = ByteArray(n * 3)
+        val lightText = BooleanArray(n)
+        for (i in 0 until n) {
+            if (!keep[i]) { out[3 * i] = -1; out[3 * i + 1] = -1; out[3 * i + 2] = -1; continue }
+            val text = !(thick[i] || colorful[i])
+            val loL = min(rmin[i].toDouble(), hi - 0.2)
+            // (14차) 옅은 글자(연한 인쇄 글자·가는 색 글씨·면 위 글자)는 획 중심 밝기가 0.65~0.85 에 머문다.
+            // 종이 기준 FAINT 로 늘이면 하얗게 클리핑되므로, 획 중심이 옅은 글자에만 '배경을 1에 둔 대비 곡선'을
+            // 섞어 건다. 검은 글자는 그대로라 가장자리가 두꺼워지지 않는다. 채널 비율은 지키므로 색은 그대로다.
+            val t = ((rmin[i] - LIGHT_CORE_LO) / (LIGHT_CORE_HI - LIGHT_CORE_LO)).coerceIn(0.0, 1.0)
+            val light = t * t * (3 - 2 * t)
+            lightText[i] = text && light > 0.5
+            val g = max(lum[i].toDouble(), 1e-3)
+            val curvedG = ((g - lo) / (1 - lo)).coerceIn(0.0, 1.0).pow(LIGHT_GAMMA)
+            for (c in 0 until 3) {
+                val v = r[3 * i + c].toDouble()
+                var s = ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0)
+                if (text) s = min(s, ((v - loL) / (hi - loL)).coerceIn(0.0, 1.0))
+                if (text) s = (1 - light) * s + light * (v * curvedG / g)
+                out[3 * i + c] = floor(s * 255).toInt().toByte()
+            }
+        }
+        // 면 색을 다시 입힌다 (종이는 tone = 1 이라 그대로 흰색)
+        for (i in 0 until n) if (isFill[i]) for (c in 0 until 3) {
+            val v = out[3 * i + c].u() * (tone[3 * i + c].u() / 255f)
+            out[3 * i + c] = v.roundToInt().coerceIn(0, 255).toByte()
+        }
+        var clean = MatIO.u8(out, h, w, 3)
+        if (sharpen) clean = unsharp(clean, L, sw, sharpenAmt)
+        val bin = ByteArray(n) {
+            val inkText = keep[it] && (lum[it] < inkMid || core[it].toInt() != 0) || lightText[it]
+            val inkFill = isFill[it] && lumAbs[it] < DARK_FILL
+            if (inkText || inkFill) 0 else -1
+        }
+        var binary = MatIO.u8(bin, h, w)
+        if (crop) {
+            var x0 = w; var y0 = h; var x1 = -1; var y1 = -1
+            for (i in 0 until n) if (bin[i].toInt() == 0) {
+                val y = i / w; val x = i % w
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+            }
+            if (x1 >= 0) {
+                val m = (CROP_MARGIN * L).toInt()
+                val cx0 = max(0, x0 - m); val cx1 = min(w, x1 + 1 + m); val cy0 = max(0, y0 - m); val cy1 = min(h, y1 + 1 + m)
+                if ((cx1 - cx0).toLong() * (cy1 - cy0) < 0.97 * h * w) {
+                    val rect = Rect(cx0, cy0, cx1 - cx0, cy1 - cy0)
+                    clean = Mat(clean, rect).clone(); binary = Mat(binary, rect).clone()
+                    info.crop = intArrayOf(cx0, cy0, cx1, cy1)
+                }
+            }
+        }
+        // (15차) 채택 전 점검: 후처리는 '더 깨끗한 같은 문서' 를 만들어야 한다. 글자가 절반 이상 사라지거나
+        // 종이가 크게 잘려 나가면(7차: 900×600 사진 → 52×87 조각) 하지 않은 쪽을 돌려준다.
+        val inBin = Pre.scanBinarize(img)
+        val ib = MatIO.bytes(inBin)
+        var inkInN = 0
+        for (i in 0 until n) if (ib[i].toInt() < 128) inkInN++
+        val ob = MatIO.bytes(binary)
+        var inkOutN = 0
+        for (i in 0 until ob.size) if (ob[i].toInt() < 128) inkOutN++
+        val areaOut = clean.rows().toLong() * clean.cols() / (h.toDouble() * w)
+        val areaIn = paperMask?.let { pm -> pm.count { it.toInt() != 0 }.toDouble() / n }
+        info.inkIn = inkInN.toDouble() / n
+        info.inkOut = if (ob.isEmpty()) 0.0 else inkOutN.toDouble() / ob.size
+        val badInk = info.inkIn >= INK_MIN && info.inkOut < INK_KEEP * info.inkIn
+        val badArea = areaIn != null && areaIn >= PAPER_MIN && areaOut < AREA_KEEP * areaIn
+        if (badInk || badArea) {
+            info.rejected = true
+            info.notes.add("rejected: ink %.1f%%->%.1f%% area %.0f%%".format(100 * info.inkIn, 100 * info.inkOut, 100 * areaOut))
+            return Result(img, inBin, info)
+        }
+        return Result(clean, binary, info)
+    }
+}

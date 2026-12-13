@@ -8,3 +8,16 @@ data/images/
 output/app/
 output/webcam/
 data/extra/
+data/gt/*.png
+
+output/android/kt/
+android/plain/build/
+# 16차: 합성 책 페이지·복구 이미지·GT 검수 시트는 스크립트로 다시 만들 수 있다
+data/synth_bookwarp/
+data/images_recovered/
+figures/gt_check/
+.tmp/
+data/dewarp_gt_130/
+.tmp_*
+# 18차: Google Drive 에서 받은 평가 쌍(91MB) 은 올리지 않는다 — scripts/score_pairs.py 의 DATASETS 참조
+data/pairs/

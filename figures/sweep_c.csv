@@ -1,0 +1,5 @@
+ref,subject,n_det,det_mean,det_iou90,det_valid,n_dw,dw_mean,render_min_side,ink_ratio,render_err,import_error
+36336d2,"10차: 원본|최종 비교 이미지 전체 (cv19 20, page_dewarp 15, DocUNet 130) 와 ",37,0.5594,13,21,12,0.5603,434,1.0,0,
+v0.8.0,Release 0.8-plain (versionCode 9): Level 2 = outline-curvature,37,0.5594,13,21,12,0.5412,521,1.0,5,
+v0.8.1,Release 0.8.1-plain (versionCode 10): Level 2 keeps the lower ,37,0.5594,13,21,12,0.5327,517,1.0,8,
+v0.8.2,Camera: call getConcurrentCameraIds() via reflection (compileS,37,0.5594,13,21,12,0.5872,444,1.0,0,

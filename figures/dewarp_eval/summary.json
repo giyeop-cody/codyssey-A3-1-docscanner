@@ -1,0 +1,98 @@
+[
+ {
+  "name": "real_13_2",
+  "ink_iou": 0.579,
+  "bow": 1.1,
+  "gt_bow": 1.4,
+  "stage": "L0:contour+expand",
+  "valid": true
+ },
+ {
+  "name": "real_14_2",
+  "ink_iou": 0.489,
+  "bow": 0.3,
+  "gt_bow": 0.8,
+  "stage": "L1:lsd+refit+expand",
+  "valid": true
+ },
+ {
+  "name": "real_1_1",
+  "ink_iou": 0.794,
+  "bow": 0.5,
+  "gt_bow": 1.7,
+  "stage": "L1:grabcut+expand",
+  "valid": true
+ },
+ {
+  "name": "real_4_2",
+  "ink_iou": 0.29,
+  "bow": 0.3,
+  "gt_bow": 1.0,
+  "stage": "L1:hough+refit",
+  "valid": true
+ },
+ {
+  "name": "synth_book_00",
+  "ink_iou": 0.697,
+  "bow": 0.1,
+  "gt_bow": 0.1,
+  "stage": "L0:contour",
+  "valid": true
+ },
+ {
+  "name": "synth_book_01",
+  "ink_iou": 0.445,
+  "bow": 0.2,
+  "gt_bow": 0.1,
+  "stage": "L0:contour",
+  "valid": true
+ },
+ {
+  "name": "synth_book_02",
+  "ink_iou": 0.714,
+  "bow": 0.2,
+  "gt_bow": 0.1,
+  "stage": "L0:contour",
+  "valid": true
+ },
+ {
+  "name": "synth_book_03",
+  "ink_iou": 0.708,
+  "bow": 0.2,
+  "gt_bow": 0.1,
+  "stage": "L0:contour",
+  "valid": true
+ },
+ {
+  "name": "synth_book_04",
+  "ink_iou": 0.676,
+  "bow": 0.1,
+  "gt_bow": 0.1,
+  "stage": "L0:contour",
+  "valid": true
+ },
+ {
+  "name": "synth_book_05",
+  "ink_iou": 0.486,
+  "bow": 0.1,
+  "gt_bow": 0.1,
+  "stage": "L0:contour",
+  "valid": true
+ },
+ {
+  "name": "synth_book_06",
+  "ink_iou": 0.708,
+  "bow": 0.1,
+  "gt_bow": 0.1,
+  "stage": "L0:contour",
+  "valid": true
+ },
+ {
+  "name": "synth_book_07",
+  "ink_iou": 0.469,
+  "bow": 0.2,
+  "gt_bow": 0.1,
+  "stage": "L0:contour",
+  "valid": true
+ }
+]

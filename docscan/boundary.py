@@ -161,7 +161,7 @@ def _side_offsets(M: np.ndarray, V: np.ndarray, pad: int, length: int, axis: str
 
 def boundary_maps(image_shape, quad, mask_full: np.ndarray, size, pad_ratio: float = 0.06,
                   max_ratio: float = 0.06, min_valid: float = 0.3, sides=("top", "bottom", "left", "right"),
-                  allow_hinge: bool = False):
+                  allow_hinge: bool = False, out_pad: int = 0):
     """출력 (W, H) 의 각 픽셀이 원본 어디를 읽어야 하는지 (map_x, map_y) 와 정보.
 
     mask_full: 원본 해상도 종이 마스크 (0/1).
@@ -210,13 +210,17 @@ def boundary_maps(image_shape, quad, mask_full: np.ndarray, size, pad_ratio: flo
                        "inlier": round(float(keep.mean()), 2), "max_abs": round(float(np.abs(curve).max()), 1),
                        "knots": [round(float(k), 2) for k in model.knots]}
 
-    u, v = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
+    # out_pad > 0 (11차): 결과 바깥 여백까지 맵을 만든다. 곡선은 끝값을 유지하고 Coons 혼합은 선형으로 연장한다.
+    P = int(out_pad)
+    u, v = np.meshgrid(np.arange(-P, W + P, dtype=np.float32), np.arange(-P, H + P, dtype=np.float32))
     a = u / max(W - 1, 1)
     b = v / max(H - 1, 1)
-    top = curves["top"].astype(np.float32)[None, :]
-    bot = curves["bottom"].astype(np.float32)[None, :]
-    lef = curves["left"].astype(np.float32)[:, None]
-    rig = curves["right"].astype(np.float32)[:, None]
+    iu = np.clip(np.arange(-P, W + P), 0, W - 1)
+    iv = np.clip(np.arange(-P, H + P), 0, H - 1)
+    top = curves["top"].astype(np.float32)[iu][None, :]
+    bot = curves["bottom"].astype(np.float32)[iu][None, :]
+    lef = curves["left"].astype(np.float32)[iv][:, None]
+    rig = curves["right"].astype(np.float32)[iv][:, None]
     xs = u + (1 - a) * lef + a * rig
     ys = v + (1 - b) * top + b * bot
     # 펴진 좌표 -> 원본 좌표 (원근 변환의 역)

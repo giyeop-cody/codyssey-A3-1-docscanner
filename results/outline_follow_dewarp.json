@@ -1,0 +1,791 @@
+[
+ {
+  "id": "ex_d01",
+  "stage": "L1:grabcut",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.46,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.068,
+    "straight_p95": 72.4,
+    "used_p95": 72.4,
+    "free_p95": 3.4,
+    "free_deg": "poly7",
+    "free_trimmed": 0.0
+   },
+   "bottom": {
+    "valid": 0.24,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.0,
+    "straight_p95": 39.9,
+    "used_p95": 39.9,
+    "free_p95": 5.1,
+    "free_deg": "poly3",
+    "free_trimmed": 0.024
+   },
+   "left": {
+    "valid": 0.99,
+    "trimmed": 0.031,
+    "why": "used:poly3",
+    "over_cap": 0.018,
+    "straight_p95": 28.0,
+    "used_p95": 15.2,
+    "free_p95": 15.2,
+    "free_deg": "poly3",
+    "free_trimmed": 0.048
+   },
+   "right": {
+    "valid": 0.9,
+    "trimmed": 0.027,
+    "why": "used:poly0",
+    "over_cap": 0.0,
+    "straight_p95": 3.7,
+    "used_p95": 2.6,
+    "free_p95": 2.6,
+    "free_deg": "poly0",
+    "free_trimmed": 0.027
+   }
+  }
+ },
+ {
+  "id": "ex_d02",
+  "stage": "L1:lsd+expand",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.35,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.002,
+    "straight_p95": 18.8,
+    "used_p95": 18.8,
+    "free_p95": 1.2,
+    "free_deg": "poly4",
+    "free_trimmed": 0.012
+   },
+   "bottom": {
+    "valid": 0.07,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.045,
+    "straight_p95": 54.6,
+    "used_p95": 54.6,
+    "free_p95": 28.2,
+    "free_deg": "poly3",
+    "free_trimmed": 0.126
+   },
+   "left": {
+    "valid": 0.91,
+    "trimmed": 0.027,
+    "why": "used:poly8",
+    "over_cap": 0.0,
+    "straight_p95": 8.0,
+    "used_p95": 1.0,
+    "free_p95": 1.0,
+    "free_deg": "poly8",
+    "free_trimmed": 0.027
+   },
+   "right": {
+    "valid": 0.99,
+    "trimmed": 0.022,
+    "why": "used:poly7",
+    "over_cap": 0.01,
+    "straight_p95": 28.2,
+    "used_p95": 1.5,
+    "free_p95": 1.5,
+    "free_deg": "poly7",
+    "free_trimmed": 0.032
+   }
+  }
+ },
+ {
+  "id": "ex_d03",
+  "stage": "L1:hough+refit",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.97,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.008,
+    "straight_p95": 30.7,
+    "used_p95": 30.7,
+    "free_p95": 7.0,
+    "free_deg": "poly4",
+    "free_trimmed": 0.06
+   },
+   "bottom": {
+    "valid": 0.6,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.029,
+    "straight_p95": 47.3,
+    "used_p95": 47.3,
+    "free_p95": 29.0,
+    "free_deg": "poly4",
+    "free_trimmed": 0.095
+   },
+   "left": {
+    "valid": 0.97,
+    "trimmed": 0.027,
+    "why": "used:poly2",
+    "over_cap": 0.006,
+    "straight_p95": 4.1,
+    "used_p95": 1.6,
+    "free_p95": 1.6,
+    "free_deg": "poly2",
+    "free_trimmed": 0.038
+   },
+   "right": {
+    "valid": 1.0,
+    "trimmed": 0.11,
+    "why": "used:poly3",
+    "over_cap": 0.0,
+    "straight_p95": 30.7,
+    "used_p95": 24.4,
+    "free_p95": 23.7,
+    "free_deg": "poly3",
+    "free_trimmed": 0.11
+   }
+  }
+ },
+ {
+  "id": "ex_d04",
+  "stage": "L1:grabcut+refit+expand",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.99,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.024,
+    "straight_p95": 29.9,
+    "used_p95": 29.9,
+    "free_p95": 14.7,
+    "free_deg": "poly5",
+    "free_trimmed": 0.066
+   },
+   "bottom": {
+    "valid": 0.95,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.029,
+    "straight_p95": 40.7,
+    "used_p95": 40.7,
+    "free_p95": 35.3,
+    "free_deg": "poly2",
+    "free_trimmed": 0.11
+   },
+   "left": {
+    "valid": 0.96,
+    "trimmed": 0.091,
+    "why": "used:poly3",
+    "over_cap": 0.032,
+    "straight_p95": 48.4,
+    "used_p95": 39.3,
+    "free_p95": 38.2,
+    "free_deg": "poly3",
+    "free_trimmed": 0.105
+   },
+   "right": {
+    "valid": 1.0,
+    "trimmed": 0.039,
+    "why": "used:poly1",
+    "over_cap": 0.001,
+    "straight_p95": 12.3,
+    "used_p95": 2.4,
+    "free_p95": 2.4,
+    "free_deg": "poly1",
+    "free_trimmed": 0.037
+   }
+  }
+ },
+ {
+  "id": "ex_d05",
+  "stage": "L1:grabcut",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.99,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.049,
+    "straight_p95": 58.9,
+    "used_p95": 58.9,
+    "free_p95": 2.7,
+    "free_deg": "poly4",
+    "free_trimmed": 0.039
+   },
+   "bottom": {
+    "valid": 0.89,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.04,
+    "straight_p95": 56.3,
+    "used_p95": 56.3,
+    "free_p95": 1.9,
+    "free_deg": "poly7",
+    "free_trimmed": 0.049
+   },
+   "left": {
+    "valid": 0.95,
+    "trimmed": 0.042,
+    "why": "used:poly0",
+    "over_cap": 0.016,
+    "straight_p95": 14.2,
+    "used_p95": 14.2,
+    "free_p95": 14.2,
+    "free_deg": "poly0",
+    "free_trimmed": 0.057
+   },
+   "right": {
+    "valid": 1.0,
+    "trimmed": 0.014,
+    "why": "used:poly3",
+    "over_cap": 0.0,
+    "straight_p95": 25.0,
+    "used_p95": 7.7,
+    "free_p95": 7.7,
+    "free_deg": "poly3",
+    "free_trimmed": 0.014
+   }
+  }
+ },
+ {
+  "id": "ex_d06",
+  "stage": "L1:grabcut+expand",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.98,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.35,
+    "straight_p95": 78.3,
+    "used_p95": 78.3,
+    "free_p95": 11.6,
+    "free_deg": "poly5",
+    "free_trimmed": 0.051
+   },
+   "bottom": {
+    "valid": 1.0,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.0,
+    "straight_p95": 6.7,
+    "used_p95": 6.7,
+    "free_p95": 1.7,
+    "free_deg": "poly3",
+    "free_trimmed": 0.002
+   },
+   "left": {
+    "valid": 1.0,
+    "trimmed": 0.025,
+    "why": "used:poly0",
+    "over_cap": 0.001,
+    "straight_p95": 1.9,
+    "used_p95": 1.7,
+    "free_p95": 1.7,
+    "free_deg": "poly0",
+    "free_trimmed": 0.025
+   },
+   "right": {
+    "valid": 0.97,
+    "trimmed": 0.202,
+    "why": "used:poly3",
+    "over_cap": 0.013,
+    "straight_p95": 14.3,
+    "used_p95": 12.5,
+    "free_p95": 12.2,
+    "free_deg": "poly3",
+    "free_trimmed": 0.224
+   }
+  }
+ },
+ {
+  "id": "ex_d07",
+  "stage": "L1:hough+refit",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": false,
+  "sides": {
+   "top": {
+    "valid": 0.88,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.017,
+    "straight_p95": 10.1,
+    "used_p95": 10.1,
+    "free_p95": 5.9,
+    "free_deg": "poly3",
+    "free_trimmed": 0.027
+   },
+   "bottom": {
+    "valid": 0.94,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.009,
+    "straight_p95": 8.4,
+    "used_p95": 8.4,
+    "free_p95": 4.2,
+    "free_deg": "poly4",
+    "free_trimmed": 0.032
+   },
+   "left": {
+    "valid": 0.91,
+    "trimmed": 0.007,
+    "why": "used:poly0",
+    "over_cap": 0.27,
+    "straight_p95": 151.3,
+    "used_p95": 150.6,
+    "free_p95": 8.4,
+    "free_deg": "poly6",
+    "free_trimmed": 0.006
+   },
+   "right": {
+    "valid": 1.0,
+    "trimmed": 0.0,
+    "why": "used:poly2",
+    "over_cap": 0.242,
+    "straight_p95": 122.7,
+    "used_p95": 76.5,
+    "free_p95": 13.0,
+    "free_deg": "poly3",
+    "free_trimmed": 0.029
+   }
+  }
+ },
+ {
+  "id": "ex_d08",
+  "stage": "L0:contour+expand",
+  "boundary_applied": true,
+  "boundary_accepted": false,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": false,
+  "sides": {
+   "top": {
+    "valid": 0.93,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.06,
+    "straight_p95": 64.7,
+    "used_p95": 64.7,
+    "free_p95": 6.2,
+    "free_deg": "poly5",
+    "free_trimmed": 0.007
+   },
+   "bottom": {
+    "valid": 0.93,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.011,
+    "straight_p95": 23.4,
+    "used_p95": 23.4,
+    "free_p95": 1.9,
+    "free_deg": "poly3",
+    "free_trimmed": 0.031
+   },
+   "left": {
+    "valid": 0.98,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.003,
+    "straight_p95": 24.9,
+    "used_p95": 24.9,
+    "free_p95": 2.7,
+    "free_deg": "poly3",
+    "free_trimmed": 0.013
+   },
+   "right": {
+    "valid": 0.96,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.121,
+    "straight_p95": 77.9,
+    "used_p95": 77.9,
+    "free_p95": 7.4,
+    "free_deg": "poly2",
+    "free_trimmed": 0.037
+   }
+  }
+ },
+ {
+  "id": "ex_d09",
+  "stage": "L1:lsd+refit+expand",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.98,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.004,
+    "straight_p95": 6.9,
+    "used_p95": 6.9,
+    "free_p95": 1.3,
+    "free_deg": "poly4",
+    "free_trimmed": 0.013
+   },
+   "bottom": {
+    "valid": 0.88,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.007,
+    "straight_p95": 5.9,
+    "used_p95": 5.9,
+    "free_p95": 8.4,
+    "free_deg": "poly2",
+    "free_trimmed": 0.078
+   },
+   "left": {
+    "valid": 1.0,
+    "trimmed": 0.01,
+    "why": "used:poly6",
+    "over_cap": 0.0,
+    "straight_p95": 5.9,
+    "used_p95": 1.1,
+    "free_p95": 1.1,
+    "free_deg": "poly6",
+    "free_trimmed": 0.01
+   },
+   "right": {
+    "valid": 0.83,
+    "trimmed": 0.001,
+    "why": "used:poly4",
+    "over_cap": 0.069,
+    "straight_p95": 66.5,
+    "used_p95": 6.7,
+    "free_p95": 3.3,
+    "free_deg": "poly3",
+    "free_trimmed": 0.001
+   }
+  }
+ },
+ {
+  "id": "ex_d10",
+  "stage": "L1:grabcut",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.98,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.001,
+    "straight_p95": 4.0,
+    "used_p95": 4.0,
+    "free_p95": 3.9,
+    "free_deg": "poly0",
+    "free_trimmed": 0.021
+   },
+   "bottom": {
+    "valid": 0.99,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.001,
+    "straight_p95": 1.3,
+    "used_p95": 1.3,
+    "free_p95": 1.5,
+    "free_deg": "poly0",
+    "free_trimmed": 0.007
+   },
+   "left": {
+    "valid": 1.0,
+    "trimmed": 0.0,
+    "why": "used:poly0",
+    "over_cap": 0.0,
+    "straight_p95": 12.1,
+    "used_p95": 10.7,
+    "free_p95": 10.7,
+    "free_deg": "poly0",
+    "free_trimmed": 0.0
+   },
+   "right": {
+    "valid": 1.0,
+    "trimmed": 0.0,
+    "why": "used:poly0",
+    "over_cap": 0.0,
+    "straight_p95": 14.2,
+    "used_p95": 12.5,
+    "free_p95": 12.5,
+    "free_deg": "poly0",
+    "free_trimmed": 0.0
+   }
+  }
+ },
+ {
+  "id": "ex_d11",
+  "stage": "L1:grabcut+refit+expand",
+  "boundary_applied": true,
+  "boundary_accepted": false,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.96,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.003,
+    "straight_p95": 12.3,
+    "used_p95": 12.3,
+    "free_p95": 16.0,
+    "free_deg": "poly2",
+    "free_trimmed": 0.134
+   },
+   "bottom": {
+    "valid": 1.0,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.0,
+    "straight_p95": 15.9,
+    "used_p95": 15.9,
+    "free_p95": 16.0,
+    "free_deg": "poly0",
+    "free_trimmed": 0.145
+   },
+   "left": {
+    "valid": 1.0,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.001,
+    "straight_p95": 21.7,
+    "used_p95": 21.7,
+    "free_p95": 16.0,
+    "free_deg": "poly2",
+    "free_trimmed": 0.117
+   },
+   "right": {
+    "valid": 1.0,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.001,
+    "straight_p95": 36.9,
+    "used_p95": 36.9,
+    "free_p95": 38.1,
+    "free_deg": "poly0",
+    "free_trimmed": 0.077
+   }
+  }
+ },
+ {
+  "id": "ex_d12",
+  "stage": "L1:grabcut+refit+expand",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.99,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.001,
+    "straight_p95": 2.9,
+    "used_p95": 2.9,
+    "free_p95": 1.8,
+    "free_deg": "poly4",
+    "free_trimmed": 0.002
+   },
+   "bottom": {
+    "valid": 0.83,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.007,
+    "straight_p95": 2.2,
+    "used_p95": 2.2,
+    "free_p95": 1.5,
+    "free_deg": "poly0",
+    "free_trimmed": 0.034
+   },
+   "left": {
+    "valid": 1.0,
+    "trimmed": 0.0,
+    "why": "used:poly0",
+    "over_cap": 0.0,
+    "straight_p95": 2.9,
+    "used_p95": 2.0,
+    "free_p95": 2.0,
+    "free_deg": "poly0",
+    "free_trimmed": 0.0
+   },
+   "right": {
+    "valid": 0.74,
+    "trimmed": 0.0,
+    "why": "used:poly3",
+    "over_cap": 0.054,
+    "straight_p95": 62.2,
+    "used_p95": 2.2,
+    "free_p95": 1.4,
+    "free_deg": "poly3",
+    "free_trimmed": 0.0
+   }
+  }
+ },
+ {
+  "id": "ex_d13",
+  "stage": "L1:grabcut+refit",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 1.0,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.0,
+    "straight_p95": 18.2,
+    "used_p95": 18.2,
+    "free_p95": 16.6,
+    "free_deg": "poly0",
+    "free_trimmed": 0.002
+   },
+   "bottom": {
+    "valid": 1.0,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.0,
+    "straight_p95": 13.4,
+    "used_p95": 13.4,
+    "free_p95": 5.3,
+    "free_deg": "poly3",
+    "free_trimmed": 0.042
+   },
+   "left": {
+    "valid": 0.88,
+    "trimmed": 0.006,
+    "why": "used:poly4",
+    "over_cap": 0.033,
+    "straight_p95": 52.7,
+    "used_p95": 2.4,
+    "free_p95": 2.1,
+    "free_deg": "poly4",
+    "free_trimmed": 0.006
+   },
+   "right": {
+    "valid": 1.0,
+    "trimmed": 0.044,
+    "why": "used:poly2",
+    "over_cap": 0.0,
+    "straight_p95": 5.8,
+    "used_p95": 4.6,
+    "free_p95": 4.6,
+    "free_deg": "poly2",
+    "free_trimmed": 0.044
+   }
+  }
+ },
+ {
+  "id": "ex_d14",
+  "stage": "L1:grabcut+refit",
+  "boundary_applied": true,
+  "boundary_accepted": false,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": false,
+  "sides": {
+   "top": {
+    "valid": 1.0,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.0,
+    "straight_p95": 16.7,
+    "used_p95": 16.7,
+    "free_p95": 11.1,
+    "free_deg": "poly3",
+    "free_trimmed": 0.069
+   },
+   "bottom": {
+    "valid": 1.0,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.0,
+    "straight_p95": 12.0,
+    "used_p95": 12.0,
+    "free_p95": 3.8,
+    "free_deg": "poly3",
+    "free_trimmed": 0.0
+   },
+   "left": {
+    "valid": 1.0,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.0,
+    "straight_p95": 2.4,
+    "used_p95": 2.4,
+    "free_p95": 2.3,
+    "free_deg": "poly0",
+    "free_trimmed": 0.004
+   },
+   "right": {
+    "valid": 1.0,
+    "why": "boundary_rejected(bow)",
+    "over_cap": 0.038,
+    "straight_p95": 37.5,
+    "used_p95": 37.5,
+    "free_p95": 9.8,
+    "free_deg": "poly2",
+    "free_trimmed": 0.051
+   }
+  }
+ },
+ {
+  "id": "ex_d15",
+  "stage": "L1:lsd+refit+expand",
+  "boundary_applied": true,
+  "boundary_accepted": true,
+  "boundary_reason": "",
+  "sides_used": "left,right",
+  "dewarp": true,
+  "sides": {
+   "top": {
+    "valid": 0.95,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.031,
+    "straight_p95": 47.5,
+    "used_p95": 47.5,
+    "free_p95": 46.4,
+    "free_deg": "poly0",
+    "free_trimmed": 0.095
+   },
+   "bottom": {
+    "valid": 0.94,
+    "why": "side_not_selected(text_lines)",
+    "over_cap": 0.005,
+    "straight_p95": 7.9,
+    "used_p95": 7.9,
+    "free_p95": 1.3,
+    "free_deg": "poly1",
+    "free_trimmed": 0.026
+   },
+   "left": {
+    "valid": 1.0,
+    "trimmed": 0.002,
+    "why": "used:poly3",
+    "over_cap": 0.001,
+    "straight_p95": 23.1,
+    "used_p95": 2.6,
+    "free_p95": 2.6,
+    "free_deg": "poly3",
+    "free_trimmed": 0.003
+   },
+   "right": {
+    "valid": 0.96,
+    "trimmed": 0.02,
+    "why": "used:poly4",
+    "over_cap": 0.012,
+    "straight_p95": 46.2,
+    "used_p95": 2.7,
+    "free_p95": 2.8,
+    "free_deg": "poly4",
+    "free_trimmed": 0.031
+   }
+  }
+ }
+]

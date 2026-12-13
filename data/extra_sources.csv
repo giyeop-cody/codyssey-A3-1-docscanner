@@ -55,3 +55,5 @@ ref_d11,ref,fh2019ustc/DocTr,main,geo_rec/48_2 copy_geo.png,see repo,DocTr 출�
 ref_d12,ref,fh2019ustc/DocTr,main,geo_rec/51_1 copy_geo.png,see repo,DocTr 출력 (ex_d12)
 ref_d13,ref,fh2019ustc/DocScanner,main,rectified/27_2 copy_rec.png,see repo,DocScanner 출력 (ex_d13)
 ref_d15,ref,fh2019ustc/DocScanner,main,rectified/48_1 copy_rec.png,see repo,DocScanner 출력 (ex_d15)
+dwnet,dewarpnet,cvlab-stonybrook/DewarpNet,master,"eval/{inp,uw}",MIT,휘어진 문서 사진(inp)과 평탄화 정답(uw) 4쌍. dewarp GT 로 사용
+docbank,docbank,doc-analysis/DocBank,master,DocBank_samples,Apache-2.0,문서 페이지 원본 + 토큰 단위 구역 라벨. 문서 분할·OCR 구조 평가

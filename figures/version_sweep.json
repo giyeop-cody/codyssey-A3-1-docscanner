@@ -1,0 +1,13 @@
+[
+ {
+  "ref": "HEAD",
+  "subject": "Merge pull request #3 from giyeop-cody/claude/epic-allen-upmmk",
+  "n_det": 37,
+  "det_mean": 0.5594,
+  "det_iou90": 13,
+  "det_valid": 21,
+  "n_dw": 12,
+  "dw_mean": 0.5603,
+  "import_error": ""
+ }
+]

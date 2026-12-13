@@ -56,7 +56,7 @@ def main():
         for n in info.get("notches", []):
             x, y = n["at"]
             cv2.circle(v, (int(x), int(y)), 16, COL[n["kind"]], -1, cv2.LINE_AA)
-        r = scan(img, level=2)
+        r = scan(img, level=3)
         cause = (info.get("shape") or {}).get("cause") or "-"
         txt = f"{k}: {info.get('reason')}  cause={cause}"
         rows.append(np.hstack([label(fit(v), txt), label(fit(r.warped), "Level 2")]))

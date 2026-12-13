@@ -104,7 +104,7 @@ def _synthetic_doc():
     return img, quad.astype(float)
 
 
-@pytest.mark.parametrize("level", [0, 1, 2])
+@pytest.mark.parametrize("level", [0, 1, 2, 3])
 def test_pipeline_finds_synthetic_document(level):
     img, quad = _synthetic_doc()
     res = scan(img, level=level)
@@ -112,6 +112,7 @@ def test_pipeline_finds_synthetic_document(level):
     err, _ = corner_error(res.quad, quad, img.shape)
     assert err < 0.01
     assert res.scan is not None and res.scan.ndim == 2
+    assert res.level == level
 
 
 def test_corner_error_is_rotation_agnostic():
@@ -485,3 +486,127 @@ def test_enhance_graphic_page_keeps_color_regions():
     lab_out = cv2.cvtColor(clean, cv2.COLOR_BGR2LAB).astype(float)
     assert np.abs(lab_out[100, 60, 1:] - lab_in[100, 60, 1:]).max() < 15     # 바탕 색이 유지된다
     assert np.abs(lab_out[210, 250, 1:] - lab_in[210, 250, 1:]).max() < 15
+
+
+def test_cubic_sheet_identity_and_recovery():
+    """(11차) 3차 곡면: θ = 0 이면 항등 맵, 3차원으로 휜 페이지의 줄에서 휨(α, β)을 되찾는다."""
+    from docscan.cubic_sheet import Sheet, fit_sheet, invert, sheet_maps
+    shape = (600, 450)
+    mx, my = sheet_maps(np.zeros(7), shape)
+    u, v = np.meshgrid(np.arange(450), np.arange(600))
+    assert np.abs(mx - u).max() < 1e-3 and np.abs(my - v).max() < 1e-3
+    th = np.array([0, 0, 0, 0, 0, 0.05, -0.55])            # 오른쪽이 말린 페이지
+    sh = Sheet(shape)
+    lines = []
+    for Y in np.linspace(-240, 240, 14):
+        X = np.linspace(-200, 200, 60)
+        x, y = sh.project(th, X, np.full_like(X, Y))
+        lines.append((x, y))
+    tf, _ = fit_sheet(lines, shape)
+    assert abs(tf[6] - th[6]) < 0.1 and abs(tf[5] - th[5]) < 0.1
+    # 되돌린 페이지 좌표에서 줄이 수평이다
+    X, Y = invert(sh, tf, lines[3][0], lines[3][1])
+    assert np.ptp(Y) < 1.0
+
+
+def test_multiview_bundle_and_flatten():
+    """(12차) 휜 종이 위 점을 움직이는 카메라 4대로 투영 -> 번들 조정이 깊이를 되찾고, 원기둥 격자를 펴면 호 길이가 나온다."""
+    import docscan.multiview as mv
+    rng = np.random.default_rng(1)
+    shape = (900, 700)
+    K = mv.intrinsics(shape)
+    # 원기둥 면: 깊이 Z = 1 - 0.08 cos(pi x)  (카메라 좌표, 기준 카메라 = 원점)
+    N = 300
+    X = rng.uniform(-0.25, 0.25, N); Y = rng.uniform(-0.3, 0.3, N)
+    Z = 1.0 - 0.08 * np.cos(np.pi * X / 0.5)
+    P = np.stack([X, Y, Z], 1)
+    def proj(R, t):
+        Q = P @ R.T + t
+        return np.stack([K[0, 0] * Q[:, 0] / Q[:, 2] + K[0, 2], K[1, 1] * Q[:, 1] / Q[:, 2] + K[1, 2]], 1)
+    x = proj(np.eye(3), np.zeros(3))
+    obs = []
+    for k in range(4):
+        a = 2 * np.pi * k / 4
+        t = 0.03 * np.array([np.cos(a), np.sin(a), 0.2])
+        R = mv._rod(rng.normal(0, 0.02, 3))
+        obs.append(proj(R, t) + rng.normal(0, 0.2, (N, 2)))
+    par = mv.plane_parallax(x, obs)
+    assert max(par) > mv.MIN_PARALLAX
+    best = mv.reconstruct(x, obs, K)
+    Ze = 1.0 / best[0]
+    Z = Z[best[4]]
+    assert np.corrcoef(Ze, Z)[0, 1] > 0.98
+    assert best[3]["ba_rms"] < 0.5
+    # 펼치기: 반원기둥 (반지름 1, 호 길이 pi) 격자
+    gr, gc = 8, 25
+    th = np.linspace(0, np.pi, gc)
+    yy = np.linspace(0, 2, gr)
+    T, Yg = np.meshgrid(th, yy)
+    P3 = np.stack([np.cos(T), Yg, np.sin(T)], -1).reshape(-1, 3)
+    q, strain = mv.flatten(P3, gr, gc)
+    g = q.reshape(gr, gc, 2)
+    width = np.linalg.norm(g[:, -1] - g[:, 0], axis=1).mean()
+    assert strain < 0.01
+    assert abs(width - np.pi) / np.pi < 0.02
+
+
+# ---------------------------------------------------------------- (21차) 규칙: 게이트 통과 후보 우선 · 테두리 사각형
+def test_outline_ok_accepts_missing_paper_mask():
+    """(21차) 종이 마스크가 없어도 외곽 곡률 결과를 채택 여부를 판정할 수 있어야 한다.
+
+    합성 책 페이지(data/synth_bookwarp) 를 Level 4 로 돌리면 before_paper 가 None 이 되는 경우가
+    있었고, np.asarray(None) > 0 이 TypeError 로 전체 스캔을 죽였다.
+    """
+    from docscan.pipeline import _outline_ok
+    img = np.full((200, 300, 3), 250, np.uint8)
+    for y in range(40, 180, 24):
+        cv2.line(img, (40, y), (260, y), (30, 30, 30), 3)
+    ok, why = _outline_ok(img, None, img, None, {"d_top": 3.0, "d_bot": 3.0})
+    assert ok is True
+    assert why == "ok"
+
+
+def test_frame_guard_rejects_border_quad_on_textured_background():
+    """(21차) 이미지 테두리를 그대로 따진 사각형은 '종이가 화면을 채운다' 검사를 통과해야 한다."""
+    from docscan.pipeline import _is_frame_quad, _paper_like_frame
+    # 배경만 있는 사진: 테두리가 어두운 나뭇결 -> 종이로 보면 안 된다
+    rng = np.random.default_rng(0)
+    bg = np.zeros((400, 300, 3), np.uint8)
+    bg[:] = (60, 90, 120)
+    bg += rng.normal(0, 8, bg.shape).astype(np.int16).clip(-40, 40).astype(np.uint8)
+    fq = np.array([[0, 0], [299, 0], [299, 399], [0, 399]], np.float32)
+    assert _is_frame_quad(fq, bg.shape)
+    assert not _paper_like_frame(bg)
+    # 종이가 화면을 가득 채운 사진: 테두리가 밝고 채도가 낮다 -> 통과해야 한다
+    paper = np.full((400, 300, 3), 245, np.uint8)
+    assert _paper_like_frame(paper)
+
+
+def test_gate_for_area_raises_bar_for_small_documents():
+    """(21차) 작은 문서일수록 더 강한 경계 증거를 요구한다 (노이즈 사각형과 구분할 근거)."""
+    from docscan.detect import GATE_QUALITY, MIN_AREA, gate_for_area
+    assert gate_for_area(MIN_AREA) == GATE_QUALITY
+    assert gate_for_area(0.05) > GATE_QUALITY
+    assert gate_for_area(0.02) > gate_for_area(0.05)
+    assert gate_for_area(0.40) == GATE_QUALITY      # 큰 문서는 기본 게이트
+
+
+# ---------------------------------------------------------------- (17차) 규칙: 후보 선택에 종이 색 신뢰
+def test_select_key_prefers_paper_colored_candidate():
+    """(17차) 게이트를 넘지 못한 장에서는 점수 1위보다 '종이 색인' 후보를 고른다.
+
+    DocUNet 22장은 대부분 게이트를 넘지 못한다. 그때 점수 1위는 표 셀·액자·가방처럼 경계는
+    또렷하지만 종이가 아닌 사각형이었다. 종이 색 비율(fill) 이 0.5 미만이면 점수를 절반으로
+    깎아 다시 줄세우니 22장 mean IoU 가 0.309 -> 0.428 로 올랐고 실사진 15장은 그대로다.
+    """
+    from docscan.detect import Candidate
+    from docscan.pipeline import SELECT_FILL, _select_key
+    good = Candidate(np.zeros((4, 2), np.float32), "a")
+    good.support, good.contrast, good.fill = 0.9, 0.9, 0.90
+    bad = Candidate(np.zeros((4, 2), np.float32), "b")
+    bad.support, bad.contrast, bad.fill = 0.95, 0.95, 0.10
+    assert bad.combined >= good.combined          # 점수만 보면 bad 가 이긴다
+    assert _select_key(good) > _select_key(bad)   # 종이 색을 보면 good 이 이긴다
+    mid = Candidate(np.zeros((4, 2), np.float32), "c")
+    mid.support, mid.contrast, mid.fill = 0.9, 0.9, SELECT_FILL
+    assert _select_key(mid) == pytest.approx(_select_key(good))

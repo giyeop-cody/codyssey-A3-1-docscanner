@@ -32,7 +32,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from docscan.boundary import boundary_maps, upsample_mask  # noqa: E402
-from docscan.dewarp import surface_dewarp_maps, text_lines  # noqa: E402
+from docscan.dewarp import paper_outlines, surface_dewarp_maps, text_lines  # noqa: E402
 from docscan.pipeline import scan, scan_binarize  # noqa: E402
 from docscan.preprocess import resize_max  # noqa: E402
 from docscan.region import grabcut_paper_mask  # noqa: E402
@@ -136,10 +136,17 @@ def errors(X, Y, d, box):
             "abs_edge": float(ab[band].mean() * s)}
 
 
-def compose_surface(img_out, X, Y):
+def compose_surface(img_out, X, Y, mask_full=None):
     lines = text_lines(scan_binarize(img_out))
     if len(lines) < 4:
         return X, Y, False
+    if mask_full is not None:
+        # (11차) 종이 위/아래 외곽선을 '곧아야 할 선'으로 더한다 (펴진 좌표로 옮긴 마스크에서)
+        pw = cv2.remap(mask_full.astype(np.uint8), X, Y, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        fr = np.zeros(mask_full.shape[:2], np.uint8)
+        fr[3:-3, 3:-3] = 1
+        ip = cv2.remap(fr, X, Y, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        lines = lines + paper_outlines(pw, ip)
     maps, info = surface_dewarp_maps(img_out.shape, lines)
     if maps is None:
         return X, Y, False
@@ -190,6 +197,8 @@ def run_case(flat, kind, seed):
         wx = cv2.remap(img, Xx, Yx, cv2.INTER_LINEAR)
         Xxs, Yxs, _ = compose_surface(wx, Xx, Yx)
         out["boundary_x+surface"] = (Xxs, Yxs)
+        Xo, Yo, _ = compose_surface(wx, Xx, Yx, mask_full)
+        out["boundary_x+surface+outline"] = (Xo, Yo)   # (11차)
         # (6차) 꺾인 직선 모델(접힘선마다 따로 펴기)을 켠 비교군. 채택하지 않아 기본은 다항식만 쓴다.
         Xp, Yp, _ = boundary_maps(img.shape, quad, mask_full, (W, H), sides=("left", "right"), allow_hinge=True)
         wp = cv2.remap(img, Xp, Yp, cv2.INTER_LINEAR)
@@ -237,7 +246,7 @@ def main():
         print(kind, {m: {k: round(float(np.mean([r[f"{k}_{m}"] for r in rs if f"{k}_{m}" in r])), 2)
                          for k in ("err_y", "err_x", "abs", "abs_edge")}
                      for m in ("homography", "surface", "boundary", "boundary+surface", "boundary_x+surface",
-                               "boundary_x_hinge+surface")})
+                               "boundary_x_hinge+surface", "boundary_x+surface+outline")})
 
 
 if __name__ == "__main__":

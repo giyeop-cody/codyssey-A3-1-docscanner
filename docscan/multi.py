@@ -53,7 +53,7 @@ def split_panels(image_bgr: np.ndarray) -> list[tuple[int, int, int, int]]:
     return boxes
 
 
-def scan_panels(image_bgr: np.ndarray, level: int = 2, **kw):
+def scan_panels(image_bgr: np.ndarray, level: int = 3, **kw):
     """패널마다 scan() 을 돌린다. [(상자, ScanResult)]. 콜라주가 아니면 길이 1."""
     from .pipeline import scan
     out = []

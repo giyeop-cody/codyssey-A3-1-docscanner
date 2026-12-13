@@ -20,7 +20,7 @@ if img is None:
     sys.exit("data/images/cv19_20.png 가 없다 (scripts/fetch_images.py)")
 vis = img.copy()
 tiles = []
-for i, (box, res) in enumerate(scan_panels(img, level=2), 1):
+for i, (box, res) in enumerate(scan_panels(img, level=3), 1):
     x0, y0, x1, y1 = box
     cv2.rectangle(vis, (x0, y0), (x1 - 1, y1 - 1), (255, 0, 255), 3)
     ok = res.valid and res.quad is not None
