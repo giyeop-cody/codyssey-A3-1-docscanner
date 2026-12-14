@@ -11,6 +11,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from .geometry import IMAGE_INTERP
 from .preprocess import scan_binarize
 
 
@@ -105,7 +106,7 @@ def displacement_field(shape, lines, deg: int = 2, smooth: float = 0.0):
     return delta
 
 
-def dewarp(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_LINEAR):
+def dewarp(warped_bgr: np.ndarray, min_lines: int = 4, interp=IMAGE_INTERP):
     """텍스트 라인 기반 dewarp. 라인이 부족하면 원본을 그대로 돌려준다.
 
     반환: (dewarped, info)
@@ -514,7 +515,7 @@ def reject_flow_outliers(lines, shape, min_keep: int = 4, witnesses=None):
     return keep, {"dropped": len(lines) - len(keep), "limit": round(lim, 2), "max_err": round(float(e.max()), 2)}
 
 
-def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=cv2.INTER_LINEAR, return_maps: bool = False,
+def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=IMAGE_INTERP, return_maps: bool = False,
                    outlines: list | None = None, line_region: np.ndarray | None = None, keep_box=None):
     """2D 곡면 dewarp. 라인이 부족하면 원본을 그대로 돌려준다. 반환: (dewarped, info)
 

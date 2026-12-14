@@ -20,7 +20,7 @@ from . import detect
 from .refine import refine_quad_fullres
 from .dewarp import dewarp_surface, paper_outlines, straightness, text_lines
 from .boundary import upsample_mask
-from .geometry import order_points, output_size, polygon_area, validate_quad, warp
+from .geometry import IMAGE_INTERP, order_points, output_size, polygon_area, validate_quad, warp
 from .preprocess import resize_max, scan_binarize, to_gray
 
 DEFAULTS = dict(blur_k=5, low=50, high=150)
@@ -392,7 +392,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                 ipd = cv2.remap(pv["inphoto"], maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT)
                 full = (pd, ipd)
                 y0, y1, x0, x1 = _paper_crop(pd, ipd, pv["pad"], wr.shape, info)
-                dw = cv2.remap(image_bgr, mx[y0:y1, x0:x1], my[y0:y1, x0:x1], cv2.INTER_LINEAR,
+                dw = cv2.remap(image_bgr, mx[y0:y1, x0:x1], my[y0:y1, x0:x1], IMAGE_INTERP,
                                borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
                 pd, ipd = pd[y0:y1, x0:x1], ipd[y0:y1, x0:x1]
             b2 = scan_binarize(dw)
@@ -594,7 +594,7 @@ def _padded_views(image_bgr, quad, wr_shape, aspect_mode, mask_full, boundary_si
         den = Hinv[2, 0] * xw + Hinv[2, 1] * yw + Hinv[2, 2]
         mx = ((Hinv[0, 0] * xw + Hinv[0, 1] * yw + Hinv[0, 2]) / den).astype(np.float32)
         my = ((Hinv[1, 0] * xw + Hinv[1, 1] * yw + Hinv[1, 2]) / den).astype(np.float32)
-    img = cv2.remap(image_bgr, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
+    img = cv2.remap(image_bgr, mx, my, IMAGE_INTERP, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
     paper = cv2.remap(mask_full.astype(np.uint8), mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
     inphoto = cv2.remap(_photo_frame(image_bgr.shape), mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT,
                         borderValue=0)

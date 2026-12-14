@@ -625,3 +625,23 @@ def test_enhance_keeps_gray_step_wedge():
     r = we.measure(out, boxes, rb, paper)
     assert r["merged"] == 0, r
     assert r["max_err"] < 0.06, r
+
+
+def test_enhance_keeps_fine_bars_open():
+    """(25차) 흐린 사진의 촘촘한 막대(주기 6~8px)는 회색 면이 아니다: 컬러 결과에서 틈이 흰색으로, 이진 결과에서 막대
+    굵기가 그대로 남는다. 바코드 모듈(3px)도 하나도 틀리지 않는다. experiments/mtf_eval.py 의 blur1.0 장면."""
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "experiments"))
+    import mtf_eval as me
+    from docscan.enhance import enhance
+    ideal, groups, codes, tbox = me.draw_chart()
+    img = me.camera(ideal, 1.0, 0.25, 2.0, np.random.default_rng(0))
+    clean, binary, _ = enhance(img, crop=False)
+    ideal1 = cv2.resize(ideal, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_AREA)
+    r = me.measure(clean, binary, groups, codes, tbox, ideal1)
+    for p in (6, 8, 10):
+        assert r[f"v{p}_contrast"] > 0.9 and r[f"h{p}_contrast"] > 0.9, r
+        assert r[f"v{p}_binerr"] < 0.05 and r[f"h{p}_binerr"] < 0.05, r
+    assert r["ean3_clean"] == 0 and r["ean3_bin"] == 0, r
+    assert r["text_bin_bias"] < 1.2, r

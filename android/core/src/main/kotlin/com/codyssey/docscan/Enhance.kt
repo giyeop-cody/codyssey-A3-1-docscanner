@@ -75,6 +75,12 @@ object Enhance {
     const val DARK_FILL = 0.5
     const val BLUR_SHARP = 0.3     // (12차) 가장자리 기울기 / 대비. 이보다 작으면 흐린 글씨다
     const val BLUR_INK = 0.08      // 흐림이면 이진 스캔본의 글자 문턱을 이만큼 낮춘다
+    // (25차) 촘촘한 무늬(바코드, 가는 선 묶음)
+    const val PATTERN_LIFT = 0.1    // 틈의 국소 최댓값이 종이(FAINT)보다 이만큼 어두우면 '흐려서 메워지는 틈'
+    const val PATTERN_RANGE = 0.2   // 그 창 안의 밝기 범위가 이보다 커야 무늬 (옅은 글자·잡음 제외)
+    const val PATTERN_ON = 0.06     // 면 안쪽 픽셀이 덩어리 중앙값에서 이만큼 안이면 '면 색에 머문' 픽셀
+    const val PATTERN_FLAT = 0.6    // 그런 픽셀이 이 비율보다 적고
+    const val PATTERN_BUSY = 0.6    // 7px 안에서 밝기가 바뀌는 픽셀이 이 비율보다 많은 면 덩어리는 면이 아니라 무늬
     const val BLUR_TEXT_DEPTH = 0.08   // 흐린 글씨: 국소 바탕보다 이만큼만 어두워도 글자로 본다 (씨앗 근처만)
     private const val DIST_L2 = 2      // org.opencv.imgproc.Imgproc.DIST_L2 (openpnp 4.9.0 바인딩에 상수가 없다)
     const val INK_MIN = 0.005      // (15차) 입력 잉크가 이 비율 미만이면 글자 보존 점검을 하지 않는다
@@ -332,6 +338,47 @@ object Enhance {
     private fun union(a: ByteArray, b: ByteArray) = ByteArray(a.size) { if (a[it].toInt() != 0 || b[it].toInt() != 0) 1 else 0 }
 
     /** 테두리에 닿은 덩어리 (stats 로) 를 out 에 1 로 칠한다. keep(i, x,y,w,h,area) 가 true 인 것만. */
+    /** (25차 이식) 1/4 해상도의 면 찾기에서 평균 회색으로 보인 촘촘한 무늬(막대 묶음·바코드)는 면이 아니다.
+     *  면이면 안쪽 픽셀 대부분이 덩어리 중앙값(면 색)에 머문다. 무늬는 중앙값 근처 픽셀이 적고 거의 모든 곳에서
+     *  7px 안에 밝기가 바뀐다 (명도 단계 띠는 단 경계에서만 바뀌어 면으로 남는다). 무늬 덩어리는 면에서 빼고 tone = 1. */
+    private fun rejectPatternFills(isFill: BooleanArray, r: FloatArray, tone: ByteArray, h: Int, w: Int): String? {
+        val n = h * w
+        val lumR = FloatArray(n) {
+            min(1.2f, 0.114f * r[3 * it] + 0.587f * r[3 * it + 1] + 0.299f * r[3 * it + 2])
+        }
+        val fillB = ByteArray(n) { if (isFill[it]) 1 else 0 }
+        val lab = Mat()
+        val m = Imgproc.connectedComponents(MatIO.u8(fillB, h, w), lab, 8, CvType.CV_32S)
+        val cc = IntArray(n); lab.get(0, 0, cc)
+        val inM = Mat(); Imgproc.erode(MatIO.u8(fillB, h, w), inM, ellipse(5))
+        val inner = MatIO.bytes(inM)
+        val lm = MatIO.f32(lumR, h, w)
+        val k7 = Mat.ones(7, 7, CvType.CV_8U)
+        val dM = Mat(); Imgproc.dilate(lm, dM, k7); val eM = Mat(); Imgproc.erode(lm, eM, k7)
+        val dv = MatIO.floats(dM); val ev = MatIO.floats(eM)
+        val vals = Array(m) { ArrayList<Float>() }
+        val busy = IntArray(m)
+        for (i in 0 until n) if (inner[i].toInt() != 0 && cc[i] > 0) {
+            vals[cc[i]].add(lumR[i])
+            if (dv[i] - ev[i] > 2 * PATTERN_ON) busy[cc[i]]++
+        }
+        val bad = BooleanArray(m)
+        for (i in 1 until m) {
+            val v = vals[i]
+            if (v.size < 50) continue
+            val sorted = v.toFloatArray(); sorted.sort()
+            val med = if (sorted.size % 2 == 1) sorted[sorted.size / 2] else 0.5f * (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2])
+            val on = v.count { abs(it - med) < PATTERN_ON }
+            bad[i] = on < PATTERN_FLAT * v.size && busy[i] > PATTERN_BUSY * v.size
+        }
+        val nb = bad.count { it }
+        if (nb == 0) return null
+        for (i in 0 until n) if (bad[cc[i]]) {
+            isFill[i] = false; tone[3 * i] = -1; tone[3 * i + 1] = -1; tone[3 * i + 2] = -1
+        }
+        return "pattern: $nb fill(s) are patterns"
+    }
+
     private fun components(m: ByteArray, h: Int, w: Int, keep: (Int, Int, Int, Int, Int, Int, IntArray) -> Boolean): ByteArray {
         val lab = Mat(); val st = Mat(); val cen = Mat()
         val n = Imgproc.connectedComponentsWithStats(MatIO.u8(m, h, w), lab, st, cen, 8, CvType.CV_32S)
@@ -543,6 +590,7 @@ object Enhance {
                 }
             }
         }
+        if (anyFill) rejectPatternFills(isFill, r, tone, h, w)?.let { info.notes.add(it) }
         // (22차 이식) 표 칸의 옅은 음영 (Cells.kt = cells.py): 선 양쪽 밝기 비로 푼 칸 반사율. 경계로 찾은 면보다 우선한다.
         // 조명 추정이 넓은 옅은 칸(0.95 회색, 큰 연파랑 면)을 조명으로 삼켜 하얗게 지웠다.
         val div = FloatArray(n * 3) { tone[it].u() / 255f }
@@ -735,6 +783,10 @@ object Enhance {
         val er = Mat(); Imgproc.erode(lumM, er, ellipse(lk))
         Imgproc.GaussianBlur(er, er, Size(0.0, 0.0), lk / 2.0)
         val rmin = MatIO.floats(er)
+        // (25차) 촘촘한 무늬는 흐림 때문에 틈이 종이 밝기까지 못 올라간다: 틈 쪽도 국소값(창 안 최댓값)을 흰 점으로 늘인다
+        val dmx = Mat(); Imgproc.dilate(lumM, dmx, ellipse(lk))
+        Imgproc.GaussianBlur(dmx, dmx, Size(0.0, 0.0), lk / 4.0)
+        val rmax = MatIO.floats(dmx)
         // (24차) 굵은 무채색 덩어리는 반사율을 옮긴다. 국소 대비가 큰 곳(흐려 붙은 바코드 막대)만 종전처럼 늘인다.
         val kr = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(tk.toDouble(), tk.toDouble()))
         val dlM = Mat(); Imgproc.dilate(lumM, dlM, kr)
@@ -768,10 +820,14 @@ object Enhance {
             val g = max(lum[i].toDouble(), 1e-3)
             val curvedG = ((g - lo) / (1 - lo)).coerceIn(0.0, 1.0).pow(LIGHT_GAMMA)
             val crisp = ((dl[i] - el[i] - THICK_SPAN) / 0.1).coerceIn(0.0, 1.0)
+            val hiL = min(rmax[i].toDouble(), hi)
+            val pat = if (!text) 0.0 else ((hi - rmax[i]) / PATTERN_LIFT).coerceIn(0.0, 1.0) *
+                ((hiL - rmin[i] - PATTERN_RANGE) / 0.1).coerceIn(0.0, 1.0)
             for (c in 0 until 3) {
                 val v = r[3 * i + c].toDouble()
                 var s = ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0)
                 if (text) s = min(s, ((v - loL) / (hi - loL)).coerceIn(0.0, 1.0))
+                if (pat > 0) s = (1 - pat) * s + pat * ((v - rmin[i]) / max(hiL - rmin[i], 0.05)).coerceIn(0.0, 1.0)
                 if (text) s = (1 - light) * s + light * (v * curvedG / g)
                 else s = (1 - crisp) * paperWhite(r, i, c) + crisp * s
                 out[3 * i + c] = floor(s * 255).toInt().toByte()
@@ -784,8 +840,12 @@ object Enhance {
         }
         var clean = MatIO.u8(out, h, w, 3)
         if (sharpen) clean = unsharp(clean, L, sw, sharpenAmt)
+        // (25차) 무채색 글자는 국소 최솟값과 최댓값의 가운데로 가른다: 흐린 가장자리가 50% 를 지나는 곳이 실제 경계
         val bin = ByteArray(n) {
-            val inkText = keep[it] && (lum[it] < inkMid || core[it].toInt() != 0) || lightText[it]
+            val inkText = if (keep[it] && !(thick[it] || colorful[it]) && !lightText[it]) {
+                val mid = min(0.5 * (rmin[it] + min(rmax[it], 1f)), inkMid)
+                lum[it] < mid || (core[it].toInt() != 0 && lum[it] < 0.5 * (rmin[it] + 1))
+            } else keep[it] && (lum[it] < inkMid || core[it].toInt() != 0) || lightText[it]
             val inkFill = isFill[it] && lumAbs[it] < DARK_FILL
             if (inkText || inkFill) 0 else -1
         }

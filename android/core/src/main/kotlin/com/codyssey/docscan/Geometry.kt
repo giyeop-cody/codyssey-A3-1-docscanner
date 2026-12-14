@@ -19,6 +19,9 @@ import kotlin.math.sqrt
 
 /** 기하 변환 (docscan/geometry.py). */
 object Geo {
+    /** (25차) 영상(마스크 아닌)을 다시 표본화하는 보간. 쌍선형을 두 번 거치면 주기 6px 막대 대비가 0.81 → 0.59, 쌍삼차는 0.79. */
+    const val IMAGE_INTERP = Imgproc.INTER_CUBIC
+
     /** 좌상-우상-우하-좌하. 좌상 = x+y 최소, 우하 = 최대, 우상 = y-x 최소, 좌하 = 최대. 모호하면 각도 정렬. */
     fun orderPoints(pts: List<P>): Quad {
         require(pts.size == 4)
@@ -90,7 +93,7 @@ object Geo {
 
     /** getPerspectiveTransform + warpPerspective. border 가 주어지면 상수로 채운다. */
     fun warp(img: Mat, quad: Quad, size: Pair<Int, Int>? = null, mode: String = "auto",
-             interp: Int = Imgproc.INTER_LINEAR, border: Double? = null): Pair<Mat, Mat> {
+             interp: Int = IMAGE_INTERP, border: Double? = null): Pair<Mat, Mat> {
         val q = orderPoints(quad)
         val (w, h) = size ?: outputSize(q, img.rows(), img.cols(), mode)
         val dst = listOf(P(0.0, 0.0), P(w - 1.0, 0.0), P(w - 1.0, h - 1.0), P(0.0, h - 1.0))

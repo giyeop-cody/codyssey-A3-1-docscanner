@@ -304,7 +304,7 @@ object Dewarp {
         val mxa = FloatArray(H * W); val mya = FloatArray(H * W)
         for (y in 0 until H) for (x in 0 until W) { val i = y * W + x; mxa[i] = x.toFloat(); mya[i] = y + gf[i] * k }
         val mx = MatIO.f32(mxa, H, W); val my = MatIO.f32(mya, H, W)
-        val out = Mat(); Imgproc.remap(warped, out, mx, my, Imgproc.INTER_LINEAR, org.opencv.core.Core.BORDER_REPLICATE)
+        val out = Mat(); Imgproc.remap(warped, out, mx, my, Geo.IMAGE_INTERP, org.opencv.core.Core.BORDER_REPLICATE)
         val e1 = f.cvErr * 1000.0 / h; val e0 = f.flatErr * 1000.0 / h
         val cvOk = e0 >= GAIN * e1 && e0 - e1 >= MIN_GAIN
         val (outSmall, _) = Pre.resizeMax(out, WORK)

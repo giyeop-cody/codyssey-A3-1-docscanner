@@ -105,4 +105,34 @@ class PanelCellTest {
         for (k in steps.indices) assertTrue(abs(vals[k] - steps[k]) < 0.06, "step ${steps[k]} -> ${vals[k]}  all $vals")
         for (k in 1 until steps.size) assertTrue(vals[k] > vals[k - 1] + 0.02, "steps merged: $vals")
     }
+
+    @Test fun keepsFineBarsOpen() {
+        // (25차) 흐린 사진의 촘촘한 막대 (mtf_eval): 1/4 해상도 면 찾기가 회색 면으로 보던 주기 6px 막대의 틈이 흰색으로,
+        // 이진 결과의 막대 굵기가 그대로 남는다.
+        val h = 600; val w = 800
+        val refl = FloatArray(h * w) { 1f }
+        val p = 6; val x0 = 300; val y0 = 200; val y1 = 380
+        for (k in 0 until 16) for (y in y0 until y1) for (x in x0 + k * p until x0 + k * p + p / 2) refl[y * w + x] = 0.05f
+        val m = Mat(h, w, CvType.CV_32F); m.put(0, 0, refl)
+        for (y in intArrayOf(80, 130, 460, 510)) Imgproc.putText(m, "The quick brown fox 2024", Point(60.0, y.toDouble()), 0, 1.0, Scalar(0.05), 2)
+        Imgproc.GaussianBlur(m, m, Size(0.0, 0.0), 1.0)
+        m.get(0, 0, refl)
+        val px = ByteArray(h * w * 3)
+        for (i in 0 until h * w) for (c in 0 until 3) px[3 * i + c] = (225 * refl[i] * (1 - 0.2 * (i % w) / w)).toInt().coerceIn(0, 255).toByte()
+        val r = Enhance.enhance(MatIO.u8(px, h, w, 3), null, crop = false)
+        val g = Mat(); Imgproc.cvtColor(r.clean, g, Imgproc.COLOR_BGR2GRAY)
+        val gb = MatIO.bytes(g); val bb = MatIO.bytes(r.binary)
+        var gap = 0.0; var bar = 0.0; var bad = 0; var cnt = 0
+        for (y in y0 + 20 until y1 - 20) for (k in 0 until 15) {
+            bar += gb[y * w + x0 + k * p + 1].u(); gap += gb[y * w + x0 + k * p + 4].u()
+            for (dx in 0 until p) {
+                val dark = bb[y * w + x0 + k * p + dx].u() < 128
+                if (dark != (dx < p / 2)) bad++
+                cnt++
+            }
+        }
+        val n = (y1 - y0 - 40) * 15.0
+        assertTrue((gap - bar) / n / 255 > 0.9, "bar contrast ${(gap - bar) / n / 255}")
+        assertTrue(bad.toDouble() / cnt < 0.05, "binary bar error ${bad.toDouble() / cnt}")
+    }
 }

@@ -7,6 +7,10 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+# (25차) 영상(마스크가 아닌)을 다시 표본화할 때의 보간. 쌍선형은 반 픽셀 어긋난 곳에서 [0.5 0.5] 평균이 되어 고주파를
+# 깎는다: 원근 펴기 + 곡면 펴기로 두 번 거치면 주기 6px 막대의 대비가 0.81 → 0.59 (mtf_eval). 쌍삼차는 0.79.
+IMAGE_INTERP = cv2.INTER_CUBIC
+
 
 # ---------------------------------------------------------------------------
 # 2.5 꼭짓점 정렬
@@ -135,7 +139,7 @@ def output_size(quad, image_shape=None, mode: str = "auto") -> tuple[int, int]:
     return max(int(round(new_h * r)), 1), max(new_h, 1)
 
 
-def warp(image, quad, size=None, mode: str = "auto", interp=cv2.INTER_LINEAR, border=None):
+def warp(image, quad, size=None, mode: str = "auto", interp=IMAGE_INTERP, border=None):
     """getPerspectiveTransform + warpPerspective (backward mapping, 이중선형 보간)."""
     quad = order_points(quad)
     if size is None:

@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 
 from .dewarp import _basis, _support, EXTRAP_CAP
+from .geometry import IMAGE_INTERP
 
 FUSED_LAMBDA = 2e-3     # λ / 평균 무게 (‖∇²f‖² 항의 배율)
 CONFLICT_PX = 8.0       # 외곽선 잔차가 이보다 크고 글자 줄 오차의 4배 넘으면 어긋난 것 (마스크 오차·접힘).
@@ -147,7 +148,7 @@ def _measure(img, maps, region=None):
     """후보 변위장을 적용한 뒤 글자 줄 직선성을 잰다 (region 이 주어지면 그 안만)."""
     from .preprocess import scan_binarize
     from .dewarp import straightness
-    out = cv2.remap(img, maps[0], maps[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    out = cv2.remap(img, maps[0], maps[1], IMAGE_INTERP, borderMode=cv2.BORDER_REPLICATE)
     b = scan_binarize(out)
     if region is not None:
         b = np.where(region > 0, b, 255).astype(np.uint8)
