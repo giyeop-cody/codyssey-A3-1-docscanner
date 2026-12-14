@@ -256,8 +256,9 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
          enhance_output: bool = True) -> ScanResult:
     """이미지 한 장을 지정 레벨까지 처리한다.
 
-    레벨: 0 = 윤곽선만, 1 = 평탄화·폴백·원본 해상도 정밀화, 2 = 종이 외곽선 경계 보정(boundary warp),
-    3 = 텍스트 라인 2D 곡면으로 펴기(한 장 기준 최고 품질), 4 = 여러 프레임의 시차로 펴기(scan_multiview).
+    레벨: 0 = 윤곽선만, 1 = 평탄화·폴백·GrabCut·원본 해상도 정밀화, 2 = 종이 위·아래 외곽 곡률로 펴기,
+    3 = 종이 외곽선 경계 보정(Coons 패치), 4 = 글줄 곡면으로 펴기(한 장 기준 최고 품질).
+    여러 프레임의 시차로 펴기는 scan_multiview 다.
     """
     small, s = resize_max(image_bgr, WORK_SIDE)
     quad_s, stage, sup, valid, reason, steps, cands = detect_quad(small, level, blur_k, low, high, rules)

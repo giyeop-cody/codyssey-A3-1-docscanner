@@ -44,6 +44,7 @@ class Layout:
     blocks: list
     char_h: float
     n_cc: int
+    rules_h: np.ndarray | None = None   # (26차) 가로선 마스크 (표의 선, 그래프 축, 테두리): 펴기에서 '곧아야 할 선'
 
 
 def _boxes_overlap_y(a, b):
@@ -230,7 +231,7 @@ def analyze(img: np.ndarray, binary: np.ndarray | None = None, _depth: int = 0) 
         blk = Block("text", bx, lines=ls)
         blk.paragraphs = _paragraphs(ls, bx, ch)
         blocks.append(blk)
-    return Layout(blocks=blocks, char_h=ch, n_cc=n - 1)
+    return Layout(blocks=blocks, char_h=ch, n_cc=n - 1, rules_h=hl)
 
 
 def _paragraphs(ls, bx, ch):

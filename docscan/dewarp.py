@@ -15,9 +15,10 @@ from .geometry import IMAGE_INTERP
 from .preprocess import scan_binarize
 
 
-def text_lines(binary: np.ndarray, min_width_ratio: float = 0.2, step: int = 6):
+def text_lines(binary: np.ndarray, min_width_ratio: float = 0.2, step: int = 6, cuts: np.ndarray | None = None):
     """글자(검정=0) 이진 영상에서 텍스트 라인 중심선을 뽑는다.
 
+    cuts: (26차) 줄을 잇지 말아야 할 곳 (단 사이 여백). 닫힘으로 이은 뒤 이 픽셀을 끊는다.
     반환: [(xs, ys), ...] 라인별 중심선 샘플 (xs 오름차순)
     """
     h, w = binary.shape[:2]
@@ -25,6 +26,8 @@ def text_lines(binary: np.ndarray, min_width_ratio: float = 0.2, step: int = 6):
     # 너무 굵은 덩어리(사진, 도장, 그림자 잔여)는 라인 추출을 오염시키므로 획 두께 수준만 남긴다.
     kx = max(9, w // 35)
     merged = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (kx, 1)))
+    if cuts is not None:
+        merged[cuts > 0] = 0
     merged = cv2.morphologyEx(merged, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (kx // 2, 1)))
     n, lab, stats, _ = cv2.connectedComponentsWithStats(merged, 8)
     lines = []
@@ -515,6 +518,64 @@ def reject_flow_outliers(lines, shape, min_keep: int = 4, witnesses=None):
     return keep, {"dropped": len(lines) - len(keep), "limit": round(lim, 2), "max_err": round(float(e.max()), 2)}
 
 
+LAYOUT_FIGURES = False   # (26차) 그림·그래프·사진·표 안쪽의 잉크를 글 줄 찾기에서 뺀다 (그래프 곡선을 글 줄로 쓰지 않게)
+LAYOUT_RULES = False     # (26차) 길게 곧은 가로선(표의 선, 그래프 축, 테두리)을 '펴지면 곧아야 할 선'으로 더한다
+FIGURE_MAX_AREA = 0.35   # (26차) 이보다 넓은 그림 블록은 빼지 않는다 (layout 의 테두리 기준과 같은 값)
+LAYOUT_COLUMNS = False   # (26차) 나란한 두 글 블록 사이(단 사이 여백)에서 줄을 끊는다
+
+
+def layout_lines(img: np.ndarray, binary: np.ndarray, figures: bool, rules: bool, columns: bool, step: int = 6):
+    """(26차) 레이아웃(docscan.layout)으로 글 줄 찾기를 고친다. 반환: (고친 이진 영상, 끊을 곳, 더할 곧은 선, 기록)."""
+    from .layout import analyze
+    h, w = binary.shape[:2]
+    lay = analyze(img, binary)
+    ch = lay.char_h
+    b2 = binary.copy()
+    info = {"char_h": round(ch, 1), "figures": 0, "rules": 0, "cuts": 0}
+    if figures or rules:
+        for blk in lay.blocks:
+            if blk.kind in ("figure", "graph", "photo") or (rules and blk.kind == "table"):
+                x0, y0, x1, y1 = blk.box
+                if (x1 - x0) * (y1 - y0) > FIGURE_MAX_AREA * h * w:
+                    info["skipped"] = info.get("skipped", 0) + 1
+                    continue      # 쪽을 거의 덮는 '그림'은 테두리·펴기 가장자리 선을 축으로 본 오판이다
+                b2[max(0, y0):y1, max(0, x0):x1] = 255
+                info["figures"] += 1
+    extra = []
+    if rules and lay.rules_h is not None:
+        n, lab, st, _ = cv2.connectedComponentsWithStats(lay.rules_h.astype(np.uint8), 8)
+        for i in range(1, n):
+            x, y, bw, bh, _a = st[i]
+            if bw < 0.2 * w or bh > 3 * ch:
+                continue
+            sub = lab[y:y + bh, x:x + bw] == i
+            xs, ys = [], []
+            for cx in range(0, bw, step):
+                col = np.nonzero(sub[:, cx])[0]
+                if len(col):
+                    xs.append(x + cx)
+                    ys.append(y + col.mean())
+            if len(xs) >= 8:
+                extra.append((np.array(xs, float), np.array(ys, float)))
+        info["rules"] = len(extra)
+    cuts = None
+    if columns:
+        texts = [b.box for b in lay.blocks if b.kind == "text"]
+        cuts = np.zeros((h, w), np.uint8)
+        for a in texts:
+            for b in texts:
+                if b[0] <= a[2]:
+                    continue
+                oy0, oy1 = max(a[1], b[1]), min(a[3], b[3])
+                if oy1 - oy0 < 0.5 * min(a[3] - a[1], b[3] - b[1]) or oy1 - oy0 < 3 * ch:
+                    continue
+                if b[0] - a[2] > 0.15 * w:
+                    continue          # 멀리 떨어진 두 블록 사이는 닫힘이 잇지 못한다
+                cuts[oy0:oy1, a[2] + 1:b[0]] = 1
+                info["cuts"] += 1
+    return b2, cuts, extra, info
+
+
 def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=IMAGE_INTERP, return_maps: bool = False,
                    outlines: list | None = None, line_region: np.ndarray | None = None, keep_box=None):
     """2D 곡면 dewarp. 라인이 부족하면 원본을 그대로 돌려준다. 반환: (dewarped, info)
@@ -526,12 +587,17 @@ def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=IMAGE_INTE
     binary = scan_binarize(warped_bgr)
     if line_region is not None:   # (11차) 여백을 둔 영상: 종이 밖(배경, 옆 페이지)의 글자 줄은 쓰지 않는다
         binary = np.where(line_region > 0, binary, 255).astype(np.uint8)
-    lines, info_flow = text_lines(binary), None
+    lay_extra, lay_info = [], None
+    if LAYOUT_FIGURES or LAYOUT_RULES or LAYOUT_COLUMNS:
+        binary, cuts, lay_extra, lay_info = layout_lines(warped_bgr, binary, LAYOUT_FIGURES, LAYOUT_RULES, LAYOUT_COLUMNS)
+        lines, info_flow = text_lines(binary, cuts=cuts) + lay_extra, None
+    else:
+        lines, info_flow = text_lines(binary), None
     if LINE_EXTEND:
         lines = extend_lines(lines, warped_bgr.shape[1])
     if FLOW_REJECT:
         lines, info_flow = reject_flow_outliers(lines, warped_bgr.shape, min_lines, witnesses=outlines)
-    info = {"n_lines": len(lines), "applied": False, "method": "surface", "flow": info_flow}
+    info = {"n_lines": len(lines), "applied": False, "method": "surface", "flow": info_flow, "layout": lay_info}
     if len(lines) < min_lines:
         info["reason"] = "text_lines_insufficient"
         return (warped_bgr, info, None) if return_maps else (warped_bgr, info)

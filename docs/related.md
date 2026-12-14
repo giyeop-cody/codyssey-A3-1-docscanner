@@ -23,7 +23,7 @@
 
 ### 0.1 측정 결과 (21차) — 7개 모두 기본값은 꺼둔다
 
-위 7개를 하나씩 우리 손으로 구현하고 정답이 있는 데이터로 재었다. 자세한 표와 이유는 `README.md` §29.
+위 7개를 하나씩 우리 손으로 구현하고 정답이 있는 데이터로 재었다. 자세한 표와 이유는 `docs/HISTORY.md` §29.
 
 | # | 항목 | 측정 | 판정 |
 |---|---|---|---|
@@ -50,7 +50,7 @@
 | [mzucker/page_dewarp](https://github.com/mzucker/page_dewarp) | 1533 | Python | MIT | 3차 곡면(cubic sheet) 펴기의 원조 | L4 (`docscan/cubic_sheet.py` 가 이미 재구현) |
 | [lmmx/page-dewarp](https://github.com/lmmx/page-dewarp) | 258 | Python | MIT | 위 포크. 라이브러리 API + CLI 로 정리 | L4 |
 | [stnamjef/page_dewarp](https://github.com/stnamjef/page_dewarp) | 34 | C++ | MIT | 위 C++ 이식 (속도) | L4 |
-| [UVDoc](https://github.com/tanguymagne/UVDoc) | 278 | C++ | MIT | 신경망 그리드 회귀 (ONNX 32MB, CPU 430ms) | L4 대안 (README §21차 에서 이미 비교) |
+| [UVDoc](https://github.com/tanguymagne/UVDoc) | 278 | C++ | MIT | 신경망 그리드 회귀 (ONNX 32MB, CPU 430ms) | L4 대안 (HISTORY.md §28.8 에서 이미 비교) |
 | [DocTr-Plus](https://github.com/fh2019ustc/DocTr-Plus) | 547 | Python | 미상 | 꼭짓점 검출 없이 펴는 트랜스포머 | L4 대안 |
 | [DocScanner](https://github.com/fh2019ustc/DocScanner) | 368 | Python | 미상 | 점진 학습(progressive) 기반 펴기 | L4 대안 |
 | [Doc-Image-Tool](https://github.com/jiangnanboy/Doc-Image-Tool) | 147 | Python | MIT | 표백·그림자·선명화·휨 교정 실용 도구 | 후처리 |
