@@ -23,3 +23,7 @@ data/dewarp_gt_130/
 data/pairs/
 android/.kotlin/
 output/figure_hole/
+
+# 26차: 결과 갤러리 낱장(50장)은 experiments/gallery.py 로 다시 만들 수 있다. 모아 보기 시트만 올린다.
+results/gallery/cv19/
+results/gallery/docunet/

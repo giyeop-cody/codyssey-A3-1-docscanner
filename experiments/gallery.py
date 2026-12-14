@@ -125,15 +125,32 @@ def sheets(tiles, set_name, per=5, width=2400):
     return paths
 
 
+def _recovered(kind):
+    """원본(과제 20장·DocUNet 130장)은 저작권과 용량 때문에 레포에 없다.
+    output/compare/*.jpg 의 왼쪽에서 복구한 data/images_recovered (긴 변 1000) 로 대신한다."""
+    d = os.path.join(ROOT, "data", "images_recovered")
+    if not os.path.isdir(d):
+        return []
+    return [os.path.join(d, f) for f in sorted(os.listdir(d))
+            if f.startswith(kind + "_") and f.endswith(".png")]
+
+
 def sets(which):
     out = []
     if which in ("all", "cv19"):
-        out.append(("cv19", [os.path.join(ROOT, "data", "images", f"cv19_{i:02d}.png") for i in range(1, 21)]))
+        p = [os.path.join(ROOT, "data", "images", f"cv19_{i:02d}.png") for i in range(1, 21)]
+        out.append(("cv19", p if os.path.exists(p[0]) else _recovered("cv19")))
     if which in ("all", "docunet"):
         d = os.path.join(ROOT, "data", "extra", "docunet")
-        names = sorted(f for f in os.listdir(d) if f.endswith(".jpg"))
-        pick = sorted(np.random.default_rng(SEED).choice(len(names), N_DOCUNET, replace=False))
-        out.append(("docunet", [os.path.join(d, names[i]) for i in pick]))
+        rng = np.random.default_rng(SEED)
+        if os.path.isdir(d):
+            names = sorted(f for f in os.listdir(d) if f.endswith(".jpg"))
+            pick = sorted(rng.choice(len(names), N_DOCUNET, replace=False))
+            out.append(("docunet", [os.path.join(d, names[i]) for i in pick]))
+        else:
+            p = _recovered("docunet")
+            pick = sorted(rng.choice(len(p), min(N_DOCUNET, len(p)), replace=False))
+            out.append(("docunet", [p[i] for i in pick]))
     return out
 
 
@@ -146,7 +163,12 @@ def main(which="all"):
         tiles = []
         for p in paths:
             name = os.path.splitext(os.path.basename(p))[0]
+            if name.startswith("cv19_cv19_"):        # 복구본 파일 이름은 '<세트>_<이름>' 이다
+                name = name[len("cv19_"):]
+            elif name.startswith("docunet_") and name[len("docunet_"):].startswith(tuple("0123456789")):
+                name = name[len("docunet_"):]
             image = cv2.imread(p)
+            recovered = "/images_recovered/" in p.replace("\\", "/")   # 미리보기: 원본 해상도가 아니다
             over, outs, rows = run_one(image)
             t = tile(over, outs, name)
             cv2.imwrite(os.path.join(d, f"{name}.jpg"), t, [cv2.IMWRITE_JPEG_QUALITY, 85])
@@ -155,7 +177,9 @@ def main(which="all"):
                 quad, bow = r.pop("quad"), r.pop("bow")
                 e = ef = ""
                 ok = okf = ""
-                if set_name == "cv19" and len(rows) == 1:
+                if set_name == "cv19" and len(rows) == 1 and not recovered:
+                    # 정답 꼭짓점(data/gt_corners.json)은 원본 해상도 좌표다. 복구한 미리보기로는
+                    # 꼭짓점 오차를 재는 뜻이 없으므로 검출 성공률은 results/levels.csv (원본으로 잰 것) 를 쓴다.
                     e, ok = judge(quad, bow, gt.get(name), image.shape)
                     ef, okf = judge(quad, bow, gtf.get(name), image.shape)
                 log.append({"set": set_name, "image": name, "panel": i + 1, **r,
