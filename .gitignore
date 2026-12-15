@@ -28,3 +28,6 @@ output/figure_hole/
 results/gallery/cv19/
 results/gallery/docunet/
 results/gallery/docunet_all/
+
+# 26차: cv19 단계별 프로브가 만드는 중간 비교 그림(재현 가능)
+output/dbg/

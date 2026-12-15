@@ -33,10 +33,12 @@ object Geo {
     }
 
     fun orderAngular(pts: List<P>): Quad {
+        // (26차) 시계방향으로 눕혀 찍힌 넓은 문서는 좌하 꼭짓점의 x+y 가 좌상보다 작아 x+y 규칙이 모호해진다.
+        // 이때는 그 점이 좌하이므로, 그 다음(시계방향) 점을 좌상으로 삼는다 (cv19_14: 명함이 90° 돌아 나오던 것).
         val cx = pts.sumOf { it.x } / 4; val cy = pts.sumOf { it.y } / 4
         val sorted = pts.sortedBy { atan2(it.y - cy, it.x - cx) }
-        val start = argmin(sorted.map { it.x + it.y })
-        return List(4) { sorted[(start + it) % 4] }
+        val bl = argmax(sorted.map { it.y - it.x })
+        return List(4) { sorted[(bl + 1 + it) % 4] }
     }
 
     private fun argmin(v: List<Double>): Int { var b = 0; for (i in v.indices) if (v[i] < v[b]) b = i; return b }
