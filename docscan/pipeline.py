@@ -346,6 +346,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
         bmask = binfo.pop("mask_full", None)
         res.boundary_info = binfo
     res.warped = wr
+    dw_fill = None
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)
     if level >= 4:   # Level 4: 텍스트 라인 2D 곡면으로 펴기 (Level 3 까지는 외곽·변 보정)
@@ -408,6 +409,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
             if info["accepted"]:
                 res.warped, binary = dw, b2
                 if pv is not None:
+                    dw_fill = _fill_outside_paper(dw, pd, ipd)   # (26차) 사진 밖은 종이 가장자리 색 (흰 삼각형 방지)
                     paper_w, inphoto_w = pd, ipd
                     res.paper_padded, res.inphoto_padded = full
                 else:
@@ -423,6 +425,10 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
         # 판정(처짐 등)은 위의 이진화로 끝났다. 출력만 후처리한다.
         from .enhance import enhance
         res.clean, res.scan, res.enhance_info = enhance(res.warped, paper_mask=paper_w)
+    if dw_fill is not None:
+        # (26차) 사진 밖(종이 모서리가 화면 밖으로 잘린 곳)은 종이 가장자리 색으로. 판정과 후처리는 흰 채움으로
+        # 끝낸 뒤에만 바꾼다 (조명 추정이 모서리 색에 좌우되지 않게).
+        res.warped = dw_fill
     return res
 
 
@@ -636,6 +642,22 @@ def _paper_crop(paper, inphoto, pad, wr_shape, info):
     y0, y1 = max(0, box["top"]), min(Hp, box["bottom"])
     x0, x1 = max(0, box["left"]), min(Wp, box["right"])
     return y0, y1, x0, x1
+
+
+def _fill_outside_paper(img: np.ndarray, paper: np.ndarray, inphoto: np.ndarray) -> np.ndarray:
+    """(26차) 사진 밖(종이 모서리가 화면 밖으로 잘린 곳)을 종이 가장자리 색으로 채운다.
+
+    흰색으로 두면 펴진 영상의 모서리에 흰 삼각형이 남는다 (cv19_16). 사진 가장자리 색을 그대로 이어 붙이면
+    (BORDER_REPLICATE) 모서리에 펜·손·책상이 걸린 사진에서는 그것이 줄지어 번진다 (cv19_10). 그래서
+    사진 안이면서 종이인 픽셀 가운데 가장 가까운 것의 색을 쓴다. 종이를 찾지 못했으면 흰색 그대로 둔다.
+    """
+    valid = (inphoto > 0) & (paper > 0)
+    outside = inphoto == 0
+    if not outside.any() or not valid.any():
+        return img
+    from scipy.ndimage import distance_transform_edt
+    idx = distance_transform_edt(~valid, return_distances=False, return_indices=True)
+    return np.where(outside[..., None], img[idx[0], idx[1]], img)
 
 
 def _photo_frame(shape, margin: int = 3) -> np.ndarray:
