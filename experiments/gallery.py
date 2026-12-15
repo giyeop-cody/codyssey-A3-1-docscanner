@@ -5,6 +5,7 @@
 
     .venv/bin/python experiments/gallery.py            # 둘 다
     .venv/bin/python experiments/gallery.py cv19       # 과제 20장만
+    .venv/bin/python experiments/gallery.py docunet_all  # DocUNet 130장 전부 (시트는 8장씩)
 
 출력: results/gallery/{cv19,docunet}/<id>.jpg (입력|clean|이진 한 장),
       results/gallery/{set}_sheet_*.jpg (모아 보기), results/gallery/gallery.csv
@@ -137,6 +138,8 @@ def _recovered(kind):
 
 def sets(which):
     out = []
+    if which == "docunet_all":          # 130장 전부 (무작위 표본이 아니라)
+        return [("docunet_all", _recovered("docunet"))]
     if which in ("all", "cv19"):
         p = [os.path.join(ROOT, "data", "images", f"cv19_{i:02d}.png") for i in range(1, 21)]
         out.append(("cv19", p if os.path.exists(p[0]) else _recovered("cv19")))
@@ -187,7 +190,8 @@ def main(which="all"):
                             "corner_error": e, "success": ok, "corner_error_fixed": ef, "success_fixed": okf})
             print(set_name, name, log[-1]["corner_error"], log[-1]["success"], log[-1]["success_fixed"],
                   [(r["stage"], r["valid"], r["dewarp"], r["sec"]) for r in rows], flush=True)
-        for s in sheets(tiles, set_name):
+        per = 5 if len(tiles) <= 30 else 8      # 130장은 장당 조금 더 작게 모은다
+        for s in sheets(tiles, set_name, per=per, width=2400 if per == 5 else 2200):
             print("sheet:", s)
     if log:
         p = os.path.join(OUT, "gallery.csv" if which == "all" else f"gallery_{which}.csv")

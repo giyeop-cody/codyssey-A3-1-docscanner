@@ -71,6 +71,10 @@ AI/SW 심화 · 컴퓨터 비전 미션 제출물. 학습 모델 없이 OpenCV �
 ![DocUNet 21~25](results/gallery/docunet_sheet_5.jpg)
 ![DocUNet 26~30](results/gallery/docunet_sheet_6.jpg)
 
+**DocUNet 130장 전부** — 위 30장은 이 중 무작위(시드 2026)로 고른 부분집합이다. 130장 전체 결과는
+`results/gallery/docunet_all_sheet_1.webp` ~ `_17.webp` (8장씩 모음, 열려 있음)에 있고, 낱장 130장은
+`experiments/gallery.py docunet_all` 로 다시 만든다.
+
 > 원본(과제 20장 48MB, DocUNet 사진 130장)은 저작권과 용량 때문에 레포에 올리지 않는다. 위 갤러리는
 > `output/compare/*.jpg` 의 왼쪽에서 복구한 미리보기(긴 변 1000~1200 px)로 돌린 것이다.
 > 그래서 검출 성공률(6.1)은 갤러리가 아니라 **원본 해상도로 잰 `results/levels.csv`** 에서 온다.
