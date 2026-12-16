@@ -1,6 +1,6 @@
 """13절(4차) 그림: 종이 전체로 넓히기, 경계 곡선 보정 전후.
 
-python experiments/figures_v4.py -> figures/expand_examples.jpg, figures/boundary_real.jpg
+python experiments/figures_v4.py -> results/figures/expand_examples.jpg, results/figures/boundary_real.jpg
 """
 from __future__ import annotations
 

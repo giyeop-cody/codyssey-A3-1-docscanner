@@ -617,7 +617,8 @@ def multiview_dewarp(frames, ref, quad, focal=None, out_height=None, return_maps
     info["aspect"] = round(Wf / Hf, 4)
     info["corner_fit"] = round(float(np.abs(corners @ M[:, :2].T + M[:, 2] - dst).max() / oh), 4)
     mx, my = mesh_maps(ip / sc, fp, gr, gc, ow, oh)
-    out = cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    from .geometry import IMAGE_INTERP
+    out = cv2.remap(img, mx, my, IMAGE_INTERP, borderMode=cv2.BORDER_REPLICATE)
     info["ok"] = bool(info["ba_rms"] < GATE_BA_RMS and info["corner_fit"] < GATE_CORNER and info["strain"] < GATE_STRAIN)
     info["reason"] = "ok" if info["ok"] else "quality gate"
     return (out, info, (mx, my)) if return_maps else (out, info)

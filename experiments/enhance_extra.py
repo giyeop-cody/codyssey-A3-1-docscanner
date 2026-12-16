@@ -5,7 +5,7 @@
 - 규칙 발동: EnhanceInfo.notes / types / graphic, dark_islands 가 살린 면적 (계측용으로 감싼다)
 
 출력: results/enhance_extra.csv (영상별), results/enhance_extra_summary.csv (묶음별),
-      figures/enhance_extra_dewarp.jpg, figures/enhance_extra_docunet_rules.jpg (규칙이 발동한 예)
+      results/figures/enhance_extra_dewarp.jpg, results/figures/enhance_extra_docunet_rules.jpg (규칙이 발동한 예)
 데이터(data/extra) 는 라이선스 때문에 저장소에 올리지 않는다: 먼저 받아 둬야 한다.
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ import docscan.enhance as E  # noqa: E402
 from docscan.pipeline import scan  # noqa: E402
 
 RESULTS = os.path.join(ROOT, "results")
-FIGURES = os.path.join(ROOT, "figures")
+FIGURES = os.path.join(ROOT, "results", "figures")
 EXTRA = os.path.join(ROOT, "data", "extra")
 
 _island = {"frac": 0.0}

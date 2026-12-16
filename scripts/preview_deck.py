@@ -14,7 +14,7 @@ from pptx.util import Emu
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "docs", "pipeline_deck.pptx")
-OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "output", "deck", "preview")
+OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "results", "deck", "preview")
 
 SCALE = 100.0            # px per inch
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"

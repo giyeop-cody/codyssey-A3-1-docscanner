@@ -21,6 +21,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from .geometry import IMAGE_INTERP
+
 
 KNOT_GRID = np.linspace(0.1, 0.9, 17)
 HINGE_GAIN = 0.97   # 꺾인 직선은 다항식 최선보다 교차검증 오차가 3% 이상 작을 때만 쓴다
@@ -247,7 +249,7 @@ def upsample_mask(mask_small: np.ndarray, shape) -> np.ndarray:
     return (m >= 0.5).astype(np.uint8)
 
 
-def boundary_warp(image_bgr: np.ndarray, quad, mask_full: np.ndarray, size, interp=cv2.INTER_LINEAR,
+def boundary_warp(image_bgr: np.ndarray, quad, mask_full: np.ndarray, size, interp=IMAGE_INTERP,
                   sides=("top", "bottom", "left", "right"), allow_hinge: bool = False, border=255):
     mx, my, info = boundary_maps(image_bgr.shape, quad, mask_full, size, sides=sides, allow_hinge=allow_hinge)
     # 사진 밖을 읽는 곳(화면 밖으로 나간 종이)은 흰색으로 채운다 (가장자리 반복은 줄무늬를 만든다).

@@ -445,8 +445,10 @@ class CameraController(private val ctx: Context, private val view: TextureView, 
     }
 
     /**
-     * 사진 한 장 + (흐름이 있으면) 누르기 전 프레임 묶음. JPEG 가 오면 두 콜백을 바로 잇달아 부른다
-     * (기다림 없음). 흐름이 없으면 onBurst(null). 둘 다 카메라 스레드.
+     * 사진 한 장 + (흐름이 있으면) 누르기 전·뒤 프레임 묶음. JPEG 가 오면 onJpeg 를 부르고, POST_MS 뒤에
+     * onBurst 를 부른다 (그동안 누른 뒤 프레임을 모은다). 흐름이 없으면 onBurst(null). 둘 다 카메라 스레드.
+     * 카메라가 그 사이 멈추면 (stop: quitSafely 가 아직 때가 안 된 메시지를 버린다) onBurst 는 오지 않는다:
+     * 부르는 쪽이 onResume 에서 촬영 상태를 풀어야 한다.
      */
     fun captureBurst(onJpeg: (ByteArray) -> Unit, onBurst: (Burst?) -> Unit) {
         if (!hasStream) { capture { onJpeg(it); onBurst(null) }; return }
@@ -454,7 +456,9 @@ class CameraController(private val ctx: Context, private val view: TextureView, 
         capture(onJpegTime = { t -> pendingJpegT = t },
                 onJpeg = { b ->
                     onJpeg(b)
-                    handler.postDelayed({ onBurst(buildBurst()) }, POST_MS)   // (20차) 누른 뒤 프레임까지
+                    // (20차) 누른 뒤 프레임까지. 스레드가 이미 멈추는 중이면 기다리지 않고 지금 묶는다.
+                    val h = handler
+                    if (h == null || !h.postDelayed({ onBurst(buildBurst()) }, POST_MS)) onBurst(buildBurst())
                 })
     }
 

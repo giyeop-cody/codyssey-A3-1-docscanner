@@ -648,7 +648,7 @@ object MultiView {
         val k = outScale / sc
         val (mx, my) = meshMaps(DoubleArray(ip.size) { ip[it] * k }, fp, gr, gc, ow, oh)
         val src = outImg ?: img0
-        val out = Mat(); Imgproc.remap(src, out, mx, my, Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE)
+        val out = Mat(); Imgproc.remap(src, out, mx, my, Geo.IMAGE_INTERP, Core.BORDER_REPLICATE)
         val ok = ba.rms < GATE_BA_RMS && cf < GATE_CORNER && strain < GATE_STRAIN
         return Result(out, ok, if (ok) "ok" else "quality gate", info, Pair(mx, my))
     }

@@ -3,10 +3,10 @@
 이 문서는 `docscan/` 의 실행 순서를 **실제 코드가 도는 순서**대로 적은 것이다.
 각 단계마다 **이론적 배경 → 가설(이 단계가 성립하려면 무엇이 참이어야 하는가) → 규칙 → 구현 → 수식 → 분기와 합류점** 을 적었다.
 
-- 규칙만 모은 목록은 [`docs/rules.md`](rules.md), 설계 시점의 가설은 [`docs/design.md`](design.md), 실험 결과는 [`README.md`](../README.md).
+- 규칙만 모은 목록은 [`docs/rules.md`](rules.md), 설계 시점의 가설은 [`docs/design.md`](design.md), 현재 결과는 [`README.md`](../README.md), 라운드별 실험 기록은 [`docs/HISTORY.md`](HISTORY.md).
 - 각 단계의 **중간 이미지를 넣은 슬라이드**는 [`docs/pipeline_deck.pptx`](pipeline_deck.pptx) (그림은 `docs/deck_img/`, 만드는 스크립트는 `scripts/make_deck_images.py` → `scripts/make_deck.py`).
 - **비슷한 오픈소스 조사** (빌릴 것·빌리지 않을 것, 라이선스)는 [`docs/related.md`](related.md).
-- 이 문서의 레벨 번호는 **코드의 `level` 인수** 기준이다. `scan(level=2)` = 외곽 곡률, `3` = 경계 보정, `4` = 글줄 곡면, `5` = 다중 뷰. (README §3 의 표는 글줄 곡면을 L3, 시차를 L4 로 부르는 옛 번호를 섞어 쓰고 있다.)
+- 이 문서의 레벨 번호는 **코드의 `level` 인수** 기준이다. `scan(level=2)` = 외곽 곡률, `3` = 경계 보정, `4` = 글줄 곡면, `5` = 다중 뷰. (README 는 같은 번호를 쓰고 다중 뷰는 `scan_multiview` 로 부른다. HISTORY.md 의 옛 절들은 글줄 곡면을 L2·L3, 시차를 L3·L4 로 부르는 옛 번호를 쓴다.)
 
 ---
 
@@ -522,7 +522,7 @@ $$y_{\text{src}}(u,v) = v + (1-b)\,\delta_{\text{top}}(u) + b\,\delta_{\text{bot
 
 출력 $(u,v)$ 는 이 좌표에서 읽고, 그 점은 원근 변환의 역으로 원본에서 읽는다(보간 한 번).
 
-> 접힌 종이용 **꺾인 직선(hinge)** 기저도 구현되어 있으나(`allow_hinge`) 기본은 꺼져 있다. 합성 접힘·구김과 실제 접힌 사진에서 다항식보다 나아지지 않았기 때문이다(README 15.4).
+> 접힌 종이용 **꺾인 직선(hinge)** 기저도 구현되어 있으나(`allow_hinge`) 기본은 꺼져 있다. 합성 접힘·구김과 실제 접힌 사진에서 다항식보다 나아지지 않았기 때문이다(HISTORY.md 15.4).
 
 **분기 ⑭.**
 

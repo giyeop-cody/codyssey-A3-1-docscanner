@@ -1,0 +1,3 @@
+impl,highlighter_keep,highlighter_dE,pink_small_keep,pink_small_dE,blue_large_keep,blue_large_dE,gray_cell_keep,gray_cell_dE,gray_cell_light_keep,gray_cell_light_dE,sticky_soft_keep,sticky_soft_dE,yellow_large_soft_keep,yellow_large_soft_dE,pencil_text_keep,pencil_text_dE,green_text_keep,green_text_dE,paper
+python,0.92,8.8,1.0,1.0,0.96,1.7,1.01,0.4,0.95,0.4,0.93,3.8,0.9,4.5,2.43,41.2,0.86,7.4,255.0
+kotlin,0.92,8.8,1.0,0.0,0.96,1.7,0.98,0.6,0.95,0.4,0.93,3.8,0.9,4.5,2.43,41.2,0.86,7.4,255.0

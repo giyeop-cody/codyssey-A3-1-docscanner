@@ -26,6 +26,7 @@ import cv2
 import numpy as np
 
 from .dewarp import fit_line_poly, paper_outlines
+from .geometry import IMAGE_INTERP
 
 OUTLINE_MIN_SPAN = 0.5   # 위(아래) 외곽선이 폭의 이 비율 이상 이어져야 쓴다
 DEV_MAX = 0.12           # 처짐이 높이의 이 비율을 넘으면 외곽이 아니라 다른 것이다 (접힘·배경)
@@ -150,7 +151,7 @@ def outline_maps(paper: np.ndarray, inphoto: np.ndarray | None = None, step: int
 
 
 def outline_dewarp(img: np.ndarray, paper: np.ndarray, inphoto: np.ndarray | None = None,
-                   step: int = 6, interp=cv2.INTER_LINEAR) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, dict]:
+                   step: int = 6, interp=IMAGE_INTERP) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, dict]:
     """외곽 곡률로 편다. (편 영상, 편 종이 마스크, 편 사진 내부 마스크, 정보)"""
     m = outline_maps(paper, inphoto, step)
     if m is None:

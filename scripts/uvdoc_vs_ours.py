@@ -1,6 +1,6 @@
 """(질문 28) 학습 기반 3D 문서 모델(UVDoc) 과 우리 파이프라인을 같은 사진으로 비교한다.
 
-`output/cv19_*_warped.jpg` 는 실제 문서를 인위적으로 휘게 만든 사진이고 `*_scanned.png` 이 정답이다.
+`results/scans/cv19_*_warped.jpg` 는 실제 문서를 인위적으로 휘게 만든 사진이고 `*_scanned.png` 이 정답이다.
 두 방법 똑같이 정답과 비교한다 — MS-SSIM(밝기/구조) 과 글줄 곧기(bow).
 
   PYTHONPATH=. .venv/bin/python scripts/uvdoc_vs_ours.py [--uvdoc /tmp/UVDoc-main]
@@ -94,9 +94,9 @@ def main():
     model.eval()
 
     rows = []
-    for wp in sorted(glob.glob(os.path.join(ROOT, "output", "cv19_*_warped.jpg")))[: a.limit]:
+    for wp in sorted(glob.glob(os.path.join(ROOT, "results", "scans", "cv19_*_warped.jpg")))[: a.limit]:
         stem = os.path.basename(wp).replace("_warped.jpg", "")
-        gt_p = os.path.join(ROOT, "output", stem + "_scanned.png")
+        gt_p = os.path.join(ROOT, "results", "scans", stem + "_scanned.png")
         if not os.path.exists(gt_p):
             continue
         warped = cv2.imread(wp)

@@ -1,7 +1,7 @@
 """(7차) 후처리 평가: 깨끗한 합성 문서에 열화를 하나씩 입히고, 기존 출력(평탄화 + 적응형 이진화)과
 새 후처리(docscan.enhance)를 정답과 비교한다. 실제 사진 예시 그림도 만든다.
 
-출력: results/enhance_eval.csv, figures/enhance_synthetic.jpg, figures/enhance_examples.jpg
+출력: results/enhance_eval.csv, results/figures/enhance_synthetic.jpg, results/figures/enhance_examples.jpg
 """
 from __future__ import annotations
 
@@ -280,5 +280,5 @@ if __name__ == "__main__":
         w.writerows(rows)
     for k, v in summarize(rows).items():
         print(k, v)
-    synthetic_figure(panels, os.path.join(ROOT, "figures", "enhance_synthetic.jpg"))
-    print("real examples:", real_figure(os.path.join(ROOT, "figures", "enhance_examples.jpg")))
+    synthetic_figure(panels, os.path.join(ROOT, "results", "figures", "enhance_synthetic.jpg"))
+    print("real examples:", real_figure(os.path.join(ROOT, "results", "figures", "enhance_examples.jpg")))

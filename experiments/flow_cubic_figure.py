@@ -1,5 +1,5 @@
 """(11차) 그림: 흐름을 잇지 않는 줄 버리기 (cv19_10 펜) + 3차 곡면 펴기 (page_dewarp d05 책 안쪽).
-출력: figures/flow_cubic_v11.jpg"""
+출력: results/figures/flow_cubic_v11.jpg"""
 import glob
 import os
 import sys
@@ -40,5 +40,5 @@ wmax = max(r.shape[1] for r in rows)
 rows = [cv2.copyMakeBorder(r, 0, 8, 0, wmax - r.shape[1], cv2.BORDER_CONSTANT, value=(255, 255, 255)) for r in rows]
 grid = np.vstack(rows)
 k = min(1.0, 2200 / grid.shape[1])
-cv2.imwrite("figures/flow_cubic_v11.jpg", cv2.resize(grid, None, fx=k, fy=k), [cv2.IMWRITE_JPEG_QUALITY, 85])
-print("figures/flow_cubic_v11.jpg")
+cv2.imwrite("results/figures/flow_cubic_v11.jpg", cv2.resize(grid, None, fx=k, fy=k), [cv2.IMWRITE_JPEG_QUALITY, 85])
+print("results/figures/flow_cubic_v11.jpg")

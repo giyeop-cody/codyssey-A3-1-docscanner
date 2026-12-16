@@ -1,0 +1,205 @@
+"""결과 갤러리: 과제 이미지 20장 + DocUNet 130장 중 무작위 30장.
+
+현재 파이프라인(scanner.py 기본값: Level 4, 후처리 켬, 콜라주는 패널마다)으로 돌리고
+입력(검출 사각형 표시) · 보정 컬러(clean) · 이진 스캔(scanned) 을 줄여 저장한다.
+
+    .venv/bin/python experiments/gallery.py            # 둘 다
+    .venv/bin/python experiments/gallery.py cv19       # 과제 20장만
+    .venv/bin/python experiments/gallery.py docunet_all  # DocUNet 130장 전부 (시트는 8장씩)
+
+출력: results/gallery/{cv19,docunet}/<id>.jpg (입력|clean|이진 한 장),
+      results/gallery/{set}_sheet_*.jpg (모아 보기), results/gallery/gallery.csv
+DocUNet 원본은 레포에 넣지 않는다. 여기 저장하는 것은 긴 변 400~900px 로 줄인 미리보기다
+(출처: data/extra_sources.csv, DocUNet 벤치마크 — DewarpNet 레포를 통해 받음).
+"""
+import csv
+import os
+import sys
+import time
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from docscan.pipeline import scan  # noqa: E402
+from docscan.multi import split_panels  # noqa: E402
+from docscan.metrics import TAU, corner_error  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "results", "gallery")
+SEED = 2026
+N_DOCUNET = 30
+H = 640  # 한 장 안의 패널 높이
+
+
+def fit_h(img, h=H):
+    if img is None:
+        return np.full((h, h * 3 // 4, 3), 235, np.uint8)
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    s = h / img.shape[0]
+    return cv2.resize(img, (max(1, round(img.shape[1] * s)), h), interpolation=cv2.INTER_AREA)
+
+
+def label(img, text):
+    out = img.copy()
+    cv2.rectangle(out, (0, 0), (out.shape[1], 26), (255, 255, 255), -1)
+    cv2.putText(out, text, (6, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 1, cv2.LINE_AA)
+    return out
+
+
+def load_gts():
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from common import load_gt, load_gt_fixed
+    return load_gt(), load_gt_fixed()
+
+
+def judge(quad, bow, gt, shape):
+    """evaluate.py 와 같은 판정: 꼭짓점 오차 <= 대각선 2% 그리고 처짐 <= 2.0."""
+    if gt is None:
+        return "", False
+    if quad is None:
+        return "", False
+    e, _ = corner_error(quad, gt, shape)
+    return round(float(e), 4), bool(e <= TAU and (bow is None or bow <= 2.0))
+
+
+def run_one(image):
+    """콜라주면 패널마다, 아니면 한 번. (입력 미리보기, [(clean, scan)], 기록) 을 돌려준다."""
+    boxes = split_panels(image)
+    if len(boxes) <= 1:
+        boxes = [(0, 0, image.shape[1], image.shape[0])]
+    over = image.copy()
+    lw = max(3, round(max(image.shape[:2]) / 300))
+    outs, rows = [], []
+    for x0, y0, x1, y1 in boxes:
+        sub = image[y0:y1, x0:x1].copy()
+        t = time.time()
+        r = scan(sub, level=4)
+        dt = time.time() - t
+        if len(boxes) > 1:
+            cv2.rectangle(over, (x0, y0), (x1 - 1, y1 - 1), (255, 128, 0), lw)
+        if r.quad is not None:
+            q = (r.quad + [x0, y0]).astype(np.int32)
+            cv2.polylines(over, [q], True, (0, 0, 255), lw)
+        if r.scan is not None:
+            outs.append((r.clean if r.clean is not None else r.warped, r.scan))
+        di = r.dewarp_info or {}
+        rows.append({"quad": r.quad, "bow": (r.straight_after or {}).get("bow"), "stage": r.stage, "valid": r.valid, "reason": r.reason,
+                     "dewarp": di.get("model", di.get("method", "")),
+                     "types": ",".join(r.enhance_info.types) if r.enhance_info is not None else "",
+                     "sec": round(dt, 1)})
+    return over, outs, rows
+
+
+def tile(over, outs, name):
+    parts = [label(fit_h(over), f"{name} input")]
+    for i, (clean, binar) in enumerate(outs):
+        tag = f" p{i + 1}" if len(outs) > 1 else ""
+        parts += [label(fit_h(clean), "clean" + tag), label(fit_h(binar), "binary" + tag)]
+    if not outs:
+        parts.append(label(fit_h(None), "no result"))
+    gap = np.full((H, 8, 3), 255, np.uint8)
+    seq = []
+    for p in parts:
+        seq += [p, gap]
+    img = np.hstack(seq[:-1])
+    if img.shape[1] > 4000:   # 콜라주처럼 패널이 많으면 줄인다
+        s = 4000 / img.shape[1]
+        img = cv2.resize(img, (4000, round(img.shape[0] * s)), interpolation=cv2.INTER_AREA)
+    return img
+
+
+def sheets(tiles, set_name, per=5, width=2400):
+    os.makedirs(OUT, exist_ok=True)
+    paths = []
+    for k in range(0, len(tiles), per):
+        rows = []
+        for t in tiles[k:k + per]:
+            s = width / max(t.shape[1], width)
+            t = cv2.resize(t, (round(t.shape[1] * s), round(t.shape[0] * s)), interpolation=cv2.INTER_AREA)
+            pad = np.full((t.shape[0], width - t.shape[1], 3), 255, np.uint8)
+            rows += [np.hstack([t, pad]), np.full((10, width, 3), 255, np.uint8)]
+        p = os.path.join(OUT, f"{set_name}_sheet_{k // per + 1}.jpg")
+        cv2.imwrite(p, np.vstack(rows[:-1]), [cv2.IMWRITE_JPEG_QUALITY, 82])
+        paths.append(p)
+    return paths
+
+
+def _recovered(kind):
+    """원본(과제 20장·DocUNet 130장)은 저작권과 용량 때문에 레포에 없다.
+    results/compare/*.jpg 의 왼쪽에서 복구한 data/images_recovered (긴 변 1000) 로 대신한다."""
+    d = os.path.join(ROOT, "data", "images_recovered")
+    if not os.path.isdir(d):
+        return []
+    return [os.path.join(d, f) for f in sorted(os.listdir(d))
+            if f.startswith(kind + "_") and f.endswith(".png")]
+
+
+def sets(which):
+    out = []
+    if which == "docunet_all":          # 130장 전부 (무작위 표본이 아니라)
+        return [("docunet_all", _recovered("docunet"))]
+    if which in ("all", "cv19"):
+        p = [os.path.join(ROOT, "data", "images", f"cv19_{i:02d}.png") for i in range(1, 21)]
+        out.append(("cv19", p if os.path.exists(p[0]) else _recovered("cv19")))
+    if which in ("all", "docunet"):
+        d = os.path.join(ROOT, "data", "extra", "docunet")
+        rng = np.random.default_rng(SEED)
+        if os.path.isdir(d):
+            names = sorted(f for f in os.listdir(d) if f.endswith(".jpg"))
+            pick = sorted(rng.choice(len(names), N_DOCUNET, replace=False))
+            out.append(("docunet", [os.path.join(d, names[i]) for i in pick]))
+        else:
+            p = _recovered("docunet")
+            pick = sorted(rng.choice(len(p), min(N_DOCUNET, len(p)), replace=False))
+            out.append(("docunet", [p[i] for i in pick]))
+    return out
+
+
+def main(which="all"):
+    log = []
+    gt, gtf = load_gts()
+    for set_name, paths in sets(which):
+        d = os.path.join(OUT, set_name)
+        os.makedirs(d, exist_ok=True)
+        tiles = []
+        for p in paths:
+            name = os.path.splitext(os.path.basename(p))[0]
+            if name.startswith("cv19_cv19_"):        # 복구본 파일 이름은 '<세트>_<이름>' 이다
+                name = name[len("cv19_"):]
+            elif name.startswith("docunet_") and name[len("docunet_"):].startswith(tuple("0123456789")):
+                name = name[len("docunet_"):]
+            image = cv2.imread(p)
+            recovered = "/images_recovered/" in p.replace("\\", "/")   # 미리보기: 원본 해상도가 아니다
+            over, outs, rows = run_one(image)
+            t = tile(over, outs, name)
+            cv2.imwrite(os.path.join(d, f"{name}.jpg"), t, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            tiles.append(t)
+            for i, r in enumerate(rows):
+                quad, bow = r.pop("quad"), r.pop("bow")
+                e = ef = ""
+                ok = okf = ""
+                if set_name == "cv19" and len(rows) == 1 and not recovered:
+                    # 정답 꼭짓점(data/gt_corners.json)은 원본 해상도 좌표다. 복구한 미리보기로는
+                    # 꼭짓점 오차를 재는 뜻이 없으므로 검출 성공률은 results/levels.csv (원본으로 잰 것) 를 쓴다.
+                    e, ok = judge(quad, bow, gt.get(name), image.shape)
+                    ef, okf = judge(quad, bow, gtf.get(name), image.shape)
+                log.append({"set": set_name, "image": name, "panel": i + 1, **r,
+                            "bow": "" if bow is None else round(float(bow), 2),
+                            "corner_error": e, "success": ok, "corner_error_fixed": ef, "success_fixed": okf})
+            print(set_name, name, log[-1]["corner_error"], log[-1]["success"], log[-1]["success_fixed"],
+                  [(r["stage"], r["valid"], r["dewarp"], r["sec"]) for r in rows], flush=True)
+        per = 5 if len(tiles) <= 30 else 8      # 130장은 장당 조금 더 작게 모은다
+        for s in sheets(tiles, set_name, per=per, width=2400 if per == 5 else 2200):
+            print("sheet:", s)
+    if log:
+        p = os.path.join(OUT, "gallery.csv" if which == "all" else f"gallery_{which}.csv")
+        with open(p, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(log[0].keys()))
+            w.writeheader()
+            w.writerows(log)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "all")

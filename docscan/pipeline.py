@@ -20,7 +20,8 @@ from . import detect
 from .refine import refine_quad_fullres
 from .dewarp import dewarp_surface, paper_outlines, straightness, text_lines
 from .boundary import upsample_mask
-from .geometry import order_points, output_size, polygon_area, validate_quad, warp
+from .geometry import (IMAGE_INTERP, order_points, ordering_ambiguous, output_size, polygon_area,
+                       validate_quad, warp)
 from .preprocess import resize_max, scan_binarize, to_gray
 
 DEFAULTS = dict(blur_k=5, low=50, high=150)
@@ -50,6 +51,7 @@ class ScanResult:
     refine_info: dict = field(default_factory=dict)
     boundary_info: dict = field(default_factory=dict)
     outline_info: dict = field(default_factory=dict)   # (13차) Level 2: 외곽 곡률로 편 기록
+    orient_info: dict = field(default_factory=dict)    # (36차) 글줄 방향으로 90도 누움을 고쳤는가
     expand_info: dict = field(default_factory=dict)
     paper_warped: np.ndarray | None = None   # (11차) 결과 좌표의 종이 마스크 (0/1)
     inphoto_warped: np.ndarray | None = None  # (11차) 결과 좌표에서 원래 사진 안인 곳 (0/1)
@@ -222,13 +224,82 @@ OUTLINE_LINES = True      # (11차) 곡면 맞춤에 종이 위/아래 외곽선
 OUTLINE_PADDED = True     # (11차) 여백을 두고 펴고 종이 외곽으로 자른다
 
 
+INNER_SIDE = 0.7   # (23차) 화면을 채운 종이: 화면 안쪽 변마다 이 비율 이상이 경계(엣지) 위에 있어야 한다
+INNER_REACH = 0.15  # (23차) 그리고 꼭짓점이 화면 밖으로 긴 변의 이 비율 넘게 나가지 않아야 한다
+                    #        (DocUNet 10_1: 물병 위 종이 대신 탁자 전체가 화면 높이의 33% 밖까지 뻗은 사각형으로 통과했다)
+
+
+def _inner_sides_ok(small_bgr: np.ndarray, quad, tol: float = 3.0, margin: int = 4) -> tuple[bool, list]:
+    """(23차) 사각형의 변 중 화면 안쪽에 놓인 변(표본의 절반 이상이 화면 안, 테두리에서 margin 넘게 떨어짐)만
+    경계 지지율을 잰다. 안쪽 변이 하나 이상이고 모두 INNER_SIDE 이상이며, 꼭짓점이 화면 밖으로 INNER_REACH 넘게
+    나가지 않고, 안이 종이 색이면 통과. 반환 목록의 마지막 값은 화면 밖으로 나간 정도."""
+    h, w = small_bgr.shape[:2]
+    ref = detect.reference_edges(to_gray(small_bgr))
+    dist = cv2.distanceTransform(255 - ref, cv2.DIST_L2, 3)
+    q = order_points(np.asarray(quad, np.float32))
+    sups = []
+    for i in range(4):
+        a, b = q[i], q[(i + 1) % 4]
+        pts = detect._side_samples(a, b, 2.0)
+        inside = (pts[:, 0] >= margin) & (pts[:, 0] < w - margin) & (pts[:, 1] >= margin) & (pts[:, 1] < h - margin)
+        if inside.mean() < 0.5:
+            continue   # 화면 테두리를 따라가거나 화면 밖으로 나간 변
+        p = pts[inside].round().astype(int)
+        sups.append(round(float((dist[p[:, 1], p[:, 0]] <= tol).mean()), 3))
+    reach = max(float(np.max(-q[:, 0])), float(np.max(q[:, 0] - (w - 1))),
+                float(np.max(-q[:, 1])), float(np.max(q[:, 1] - (h - 1))), 0.0) / max(h, w)
+    ok = bool(sups) and min(sups) >= INNER_SIDE and reach <= INNER_REACH and \
+        paper_fill(small_bgr, q) >= PAPER_MIN_FILL
+    return ok, sups + [round(reach, 3)]
+
+
+ORIENT_MIN_LINES = 3      # 회전을 바꾸려면 최소 이만큼의 긴 글줄이 있어야 한다
+ORIENT_MIN_GAIN = 1.5     # 0도 보다 글줄이 이 배 이상 많아야 돌린다 (1~2줄 차이는 노이즈다)
+
+
+def _vote_rotation(binary: np.ndarray, quad=None) -> int:
+    """글줄이 가장 많은 90도 회전(0/1/3)을 고른다. 180도는 판단하지 않는다.
+
+    글줄 구조는 180도 회전과 90도/270도 교체에 대해 대칭이다. 그래서 이 투표로는
+    '가로글이 세로로 누웠는가'만 알 수 있고 '어느 쪽이 위인가'는 모른다. 180도를 고르면
+    글자가 거꾸로 된 결과를 만들므로(22_2·42_2·6_1) 후보에서 아예 뺀다.
+    90도와 270도가 동률이면(둘 다 글줄이 많다) 사진에서 더 위에 있는 변이 결과의 윗변이
+    되도록 고른다 — 카메라를 대략 수평으로 들고 찍었다는 가정이다.
+    """
+    counts = {}
+    for k in (0, 1, 3):
+        b = np.rot90(binary, k) if k else binary
+        counts[k] = sum(1 for xs, _ in text_lines(b) if len(xs) >= 8)
+    best = max(counts.values())
+    if best < max(ORIENT_MIN_LINES, ORIENT_MIN_GAIN * counts[0]):
+        return 0
+    cands = [k for k in (1, 3) if counts[k] == best]
+    if len(cands) > 1 and quad is not None:
+        q = np.asarray(quad, dtype=np.float64).reshape(4, 2)
+        cands.sort(key=lambda k: float(np.mean([q[k % 4][1], q[(k + 1) % 4][1]])))
+    return cands[0] if cands else 0
+
+
+def _rotate_result(res: "ScanResult", k: int) -> None:
+    """결과 좌표계의 영상들을 k*90 도 돌린다. 꼭짓점(원본 좌표)은 그대로 둔다."""
+    if not k:
+        return
+    for name in ("warped", "scan", "clean", "paper_warped", "inphoto_warped",
+                 "paper_padded", "inphoto_padded"):
+        im = getattr(res, name, None)
+        if im is not None:
+            setattr(res, name, np.rot90(im, k))
+    res.orient_info["rot"] = 90 * k
+
+
 def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, high: int = 150,
          aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES,
          enhance_output: bool = True) -> ScanResult:
     """이미지 한 장을 지정 레벨까지 처리한다.
 
-    레벨: 0 = 윤곽선만, 1 = 평탄화·폴백·원본 해상도 정밀화, 2 = 종이 외곽선 경계 보정(boundary warp),
-    3 = 텍스트 라인 2D 곡면으로 펴기(한 장 기준 최고 품질), 4 = 여러 프레임의 시차로 펴기(scan_multiview).
+    레벨: 0 = 윤곽선만, 1 = 평탄화·폴백·GrabCut·원본 해상도 정밀화, 2 = 종이 위·아래 외곽 곡률로 펴기,
+    3 = 종이 외곽선 경계 보정(Coons 패치), 4 = 글줄 곡면으로 펴기(한 장 기준 최고 품질).
+    여러 프레임의 시차로 펴기는 scan_multiview 다.
     """
     small, s = resize_max(image_bgr, WORK_SIDE)
     quad_s, stage, sup, valid, reason, steps, cands = detect_quad(small, level, blur_k, low, high, rules)
@@ -246,6 +317,16 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
             quad_s = q2
             steps["paper_mask"] = (bm * 255).astype(np.uint8)
             res.stage = stage + "+expand"
+            # (23차) 화면을 채운 종이 (cv19_20 콜라주 8번: 종이 아래·오른쪽이 사진 밖): 관문 품질은 네 변의 경계 증거를
+            # 재는데, 화면 테두리에 걸친 변에는 경계가 있을 수 없어 품질이 낮다. 화면 안쪽의 변만 다시 잰다.
+            if not res.valid and res.reason == "below_gate" and \
+                    (res.expand_info.get("shape") or {}).get("type") == "fills_frame":
+                ok, sup_in = _inner_sides_ok(small, quad_s)
+                res.expand_info["inner_sides"] = sup_in
+                if ok:
+                    res.valid, res.reason = True, "fills_frame_sides"
+                    res.stage = res.stage.replace("(below_gate)", "")
+    amb = ordering_ambiguous(quad_s / s)
     quad = order_points(quad_s / s)
     if level >= 1:
         # 원본 해상도에서 변을 다시 맞춘다 (화면 밖 꼭짓점은 변 각도 오차에 민감하다).
@@ -307,8 +388,14 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
         bmask = binfo.pop("mask_full", None)
         res.boundary_info = binfo
     res.warped = wr
+    dw_fill = None
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)
+    # (36차) 꼭짓점 순서가 모호해 각도 폴백을 쓴 경우, 글줄 방향으로 90도 누움을 다시 확인한다.
+    # 기하만으로는 4_1·45_1 처럼 영수증이 옆으로 누운 채로 나온다. 글줄은 가로/세로를 구분해 주므로
+    # 여기서만 (모호한 6장) 적용하고, 180도는 글줄 구조가 대칭이라 판단하지 않는다.
+    rot = _vote_rotation(binary, quad) if amb else 0
+    res.orient_info = {"ambiguous": bool(amb), "rot": 90 * rot, "applied": bool(rot)}
     if level >= 4:   # Level 4: 텍스트 라인 2D 곡면으로 펴기 (Level 3 까지는 외곽·변 보정)
         sb = res.straight_before
         # (11차) 여백을 두고 편다: 종이가 사각형 밖으로 볼록하게 나간 곳의 외곽선도 보이도록.
@@ -354,7 +441,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                 ipd = cv2.remap(pv["inphoto"], maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT)
                 full = (pd, ipd)
                 y0, y1, x0, x1 = _paper_crop(pd, ipd, pv["pad"], wr.shape, info)
-                dw = cv2.remap(image_bgr, mx[y0:y1, x0:x1], my[y0:y1, x0:x1], cv2.INTER_LINEAR,
+                dw = cv2.remap(image_bgr, mx[y0:y1, x0:x1], my[y0:y1, x0:x1], IMAGE_INTERP,
                                borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
                 pd, ipd = pd[y0:y1, x0:x1], ipd[y0:y1, x0:x1]
             b2 = scan_binarize(dw)
@@ -369,6 +456,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
             if info["accepted"]:
                 res.warped, binary = dw, b2
                 if pv is not None:
+                    dw_fill = _fill_outside_paper(dw, pd, ipd)   # (26차) 사진 밖은 종이 가장자리 색 (흰 삼각형 방지)
                     paper_w, inphoto_w = pd, ipd
                     res.paper_padded, res.inphoto_padded = full
                 else:
@@ -384,6 +472,11 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
         # 판정(처짐 등)은 위의 이진화로 끝났다. 출력만 후처리한다.
         from .enhance import enhance
         res.clean, res.scan, res.enhance_info = enhance(res.warped, paper_mask=paper_w)
+    if dw_fill is not None:
+        # (26차) 사진 밖(종이 모서리가 화면 밖으로 잘린 곳)은 종이 가장자리 색으로. 판정과 후처리는 흰 채움으로
+        # 끝낸 뒤에만 바꾼다 (조명 추정이 모서리 색에 좌우되지 않게).
+        res.warped = dw_fill
+    _rotate_result(res, rot)
     return res
 
 
@@ -556,7 +649,7 @@ def _padded_views(image_bgr, quad, wr_shape, aspect_mode, mask_full, boundary_si
         den = Hinv[2, 0] * xw + Hinv[2, 1] * yw + Hinv[2, 2]
         mx = ((Hinv[0, 0] * xw + Hinv[0, 1] * yw + Hinv[0, 2]) / den).astype(np.float32)
         my = ((Hinv[1, 0] * xw + Hinv[1, 1] * yw + Hinv[1, 2]) / den).astype(np.float32)
-    img = cv2.remap(image_bgr, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
+    img = cv2.remap(image_bgr, mx, my, IMAGE_INTERP, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
     paper = cv2.remap(mask_full.astype(np.uint8), mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
     inphoto = cv2.remap(_photo_frame(image_bgr.shape), mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT,
                         borderValue=0)
@@ -597,6 +690,22 @@ def _paper_crop(paper, inphoto, pad, wr_shape, info):
     y0, y1 = max(0, box["top"]), min(Hp, box["bottom"])
     x0, x1 = max(0, box["left"]), min(Wp, box["right"])
     return y0, y1, x0, x1
+
+
+def _fill_outside_paper(img: np.ndarray, paper: np.ndarray, inphoto: np.ndarray) -> np.ndarray:
+    """(26차) 사진 밖(종이 모서리가 화면 밖으로 잘린 곳)을 종이 가장자리 색으로 채운다.
+
+    흰색으로 두면 펴진 영상의 모서리에 흰 삼각형이 남는다 (cv19_16). 사진 가장자리 색을 그대로 이어 붙이면
+    (BORDER_REPLICATE) 모서리에 펜·손·책상이 걸린 사진에서는 그것이 줄지어 번진다 (cv19_10). 그래서
+    사진 안이면서 종이인 픽셀 가운데 가장 가까운 것의 색을 쓴다. 종이를 찾지 못했으면 흰색 그대로 둔다.
+    """
+    valid = (inphoto > 0) & (paper > 0)
+    outside = inphoto == 0
+    if not outside.any() or not valid.any():
+        return img
+    from scipy.ndimage import distance_transform_edt
+    idx = distance_transform_edt(~valid, return_distances=False, return_indices=True)
+    return np.where(outside[..., None], img[idx[0], idx[1]], img)
 
 
 def _photo_frame(shape, margin: int = 3) -> np.ndarray:

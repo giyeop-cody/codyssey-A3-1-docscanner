@@ -50,6 +50,11 @@ SPECKLE = 0.0015     # 한 변이 이보다 작은(긴 변 비율, 1700px 에서
 SHARPEN = 0.6        # 언샤프 마스크 세기
 NOISE_SPECKLE = 1.5  # 잡음으로 진단되면 점 노이즈 크기 배율
 BLUR_INK = 0.08
+PATTERN_LIFT = 0.1   # (25차) 획 사이 틈의 국소 최댓값이 종이(FAINT)보다 이만큼 어두우면 '흐려서 메워지는 틈'(바코드, 촘촘한 선)
+PATTERN_ON = 0.06    # (25차) 면 안쪽 픽셀이 덩어리 중앙값에서 이만큼 안이면 '면 색에 머문' 픽셀
+PATTERN_BUSY = 0.6   # (25차) 그리고 안쪽 픽셀의 이 비율 넘게 7px 안에서 밝기가 바뀌어야 무늬 (명도 단계 띠는 단 경계만)
+PATTERN_FLAT = 0.6   # (25차) 그런 픽셀이 이 비율보다 적은 면 덩어리는 면이 아니라 무늬(막대·망점)
+PATTERN_RANGE = 0.2  # (25차) 그 창 안의 밝기 범위(국소 최댓값 − 최솟값)가 이보다 커야 무늬로 본다 (옅은 글자·잡음 제외)
 BLUR_TEXT_DEPTH = 0.08   # (12차) 흐린 글씨: 국소 바탕보다 이만큼만 어두워도 글자로 본다 (씨앗 근처만)
 FAINT_TEXT = 0.015     # (9차) 씨앗 없이 지운 약한 픽셀 비율이 이를 넘으면 흐린 글씨로 보고 씨앗 기준을 완화
 RELAX_CORE = 0.15     # 완화: 진한 획 문턱 INK_CORE + 0.15
@@ -57,6 +62,9 @@ RELAX_DEPTH = 0.5     # 완화: 국소 깊이 문턱 DEPTH x 0.5      # 흐림�
 EDGE_GROW = 0.006     # 종이 마스크 경계에서 이만큼(긴 변 비율) 더 지운다: 가장자리 그늘선
 CROP_MARGIN = 0.02   # 자를 때 남기는 여백 (긴 변 비율)
 THICK = 0.012        # 이보다 굵은 약한 면은 내용(사진, 음영 상자)으로 보고 남긴다 (긴 변 비율)
+THICK_SPAN = 0.3     # (24차) 굵은 무채색 덩어리의 창(THICK) 안 밝기 범위가 이보다 크면 늘이고(바코드), 작으면 반사율을 옮긴다(명도 단계)
+THICK_SEED = 0.6     # (24차) 넓히기 씨앗: 굵은 덩어리의 5 백분위 밝기가 이보다 어두워야 한다 (구김 그늘 제외)
+THICK_GROW = 0.05    # (24차) 굵은 덩어리와 이어진 옅은 영역이 화면의 이 비율보다 작을 때만 덩어리째 남긴다
 STROKE = 0.008       # 획 깊이를 재는 닫힘 커널 (긴 변 비율): 작은 글씨 획보다 굵게
 DEPTH = 0.22         # 주변보다 이만큼 어두운 좁은 획은 글자 씨앗
 LOCAL_INK = 0.012    # 글자 대비를 늘릴 때 획 중심(국소 최솟값)을 찾는 범위 (긴 변 비율)
@@ -73,6 +81,7 @@ EDGE_SHARP = 0.5     # 그 한 픽셀 변화가 양옆 4px 에 걸친 전체 변
 EDGE_AXIS = 2.0      # 경계에 수직인 방향의 기울기가 평행 방향의 이 배 이상 (문서 축에 맞은 가로·세로 경계)
 EDGE_END = 0.02     # 경계가 양쪽 화면 끝에서 이 비율 안까지 이어지면 면의 경계가 아니다
 EDGE_LINE = 0.04     # 그런 경계가 이 길이(긴 변 비율) 이상 곧게 이어져야 인쇄된 면의 경계
+EDGE_GAP = 5          # (24차) 곧은 경계의 길이를 잴 때 이을 틈 (1/4 해상도 픽셀): 맞닿은 수직 경계에서 끊긴 자리
 FILL_DEPTH = 0.6    # 면으로 칠할 픽셀은 면 깊이의 이 비율 이상 어두워야 한다 (옅게 번진 얼룩 제외)
 DARK_FILL = 0.5     # 이보다 어두운 면은 이진 스캔본에서 검게 칠한다
 FILL_MAX = 0.2      # 이보다 큰(면적 비율) 덩어리는 면이 아니다 (콜라주의 다른 종이, 배경)
@@ -84,6 +93,16 @@ FILL_FRAME = 0.1     # (12차) 면 둘레 중 화면 테두리에 닿은 비율�
 FILL_HUE = 5.0       # (13차) 면과 같은 색으로 보는 Lab(a, b) 거리. 연한 면의 빠진 조각을 채운다
 FILL_INK = 0.15     # (12차) 조명을 뺀 뒤 종이보다 이만큼은 어두워야 글자 획이다 (그보다 밝으면 얇은 면일 수 있다)
 TONE_MIN = 0.03      # 면 색이 종이보다 이만큼(가장 어두운 채널 기준) 어두워야 면으로 그린다
+PALE_AB = 8.0        # (22차) 조명 추정: 종이와의 Lab 색도 거리가 이보다 크고
+PALE_RATIO = 0.35    #        어두워진 정도(ΔL)의 이 배보다 크면 옅은 색 내용이다. 그림자는 많이 어두워지고 색은 조금
+                     #        변한다(실사진 손 그림자·깊은 그림자에서 한 픽셀도 걸리지 않음), 옅은 색은 조금 어두워지고 색이 변한다
+TRANSFER_LO = 0.03   # (22차) 전사: 종이에서 가장 어두운 채널이 이보다 덜 벗어나면 종이(흰색)
+TRANSFER_HI = 0.08   #        이보다 더 벗어나면 보정된 반사율을 그대로 옮긴다 (사이는 부드럽게 섞는다)
+TRANSFER_CHROMA = 0.04  # (22차) 반사율 채널 차이가 이보다 크면 색이 있는 내용
+TRANSFER_TOP = 0.06  #        가장 밝은 채널이 1 - 이 값보다 밝아야 옅은 색 (무채색 구김·그림자 잔여는 모든 채널이 어둡다)
+RESID_GRID = 12      # (23차) 보정 잔여 점검 그리드: 긴 변을 이 수의 칸으로 나눈다
+RESID_DEV = 0.04     #        칸의 조명 차이 bg/shade 중앙값이 1 에서 이만큼 벗어나고 면 색으로 설명되지 않으면 잔여 칸
+RESID_SPREAD = 0.06  #        이어진 잔여 칸들의 값 범위가 이보다 크면 조명(그림자) 잔여, 작으면 고른 면이라 남긴다
 PAPER_MIN = 0.3       # (9차) 종이 마스크가 펴진 영상의 이 비율 미만이면 믿지 않는다
 INK_MIN = 0.005       # (15차) 입력 잉크가 이 비율 미만이면 글자 보존 점검을 하지 않는다 (거의 빈 종이)
 INK_KEEP = 0.5        # (15차) 결과 잉크가 입력의 이 비율 미만으로 줄면 후처리를 되돌린다
@@ -111,6 +130,8 @@ class EnhanceInfo:
     rejected: bool = False             # (15차) 채택 전 점검에서 걸려 후처리를 되돌렸다
     ink_in: float = 0.0                # (15차) 입력 이진화의 잉크 비율
     ink_out: float = 0.0               # (15차) 결과 이진화의 잉크 비율
+    transfer_frac: float = 0.0         # (22차) 지우지 않고 반사율을 그대로 옮긴 면적 비율
+    residual_cells: int = 0            # (23차) 보정 잔여(면 분리가 만든 그림자 잔여)로 고친 그리드 칸 수
     types: list = field(default_factory=list)       # 자동 진단한 열화 유형 (diagnose.py)
     scores: dict = field(default_factory=dict)      # 유형별 점수
     notes: list = field(default_factory=list)
@@ -140,6 +161,39 @@ def _stroke_scale(lum: np.ndarray, border: np.ndarray) -> tuple[float, float]:
     # 중앙값이 아니라 낮은 분위(15%)를 쓴다: 크기가 섞인 페이지에서 작은 글씨 쪽에 맞춰야
     # 작은 글씨가 뭉개지지 않는다. 큰 글씨만 있는 페이지에서도 커널이 지나치게 작아지지 않는다.
     return float(np.percentile(widths, 15)), float(np.percentile(heights, 15))
+
+
+def _transfer(r: np.ndarray, done: np.ndarray, keepout: np.ndarray, sw: float) -> tuple[np.ndarray, float]:
+    """(22차) 종이가 아닌 나머지를 옮겨 적는다. 반환: (h, w, 4) [옮길 색 3 + 옮길 곳 1], 옮긴 면적 비율.
+
+    D = 1 - (가장 어두운 채널의 반사율): 종이에서 벗어난 정도. D 가 TRANSFER_LO 아래면 종이, TRANSFER_HI 위면 반사율
+    그대로, 사이는 섞는다 (경계가 무른 면이 계단 없이 종이로 이어진다). 옮길 곳은 D > TRANSFER_LO 인 '옅은 색' 덩어리:
+    - 채널 차이 > TRANSFER_CHROMA 이고
+    - 가장 밝은 채널이 종이 수준(> 1 - TRANSFER_TOP): 옅은 색 잉크는 빛을 한두 채널만 빼므로 한 채널은 종이처럼
+      밝다. 남은 그림자·구김 음영은 모든 채널을 함께 어둡게 해서(푸른 그늘이라도) 이 조건을 넘지 못한다.
+    - 글자 주변 색수차 테두리처럼 가는 것은 열기로 떼어 낸다.
+    무채색 음영(구겨진 종이의 얼룩, 그늘)은 옮기지 않는다: 반사율만으로는 옅은 회색 면과 가를 수 없고, 옅은
+    회색 칸은 표 칸(cells.py)이 선 비로 따로 찾는다. 이미 글자·면으로 처리한 곳(done)과 배경 띠 근처(keepout)는
+    건드리지 않는다.
+    """
+    rc = np.clip(r, 0, 1)
+    D = 1 - rc.min(axis=2)
+    dev = (D > TRANSFER_LO) & ~keepout
+    tint = dev & ((rc.max(axis=2) - rc.min(axis=2)) > TRANSFER_CHROMA) & (rc.max(axis=2) > 1 - TRANSFER_TOP)
+    ko = _odd(max(5, 2.5 * sw))
+    where = cv2.morphologyEx(tint.astype(np.uint8), cv2.MORPH_OPEN,
+                             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ko, ko))) > 0
+    where &= ~done
+    return np.concatenate([_paper_white(r), where[..., None].astype(np.float32)], axis=2), float(where.mean())
+
+
+def _paper_white(r: np.ndarray) -> np.ndarray:
+    """(22차) 종이에 가까운 반사율만 흰색으로: 가장 어두운 채널이 TRANSFER_LO 보다 덜 벗어나면 1, TRANSFER_HI 보다 더
+    벗어나면 반사율 그대로, 사이는 섞는다. 채널을 같은 비율로 섞으므로 색조가 그대로 남는다."""
+    rc = np.clip(r, 0, 1)
+    D = 1 - rc.min(axis=2)
+    t = np.clip((D - TRANSFER_LO) / (TRANSFER_HI - TRANSFER_LO), 0, 1)[..., None]
+    return 1 - t * (1 - rc)
 
 
 def _unsharp(img: np.ndarray, L: int, sw: float, amount: float) -> np.ndarray:
@@ -201,8 +255,14 @@ def fill_edges(fine: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     sx = ((ax > EDGE_STEP) & (ax > EDGE_AXIS * my)).astype(np.uint8)
     sy = ((ay > EDGE_STEP) & (ay > EDGE_AXIS * mx)).astype(np.uint8)
     n = _odd(EDGE_LINE * max(lum.shape))
-    vx = cv2.morphologyEx(cv2.dilate(sx, np.ones((1, 2), np.uint8)), cv2.MORPH_OPEN, np.ones((n, 1), np.uint8)) & sx
-    vy = cv2.morphologyEx(cv2.dilate(sy, np.ones((2, 1), np.uint8)), cv2.MORPH_OPEN, np.ones((1, n), np.uint8)) & sy
+    # (24차) 곧은 경계가 맞닿은 수직 경계(명도 단계 띠의 칸 경계, 표의 세로 선)와 만나는 T 자 자리에서는 축 검사에
+    # 걸려 몇 픽셀씩 끊긴다. 칸이 좁으면 끊긴 조각이 모두 EDGE_LINE 보다 짧아 띠의 위아래 경계를 통째로 잃었다.
+    # 길이를 재기 전에 GAP 픽셀 이하의 틈은 잇는다 (경계 픽셀로 남기는 것은 여전히 원래 sx, sy 뿐이다).
+    g = EDGE_GAP
+    vx = cv2.morphologyEx(cv2.morphologyEx(cv2.dilate(sx, np.ones((1, 2), np.uint8)), cv2.MORPH_CLOSE, np.ones((g, 1), np.uint8)),
+                          cv2.MORPH_OPEN, np.ones((n, 1), np.uint8)) & sx
+    vy = cv2.morphologyEx(cv2.morphologyEx(cv2.dilate(sy, np.ones((2, 1), np.uint8)), cv2.MORPH_CLOSE, np.ones((1, g), np.uint8)),
+                          cv2.MORPH_OPEN, np.ones((1, n), np.uint8)) & sy
     # 화면 끝에서 끝까지(양쪽 테두리 근처까지) 이어진 곧은 경계는 면이 아니라 날카로운 그림자나 종이 가장자리다
     # (인쇄된 면은 종이 여백 안에서 끝난다)
     for v, axis in ((vx, 0), (vy, 1)):
@@ -288,6 +348,8 @@ def separate_fills(bg: np.ndarray, fine: np.ndarray, k: int, edges: tuple | None
     return S, (vx, vy)
 
 
+_ZONE_LOG = None   # 디버그: (24차) 굵은 덩어리 넓히기 전후를 기록한다
+_DEBUG = None      # 시험용: dict 를 넣으면 중간 마스크를 담는다
 _FILL_LOG = None   # 디버그: 리스트를 넣으면 덩어리별 판정을 기록한다
 
 
@@ -588,10 +650,11 @@ def dark_islands(bg: np.ndarray, small: np.ndarray) -> np.ndarray:
 
 
 def estimate_background(img: np.ndarray, kernel: float = BG_KERNEL, scale: float = 0.25,
-                        fills: bool = True) -> tuple[np.ndarray, np.ndarray]:
+                        fills: bool = True, grid_out: list | None = None) -> tuple[np.ndarray, np.ndarray]:
     """채널마다 '글자 없는 종이 밝기' bg, 거기서 칠해진 면을 뺀 조명 shade, 면 색 tone (종이 = 1) 을 원래 크기로 돌려준다.
 
     fills=False 면 shade = bg (칠해진 면도 조명으로 보고 지운다, 7차 첫 버전).
+    grid_out: 리스트를 주면 보정 잔여 칸 지도(residual_grid)를 덧붙인다.
     """
     h, w = img.shape[:2]
     small = cv2.resize(img, (max(8, int(w * scale)), max(8, int(h * scale))), interpolation=cv2.INTER_AREA)
@@ -608,7 +671,11 @@ def estimate_background(img: np.ndarray, kernel: float = BG_KERNEL, scale: float
     lab = cv2.cvtColor(bg, cv2.COLOR_BGR2LAB).astype(np.float32)
     bright = lab[..., 0] >= np.percentile(lab[..., 0], 50)
     ref = np.median(lab[bright], axis=0)
-    paper = (np.hypot(lab[..., 1] - ref[1], lab[..., 2] - ref[2]) < PAPER_AB).astype(np.float32)
+    ab = np.hypot(lab[..., 1] - ref[1], lab[..., 2] - ref[2])
+    # (22차) 옅은 색(메모지, 연한 하늘색 칸, 번진 형광펜)은 색도 거리가 22 보다 작아 조명으로 흡수되고 하얗게 지워졌다.
+    # 그림자와는 '어두워진 만큼에 비해 색이 얼마나 변했나' 로 가른다 (그림자: 크게 어두워지고 색은 조금).
+    dL = np.maximum(ref[0] - lab[..., 0], 0)
+    paper = ((ab < PAPER_AB) & ~(ab > np.maximum(PALE_AB, PALE_RATIO * dL))).astype(np.float32)
     # (9차) 검은 섬: 커널보다 큰 검은 도형(카탈로그의 카메라)은 닫힘으로 메워지지 않아 조명처럼 보인다.
     # 그림자와의 차이: 그림자는 화면 밖의 물체가 드리워 테두리에서 들어오고 반그림자로 윤곽이 무르다.
     # 테두리에 닿지 않고 윤곽이 날카로운 어두운 섬만 내용으로 보고, 그 자리의 조명은 주변 종이에서 채운다.
@@ -628,10 +695,56 @@ def estimate_background(img: np.ndarray, kernel: float = BG_KERNEL, scale: float
         keep = cv2.dilate((tone.min(axis=2) < 1).astype(np.uint8), np.ones((7, 7), np.uint8))
         shade, (vx, vy) = separate_fills(bg, fine, k, (vx & keep, vy & keep), region=keep)
         tone = fill_layer(fine, shade, vx | vy, bg, known=(tone.min(axis=2) < 1).astype(np.uint8))
+        shade, cmap = residual_grid(bg, shade, tone)
+        if grid_out is not None:
+            grid_out.append(cmap)
     else:
         shade, tone = bg.astype(np.float32), np.ones(bg.shape, np.float32)
     up = lambda x: cv2.resize(x, (w, h), interpolation=cv2.INTER_LINEAR)
     return up(bg), up(shade), up(tone)
+
+
+def residual_grid(bg: np.ndarray, shade: np.ndarray, tone: np.ndarray,
+                  grid: int = RESID_GRID) -> tuple[np.ndarray, np.ndarray]:
+    """(23차) 보정 후 남은 부분을 그리드로 찾아 고친다. 반환: (고친 shade, 칸 지도 (gh, gw): 0 정상 / 1 잔여 / 2 고른 면).
+
+    면 분리(separate_fills)는 bg 의 계단 중 '면의 경계'를 지우고 다시 적분한다. 강한 그림자의 날카로운 경계를 면의
+    경계로 잘못 지우면 그림자 쪽 조명이 들어 올려지는데(shade > bg), 면 색(tone)은 붙지 않아 그 자리 반사율이 0.7~0.9 로
+    남는다 (cv19_09: 페이지 왼쪽 위 쐐기에만). 이런 잔여는 페이지 전체가 아니라 일부에만 생기므로 칸마다 따진다.
+      - 칸의 q = bg/shade 중앙값 (면 색이 붙은 화소는 뺀다). q 가 1 에서 RESID_DEV 넘게 벗어나면 '면 분리가 조명을
+        바꿨는데 면 색으로 설명되지 않는' 칸이다.
+      - 이어진 잔여 칸 덩어리의 q 범위가 RESID_SPREAD 보다 크면 조명 잔여다: 적분이 만든 기울기가 남는다.
+        인쇄된 면은 한 색이라 q 가 고르다 — 이런 덩어리는 내용으로 보고 그대로 둔다.
+    조명 잔여 칸(과 이웃 한 칸, 부드럽게)은 면 분리 전의 bg 를 조명으로 쓴다. bg 는 그림자 경계를 그대로 따른다.
+    면 색(tone)이 붙은 화소는 건드리지 않는다: 그림자 속의 진짜 칠한 면은 면 분리 조명으로 나눠야 색이 남는다.
+    잔여 칸 안의 표 칸은 그림자를 뺀 영상에서 다시 찾는다 (enhance 의 table_cells).
+    """
+    h, w = bg.shape[:2]
+    s = max(4, int(np.ceil(max(h, w) / grid)))
+    gh, gw = -(-h // s), -(-w // s)
+    q = (bg.astype(np.float32) / np.maximum(shade, 1.0)).mean(axis=2)
+    filled = tone.min(axis=2) < 1 - TONE_MIN / 2
+    qm = np.ones((gh, gw), np.float32)
+    for i in range(gh):
+        for j in range(gw):
+            sl = (slice(i * s, (i + 1) * s), slice(j * s, (j + 1) * s))
+            free = ~filled[sl]
+            if free.mean() > 0.5:
+                qm[i, j] = float(np.median(q[sl][free]))
+    dev = (np.abs(qm - 1) > RESID_DEV).astype(np.uint8)
+    cmap = np.zeros((gh, gw), np.uint8)
+    n, cc = cv2.connectedComponents(dev, connectivity=8)
+    for k in range(1, n):
+        comp = cc == k
+        cmap[comp] = 1 if float(qm[comp].max() - qm[comp].min()) > RESID_SPREAD else 2
+    resid = (cmap == 1).astype(np.uint8)
+    if not resid.any():
+        return shade, cmap
+    resid = cv2.dilate(resid, np.ones((3, 3), np.uint8))
+    m = cv2.resize(resid.astype(np.float32), (gw * s, gh * s), interpolation=cv2.INTER_NEAREST)[:h, :w]
+    m = cv2.GaussianBlur(m, (0, 0), s / 2)
+    m = np.where(filled, 0, m)[..., None]   # 면 색이 붙은 화소는 면 분리 조명을 그대로 쓴다 (그림자 속 하늘색 머리줄)
+    return shade * (1 - m) + bg.astype(np.float32) * m, cmap
 
 
 def border_background(bg: np.ndarray, dist: float = BG_DIST, band: float = BG_BAND) -> np.ndarray:
@@ -790,7 +903,9 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         info.graphic = graphic_fraction(img, paper_mask)
         if info.graphic > GRAPHIC_FRAC:
             return _enhance_graphic(img, paper_mask, crop, remove_border, sharpen, info)
-    bg, shade, tone = estimate_background(img, fills=keep_fills)
+    grid = []
+    bg, shade, tone = estimate_background(img, fills=keep_fills, grid_out=grid)
+    info.residual_cells = int((grid[0] == 1).sum()) if grid else 0
     if not remove_border:
         border = np.zeros((h, w), np.uint8)
     elif paper_mask is not None:
@@ -819,11 +934,53 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
             ring_i = (cv2.dilate(comp_i.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & ~comp_i
             if ring_i.any() and near_b[ring_i].mean() > 0.5:
                 is_fill[comp_i] = False
+    if is_fill.any():
+        # (25차) 촘촘한 무늬(주기 8px 이하 막대 묶음, 바코드, 망점)는 1/4 해상도의 면 찾기에서 평균 회색 면으로 보인다.
+        # 면이라면 안쪽 픽셀 대부분이 덩어리의 중앙값(면 색)에 머문다: 글자는 절반이 안 되므로 중앙값은 면 색이다
+        # (조명은 r 에서 이미 나눴다). 흐린 막대 무늬는 밝기가 막대와 틈 사이를 오가서 중앙값 근처에 머무는 픽셀이 적다.
+        # (국소 중앙값 창은 막대 주기와 맞물려 막대나 틈 한쪽 값을 고르므로 쓰지 않는다.) 안쪽 픽셀 중
+        # 중앙값에서 PATTERN_ON 이내인 것이 PATTERN_FLAT 보다 적으면 면이 아니라 무늬로 보고 글자처럼 다룬다.
+        lum_r = cv2.cvtColor(np.clip(r, 0, 1.2).astype(np.float32), cv2.COLOR_BGR2GRAY)
+        n, cc = cv2.connectedComponents(is_fill.astype(np.uint8), connectivity=8)
+        inner = cv2.erode(is_fill.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0
+        cnt = np.bincount(cc.ravel(), weights=inner.ravel(), minlength=n)
+        # 무늬는 거의 모든 곳에서 가까이(7px) 밝기가 바뀐다. 명도 단계 띠처럼 고른 면 여럿이 붙은 덩어리는 중앙값에
+        # 머무는 픽셀이 적어도 단 경계 근처만 바뀌므로 면으로 둔다.
+        kr7 = np.ones((7, 7), np.uint8)
+        busy = (cv2.dilate(lum_r, kr7) - cv2.erode(lum_r, kr7)) > 2 * PATTERN_ON
+        up = np.zeros(n)
+        bz = np.bincount(cc.ravel(), weights=(busy & inner).ravel(), minlength=n)
+        for i in np.nonzero(cnt >= 50)[0]:
+            if i == 0:
+                continue
+            v = lum_r[(cc == i) & inner]
+            up[i] = float((np.abs(v - np.median(v)) < PATTERN_ON).sum())
+        bad = (up < PATTERN_FLAT * cnt) & (bz > PATTERN_BUSY * cnt) & (cnt >= 50)
+        bad[0] = False
+        if _DEBUG is not None:
+            _DEBUG['fillfrac'] = [(tuple(int(v) for v in np.argwhere(cc == i).mean(0)), round(float(up[i] / max(cnt[i], 1)), 2), round(float(bz[i] / max(cnt[i], 1)), 2)) for i in range(1, n)]
+        if bad.any():
+            pm_ = bad[cc]
+            is_fill &= ~pm_
+            tone = np.where(pm_[..., None], 1.0, tone).astype(np.float32)
+            info.notes.append(f"pattern: {int(bad.sum())} fill(s) are patterns")
     div = tone.copy()
     if keep_fills:
         # 표 칸의 옅은 음영 (cells.py): 선 양쪽 밝기 비로 푼 칸 반사율. 경계로 찾은 면보다 우선한다.
         from .cells import table_cells
         cl, ccol, cinfo = table_cells(img)
+        if info.residual_cells:
+            # (23차) 그림자가 표를 가로지르면 선을 따라 잰 밝기 비가 고르지 않아 칸이 버려진다 (cv19_09 의 회색 머리줄).
+            # 잔여를 고친 페이지에서는 그림자를 뺀 영상으로 한 번 더 찾고, 아직 칸이 아닌 곳의 칸만 보탠다.
+            rimg = np.clip(img / np.maximum(shade, 1.0) * 235, 0, 255).astype(np.uint8)
+            cl2, ccol2, _ = table_cells(rimg)
+            ccol = list(ccol)
+            for i2, col2 in enumerate(ccol2, 1):
+                m2 = cl2 == i2
+                if (cl[m2] > 0).mean() < 0.5:
+                    ccol.append(col2)
+                    cl = np.where(m2 & (cl == 0), len(ccol), cl)
+            cinfo = {"cells": len(ccol)}
         info.cells = int(cinfo.get("cells", 0))
         for i, col in enumerate(ccol, 1):
             m = (cl == i) & (border == 0)
@@ -834,8 +991,14 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
             lvl = np.percentile(ri, 75, axis=0)
             # (11차) 칸 색은 경계로 찾은 면 색보다 옅게 나올 수 있다(표가 페이지 대부분이면 바탕 기준이
             # 밀린다). 둘 중 어두운 쪽이 칸의 음영이다: 회색 칸이 하얗게 날아가는 쪽은 택하지 않는다.
-            tone[m] = np.minimum(tone[m], col)
-            div[m] = np.maximum(np.minimum(lvl, col), 0.05)
+            # (22차) 칸 색도 같은 기준: 옅은 색 칸이 조명에 흡수되지 않게 되면(estimate_background) 면 색은 1 로,
+            # 선 비로 푼 칸 색은 실제보다 옅게 나올 수 있다. 칸 안 반사율 수준과 비교해 어두운 쪽을 다시 입힌다.
+            # 칸 안 조명이 고르지 않으면 75 분위는 밝은 쪽으로 밀리므로 칠할 색은 글자 아닌 픽셀의 중앙값으로 잰다.
+            lv = np.maximum(np.minimum(lvl, col), 0.05)
+            bright = ri[ri.min(axis=1) > 0.6]
+            med = np.median(bright, axis=0) if len(bright) > 20 else lvl
+            tone[m] = np.minimum(tone[m], np.clip(np.minimum(med, col), 0.05, 1.0))
+            div[m] = lv
             is_fill |= m
     info.fill_frac = float(is_fill.mean())
     r_raw = r
@@ -942,6 +1105,30 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         if info.crease_frac <= FAINT_TEXT or not adaptive:
             break
         info.notes.append(f"faint text: {info.crease_frac:.1%} faint pixels without seed -> relaxed seeds")
+    # (24차) 굵은 덩어리의 옅은 쪽 끝(명도 단계 띠의 70~90% 칸, 사진의 밝은 부분)은 반사율이 FAINT(0.86) 언저리라
+    # 픽셀마다 잡음에 따라 남거나 하얗게 지워져 얼룩이 된다 (cv19_11 의 명도 단계). 굵은 덩어리와 이어진 '종이보다
+    # 조금이라도 어두운' 영역을 덩어리째 남긴다. 그 영역이 크면(그림자 잔여가 남은 종이와 이어짐) 굵은 덩어리 둘레
+    # tk 만큼만 넓힌다. 남긴 곳은 아래에서 반사율을 옮겨 적고, 종이에 가까운 값은 _paper_white 가 흰색으로 잇는다.
+    if remove_crease and thick.any():
+        lightc = ((lum < 1 - TRANSFER_LO) & ~keepout).astype(np.uint8)
+        n_l, cc_l, st_l, _ = cv2.connectedComponentsWithStats(lightc, 8)
+        # 씨앗은 진한 부분이 있는 굵은 덩어리만: 구김 그늘(cv19_04)은 굵어도 가장 어두운 곳이 0.7 이라 씨앗이 아니다.
+        n_t, cc_t = cv2.connectedComponents(thick.astype(np.uint8), connectivity=8)
+        dark_t = np.zeros(n_t, bool)
+        for i in range(1, n_t):
+            dark_t[i] = np.percentile(lum[cc_t == i], 5) < THICK_SEED
+        seed = dark_t[cc_t]
+        hit = np.zeros(n_l, bool)
+        hit[np.unique(cc_l[seed])] = True
+        hit[0] = False
+        hit &= st_l[:, cv2.CC_STAT_AREA] < THICK_GROW * h * w
+        zone = hit[cc_l] | ((cv2.dilate(seed.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (tk, tk))) > 0)
+                            & (lightc > 0))
+        zone &= ~(colorful | (keep & ~thick))   # 글자·색 내용은 종전대로
+        if _ZONE_LOG is not None:
+            _ZONE_LOG.append(dict(lum=lum, thick=thick.copy(), zone=zone.copy()))
+        thick = thick | zone
+        keep = keep | zone
     # (14차) 면 위 씨앗은 면의 잡음 점(1~3px)도 건다. 글자는 획이 이어져 덩어리가 크므로, 면 안에서 덩어리가
     # 4px 미만인 것은 지운다 (글자의 점·가느다란 조각은 주변 획과 이어져 남는다).
     if fill_zone.any() and keep.any():
@@ -960,7 +1147,37 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     lo_l = np.minimum(rmin, hi - 0.2)[..., None]
     local = np.clip((r - lo_l) / (hi - lo_l), 0, 1)
     text = ~(thick | colorful) if remove_crease else np.ones((h, w), bool)
-    stretched = np.where(text[..., None], np.minimum(stretched, local), stretched)
+    # (25차) 촘촘한 무늬(바코드 막대 사이, 가는 선 묶음, 작은 글자의 속공간)는 흐림 때문에 틈이 종이 밝기까지 올라가지
+    # 못한다. 흰 점을 종이(FAINT)에 둔 늘이기는 이 틈을 회색으로, 이진화 문턱(ink_mid ≈ 0.7)은 검정으로 메운다
+    # (mtf_eval: 주기 4~8px 막대가 회색 덩어리). 틈 쪽도 국소값을 쓴다: 창 안 최댓값을 흰 점으로 다시 늘인다.
+    # 국소 최댓값이 종이에 닿는 곳(보통 글자)은 그대로라 글자 굵기는 바뀌지 않는다.
+    rmax = cv2.dilate(lum, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (lk, lk)))
+    rmax = cv2.GaussianBlur(rmax, (0, 0), lk / 4)
+    hi_l = np.minimum(rmax, hi)
+    pat = (np.clip((hi - rmax) / PATTERN_LIFT, 0, 1)
+           * np.clip((hi_l - rmin - PATTERN_RANGE) / 0.1, 0, 1)) * text
+    lo_p = rmin[..., None]
+    patterned = np.clip((r - lo_p) / np.maximum(hi_l - rmin, 0.05)[..., None], 0, 1)
+    # (22차) 색이 있는 남긴 내용은 늘이지 않고 옮겨 적는다. 흰 점이 FAINT(0.86)인 늘이기는 0.86 보다 밝은 채널을
+    # 모두 1로 잘라 옅은 색의 색조를 지웠다 (연분홍 칸 → 거의 흰색). 종이에 가까운 잡음만 희게 한다.
+    # 굵은 무채색 면은 종전대로 늘인다: 그대로 옮기면 남은 그림자·구김 음영이 회색 얼룩으로 남는다 (cv19_09).
+    # (24차) 굵은 무채색 내용(사진, 회색 상자, 명도 단계 띠)도 옮겨 적는다. 글자용 늘이기 [0.275, 0.86] → [0, 1] 은
+    # 반사율 0.3 아래를 모두 검정으로, 0.86 위를 모두 흰색으로 잘라 명도 단계 12개 중 7개를 합쳤다 (wedge_eval).
+    # 23차 그리드 잔여 보정으로 그림자 잔여가 조명에서 빠지므로, cv19_09 의 회색 얼룩 걱정은 조명 쪽에서 막는다.
+    # 다만 국소 대비가 큰 굵은 덩어리(흐려서 막대가 붙은 바코드, 흰 바탕의 검은 도형)는 종전처럼 늘여 선명하게 둔다:
+    # 명도 단계·회색 상자는 이웃 명도 차가 작아(≤ 0.1) 창 안 범위가 작고, 바코드는 0.5 를 넘는다.
+    if remove_crease:
+        kr = cv2.getStructuringElement(cv2.MORPH_RECT, (tk, tk))
+        span = cv2.dilate(lum, kr) - cv2.erode(lum, kr)
+        crisp = np.clip((span - THICK_SPAN) / 0.1, 0, 1)[..., None]
+        thick_out = (1 - crisp) * _paper_white(r) + crisp * stretched
+    else:
+        thick_out = _paper_white(r)
+    stretched = np.where(text[..., None], np.minimum(stretched, local),
+                         np.where(colorful[..., None], _paper_white(r), thick_out))
+    stretched = (1 - pat[..., None]) * stretched + pat[..., None] * patterned
+    if _DEBUG is not None:
+        _DEBUG.update(is_fill=is_fill, tone=tone, lum=lum, thick=thick, text=text, pat=pat, keep=keep, colorful=colorful, rmin=rmin, rmax=rmax, lk=lk, sw=sw)
     # (14차) 옅은 글자(연한 인쇄 글자, 가는 색 글씨, 면 위 글자)는 획 중심 밝기가 0.65~0.85 에 머문다.
     # 종이 기준 FAINT(0.86)으로 늘이면 하얗게 클리핑되므로, 획 중심이 옅은 글자에만 '배경을 1에 둔 대비 곡선'을
     # 섞어 건다. 획 중심이 어두운 검은 글자는 지금 그대로라 가장자리가 두꺼워지지 않는다.
@@ -972,6 +1189,12 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     stretched = np.where((keep & text)[..., None], (1 - light) * stretched + light * curved, stretched)
     light_text = keep & text & (light[..., 0] > 0.5)   # (14차) 이진 스캔본에서도 옅은 글자는 글자다
     out = np.ones_like(r)
+    # (22차) 전사: 글자로 남기지 않은 화소라도 종이에서 벗어난 내용(옅은 색 면, 번진 형광펜, 아주 옅은 회색 칸)은
+    # 지우지 않고 그림자를 뺀 반사율을 그대로 옮긴다. 종이로 만드는 것은 종이뿐이다.
+    # 단, 가는 무채색 자국(구김, 접힌 선)과 잡음 수준의 차이는 지금처럼 흰색: 색이 있거나 굵은(면) 곳만 옮긴다.
+    if remove_crease:
+        transfer, info.transfer_frac = _transfer(r_raw, keep | is_fill, keepout, sw)
+        out = np.where(transfer[..., 3:] > 0, transfer[..., :3], out)
     out[keep] = stretched[keep]
     out = np.where(is_fill[..., None], out * tone, out)   # 면 색을 다시 입힌다
     out = (out * 255).astype(np.uint8)
@@ -981,6 +1204,12 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         out = _unsharp(out, L, sw, sharpen_amt)
 
     ink = keep & ((lum < ink_mid) | (core > 0)) | light_text
+    # (25차) 이진 스캔본의 문턱.
+    # 무채색 글자는 국소 최솟값(획 중심)과 최댓값(주변 종이·틈)의 가운데로 가른다. 흐린 가장자리가 50% 를 지나는 곳이
+    # 실제 경계라 획 굵기가 그대로 나온다. 종전 문턱(ink_mid ≈ 0.62~0.7)은 흐린 사진에서 글자를 25~38% 굵게,
+    # 촘촘한 막대(바코드)는 틈을 메웠다 (mtf_eval). 씨앗(core)도 가운데보다 어두운 쪽만 검정으로 둔다.
+    mid = np.minimum(0.5 * (rmin + np.minimum(rmax, 1.0)), ink_mid)
+    ink = np.where(keep & text & ~light_text, (lum < mid) | ((core > 0) & (lum < 0.5 * (rmin + 1))), ink)
     ink |= is_fill & (lum_abs < DARK_FILL)   # 이진 스캔본: 진한 면(빨간 상자 등)은 검게, 옅은 면은 희게
     binary = np.where(ink, 0, 255).astype(np.uint8)
 

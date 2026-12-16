@@ -4,7 +4,7 @@
 원본의 굵은 잉크(>127)와 결과 이진 스캔본을 겹쳐 재현율·정밀도·획 두께·글자 구멍 수를 재고,
 크기별 확대 몽타주를 저장한다.
 
-    python experiments/smalltext_probe.py [--save output/smalltext]
+    python experiments/smalltext_probe.py [--save results/smalltext]
 """
 from __future__ import annotations
 
@@ -112,7 +112,7 @@ def run(img: np.ndarray, ink: np.ndarray, boxes: list, tag: str, save: str | Non
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--save", default="output/smalltext")
+    ap.add_argument("--save", default="results/smalltext")
     args = ap.parse_args()
     clean, ink, boxes = page()
     img = camera(clean)

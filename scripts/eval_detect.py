@@ -72,7 +72,7 @@ def main():
     rules = tuple(args.rules.split(",")) if args.rules else None
 
     gt = gt_table()
-    rows = [r for r in csv.DictReader(open(os.path.join(ROOT, "output/compare/index.csv")))]
+    rows = [r for r in csv.DictReader(open(os.path.join(ROOT, "results/compare/index.csv")))]
     rec = []
     for r in rows:
         name = r["image"] if r["dataset"] != "docunet" else r["image"]

@@ -90,8 +90,9 @@ def run_gui(image, stem: str, out_dir: str, level: int, blur: int, low: int, hig
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="OpenCV 문서 스캐너")
     ap.add_argument("image", nargs="?", help="입력 이미지 경로 (생략하면 입력을 묻는다)")
-    ap.add_argument("--level", type=int, default=3, choices=[0, 1, 2, 3, 4],
-                help="0=윤곽선, 1=+평탄화·폴백, 2=+경계 곡선 보정, 3=+글줄 곡면 보정, 4=+시차(여러 장)")
+    ap.add_argument("--level", type=int, default=4, choices=[0, 1, 2, 3, 4],
+                    help="0=윤곽선, 1=+평탄화·폴백·GrabCut·정밀화, 2=+종이 위아래 외곽 곡률, "
+                         "3=+외곽선 경계 보정(Coons), 4=+글줄 곡면 (여러 장 시차는 multiframe.py)")
     ap.add_argument("--blur", type=int, default=5, help="가우시안 커널 크기 (홀수)")
     ap.add_argument("--low", type=int, default=50, help="Canny low threshold")
     ap.add_argument("--high", type=int, default=150, help="Canny high threshold")

@@ -7,6 +7,10 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+# (25차) 영상(마스크가 아닌)을 다시 표본화할 때의 보간. 쌍선형은 반 픽셀 어긋난 곳에서 [0.5 0.5] 평균이 되어 고주파를
+# 깎는다: 원근 펴기 + 곡면 펴기로 두 번 거치면 주기 6px 막대의 대비가 0.81 → 0.59 (mtf_eval). 쌍삼차는 0.79.
+IMAGE_INTERP = cv2.INTER_CUBIC
+
 
 # ---------------------------------------------------------------------------
 # 2.5 꼭짓점 정렬
@@ -27,14 +31,32 @@ def order_points(pts) -> np.ndarray:
     return order_points_angular(p)
 
 
+def ordering_ambiguous(pts) -> bool:
+    """order_points 의 좌상 규칙이 모호한가 (두 역할에 같은 점이 뽑히는가).
+
+    모호하면 order_points 는 각도 정렬로 넘어가는데, 그때는 어느 꼭짓점을 좌상으로 삼을지
+    기하만으로 정할 수 없다. 파이프라인은 이 신호를 보고 글줄 방향으로 다시 확인한다.
+    """
+    p = np.asarray(pts, dtype=np.float64).reshape(4, 2)
+    s = p[:, 0] + p[:, 1]
+    d = p[:, 1] - p[:, 0]
+    idx = {int(np.argmin(s)), int(np.argmin(d)), int(np.argmax(s)), int(np.argmax(d))}
+    return len(idx) != 4
+
+
 def order_points_angular(pts) -> np.ndarray:
-    """무게중심에서 본 각도로 시계방향 정렬 후, x+y 최소점을 좌상으로 회전시킨다."""
+    """무게중심에서 본 각도로 시계방향 정렬 후, 좌하 꼭짓점의 다음(시계방향)을 좌상으로 회전시킨다.
+
+    (26차) 시계방향으로 눕혀 찍힌 넓은 문서(가로 명함 등)는 좌하 꼭짓점의 x+y 가 좌상보다 작아서
+    order_points 의 좌상 규칙이 모호해지고 이 함수로 온다. 이때 x+y 최소점은 좌상이 아니라 좌하이므로,
+    그 점의 시계방향 다음 점을 좌상으로 삼아야 한다 (cv19_14: 명함이 90° 돌아 나오던 것).
+    """
     p = np.asarray(pts, dtype=np.float64).reshape(4, 2)
     c = p.mean(axis=0)
     ang = np.arctan2(p[:, 1] - c[1], p[:, 0] - c[0])  # 이미지 좌표계(y 아래)에서 증가 = 시계방향
     p = p[np.argsort(ang)]
-    start = int(np.argmin(p[:, 0] + p[:, 1]))
-    return np.roll(p, -start, axis=0).astype(np.float32)
+    bl = int(np.argmax(p[:, 1] - p[:, 0]))
+    return np.roll(p, -(bl + 1), axis=0).astype(np.float32)
 
 
 # ---------------------------------------------------------------------------
@@ -135,7 +157,7 @@ def output_size(quad, image_shape=None, mode: str = "auto") -> tuple[int, int]:
     return max(int(round(new_h * r)), 1), max(new_h, 1)
 
 
-def warp(image, quad, size=None, mode: str = "auto", interp=cv2.INTER_LINEAR, border=None):
+def warp(image, quad, size=None, mode: str = "auto", interp=IMAGE_INTERP, border=None):
     """getPerspectiveTransform + warpPerspective (backward mapping, 이중선형 보간)."""
     quad = order_points(quad)
     if size is None:

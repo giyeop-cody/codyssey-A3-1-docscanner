@@ -105,7 +105,7 @@ object Boundary {
         }
         val maps = Pair(MatIO.f32(mx, h, w), MatIO.f32(my, h, w))
         val out = Mat()
-        Imgproc.remap(wr, out, maps.first, maps.second, Imgproc.INTER_LINEAR,
+        Imgproc.remap(wr, out, maps.first, maps.second, Geo.IMAGE_INTERP,
                       org.opencv.core.Core.BORDER_CONSTANT, Scalar(255.0, 255.0, 255.0))
         // 글줄이 오히려 더 휘면(경계 보정이 처짐을 키웠다) 버린다.
         val before = Dewarp.bow(Pre.scanBinarize(wr))

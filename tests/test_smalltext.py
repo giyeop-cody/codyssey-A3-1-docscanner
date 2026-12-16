@@ -78,9 +78,10 @@ def test_stroke_scaled_kernels_beat_page_scaled_ones():
     assert area_n < area_o, f"new {area_n:.2f} vs old {area_o:.2f}"
     assert prec_n > prec_o, f"new precision {prec_n:.2f} vs old {prec_o:.2f}"
     assert rec_n >= 0.85
-    # 획이 더 얇아야 한다 (거리 변환의 90% 분위 × 2).
+    # 획이 더 두꺼워지면 안 된다 (거리 변환의 90% 분위 × 2). (25차) 이진화 문턱이 국소 최솟값·최댓값의 가운데가 된 뒤로는
+    # 두 방식 모두 실제 획 굵기(2px)로 나와 같을 수 있다.
     def stroke(b: np.ndarray) -> float:
         g = (b[small[0]:small[1]] == 0).astype(np.uint8)
         dt = cv2.distanceTransform(g, cv2.DIST_L2, 5)
         return float(2 * np.percentile(dt[g > 0], 90)) if g.any() else 0.0
-    assert stroke(new_bin) < stroke(old_bin), f"new {stroke(new_bin):.1f}px vs old {stroke(old_bin):.1f}px"
+    assert stroke(new_bin) <= stroke(old_bin), f"new {stroke(new_bin):.1f}px vs old {stroke(old_bin):.1f}px"

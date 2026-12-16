@@ -29,7 +29,7 @@ from docscan.pipeline import scan  # noqa: E402
 import eval_dewarp as E  # noqa: E402
 
 DATA = os.path.join(ROOT, "data", "dewarp_gt_130")
-OUT = os.path.join(ROOT, "figures", "gt130_eval.csv")
+OUT = os.path.join(ROOT, "results", "figures", "gt130_eval.csv")
 
 
 def poly_iou(a, b) -> float:

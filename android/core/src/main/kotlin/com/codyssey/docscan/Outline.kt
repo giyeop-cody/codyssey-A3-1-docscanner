@@ -191,7 +191,7 @@ object Outline {
             ?: return Result(null, null, null, mapOf("applied" to false, "reason" to "no outlines"))
         val mxM = MatIO.f32(m.mx, sh, sw, 1); val myM = MatIO.f32(m.my, sh, sw, 1)
         val out = Mat()
-        Imgproc.remap(img, out, mxM, myM, Imgproc.INTER_LINEAR, org.opencv.core.Core.BORDER_REPLICATE)
+        Imgproc.remap(img, out, mxM, myM, Geo.IMAGE_INTERP, org.opencv.core.Core.BORDER_REPLICATE)
         val pm = Mat(); Imgproc.remap(MatIO.u8(paper, sh, sw, 1), pm, mxM, myM, Imgproc.INTER_NEAREST,
             org.opencv.core.Core.BORDER_CONSTANT, Scalar0)
         val p2 = MatIO.bytes(pm)

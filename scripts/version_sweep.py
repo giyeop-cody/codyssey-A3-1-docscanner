@@ -9,7 +9,7 @@
     python3 scripts/version_sweep.py --refs HEAD~3 HEAD  # 직접 고르기
     python3 scripts/version_sweep.py --detect-only       # 검출만 (빠름)
 
-결과: figures/version_sweep.csv + same.json
+결과: results/figures/version_sweep.csv + same.json
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ import tempfile
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "figures", "version_sweep.csv")
+OUT = os.path.join(ROOT, "results", "figures", "version_sweep.csv")
 REC = os.path.join(ROOT, "data", "images_recovered")
 
 # 검출 정답: eval_detect.py 와 같은 집합 (cv19 + docunet 37장)
@@ -35,7 +35,7 @@ def detect_set() -> list[tuple[str, str, list[float]]]:
     gt = {k: v for k, v in list(ap.items()) + list(dg.items())
           if not str(k).startswith("_") and v is not None and v != "full_frame"}
     out = []
-    for r in csv.DictReader(open(os.path.join(ROOT, "output", "compare", "index.csv"))):
+    for r in csv.DictReader(open(os.path.join(ROOT, "results", "compare", "index.csv"))):
         key = r["image"]
         if key not in gt:
             continue
@@ -194,7 +194,7 @@ def main():
     if a.refs:
         refs = a.refs
     else:
-        refs = git("log", "--format=%H", "--", "output").split()
+        refs = git("log", "--format=%H", "--", "results").split()
         refs = [r for r in refs if r] + ["HEAD"]
         seen, uniq = set(), []
         for r in refs:

@@ -5,7 +5,7 @@
 3) 문서 경계 위 그래디언트 크기 M 을 Canny 임계값(50/150)과 비교
 4) 같은 이미지를 점점 어둡게 만들며 경계 그래디언트와 검출 성공이 어떻게 무너지는지 확인
 
-출력: results/eda_stats.csv, results/eda_darkening.csv, figures/eda_*.png
+출력: results/eda_stats.csv, results/eda_darkening.csv, results/figures/eda_*.png
 """
 from __future__ import annotations
 

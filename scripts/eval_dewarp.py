@@ -33,7 +33,7 @@ from docscan.pipeline import scan  # noqa: E402
 from docscan.dewarp import straightness  # noqa: E402
 from docscan.preprocess import scan_binarize  # noqa: E402
 
-OUT = os.path.join(ROOT, "figures", "dewarp_eval")
+OUT = os.path.join(ROOT, "results", "figures", "dewarp_eval")
 
 
 def ink(img: np.ndarray, border: float = 0.03) -> np.ndarray:

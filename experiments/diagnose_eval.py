@@ -79,7 +79,7 @@ def real():
         tiles = [cv2.copyMakeBorder(t, 0, Hm - t.shape[0] + 8, 0, W - t.shape[1] + 8, cv2.BORDER_CONSTANT,
                                     value=(255, 255, 255)) for t in tiles]
         rows_ = [np.hstack(tiles[i:i + 2]) for i in range(0, len(tiles) - 1, 2)]
-        cv2.imwrite(os.path.join(ROOT, "figures", "enhance_types.jpg"), np.vstack(rows_), [cv2.IMWRITE_JPEG_QUALITY, 85])
+        cv2.imwrite(os.path.join(ROOT, "results", "figures", "enhance_types.jpg"), np.vstack(rows_), [cv2.IMWRITE_JPEG_QUALITY, 85])
     return rows
 
 

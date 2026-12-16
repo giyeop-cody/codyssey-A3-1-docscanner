@@ -19,6 +19,9 @@ import kotlin.math.sqrt
 
 /** 기하 변환 (docscan/geometry.py). */
 object Geo {
+    /** (25차) 영상(마스크 아닌)을 다시 표본화하는 보간. 쌍선형을 두 번 거치면 주기 6px 막대 대비가 0.81 → 0.59, 쌍삼차는 0.79. */
+    const val IMAGE_INTERP = Imgproc.INTER_CUBIC
+
     /** 좌상-우상-우하-좌하. 좌상 = x+y 최소, 우하 = 최대, 우상 = y-x 최소, 좌하 = 최대. 모호하면 각도 정렬. */
     fun orderPoints(pts: List<P>): Quad {
         require(pts.size == 4)
@@ -30,10 +33,12 @@ object Geo {
     }
 
     fun orderAngular(pts: List<P>): Quad {
+        // (26차) 시계방향으로 눕혀 찍힌 넓은 문서는 좌하 꼭짓점의 x+y 가 좌상보다 작아 x+y 규칙이 모호해진다.
+        // 이때는 그 점이 좌하이므로, 그 다음(시계방향) 점을 좌상으로 삼는다 (cv19_14: 명함이 90° 돌아 나오던 것).
         val cx = pts.sumOf { it.x } / 4; val cy = pts.sumOf { it.y } / 4
         val sorted = pts.sortedBy { atan2(it.y - cy, it.x - cx) }
-        val start = argmin(sorted.map { it.x + it.y })
-        return List(4) { sorted[(start + it) % 4] }
+        val bl = argmax(sorted.map { it.y - it.x })
+        return List(4) { sorted[(bl + 1 + it) % 4] }
     }
 
     private fun argmin(v: List<Double>): Int { var b = 0; for (i in v.indices) if (v[i] < v[b]) b = i; return b }
@@ -90,7 +95,7 @@ object Geo {
 
     /** getPerspectiveTransform + warpPerspective. border 가 주어지면 상수로 채운다. */
     fun warp(img: Mat, quad: Quad, size: Pair<Int, Int>? = null, mode: String = "auto",
-             interp: Int = Imgproc.INTER_LINEAR, border: Double? = null): Pair<Mat, Mat> {
+             interp: Int = IMAGE_INTERP, border: Double? = null): Pair<Mat, Mat> {
         val q = orderPoints(quad)
         val (w, h) = size ?: outputSize(q, img.rows(), img.cols(), mode)
         val dst = listOf(P(0.0, 0.0), P(w - 1.0, 0.0), P(w - 1.0, h - 1.0), P(0.0, h - 1.0))

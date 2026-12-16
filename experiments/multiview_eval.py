@@ -9,7 +9,7 @@
       전체 배율·비율·기울기는 빼고 '휜 채로 남은 정도'만 본다. 가장자리 5% 는 뺀다.
 꼭짓점은 정답(페이지 꼭짓점의 투영)을 써서 검출 오차와 분리한다.
 
-출력: results/multiview_eval.csv, figures/multiview_eval.jpg
+출력: results/multiview_eval.csv, results/figures/multiview_eval.jpg
 사용: python experiments/multiview_eval.py [quick]
 """
 from __future__ import annotations

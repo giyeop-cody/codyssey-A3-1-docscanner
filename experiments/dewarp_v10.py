@@ -1,6 +1,6 @@
 """(10차) 텍스트 라인 곡면 dewarp 의 채택 기준 비교: 펴기 없음 | 9차 기준(처짐 > 2 & 처짐 감소) | 10차 기준(교차검증 이득).
 
-빨간 선 = 펴진 결과에서 다시 찾은 텍스트 라인. 출력: figures/dewarp_v10.jpg
+빨간 선 = 펴진 결과에서 다시 찾은 텍스트 라인. 출력: results/figures/dewarp_v10.jpg
 """
 from __future__ import annotations
 
@@ -75,4 +75,4 @@ W = max(t.shape[1] for t in tiles)
 tiles = [cv2.copyMakeBorder(t, 0, 8, 0, W - t.shape[1], cv2.BORDER_CONSTANT, value=(255, 255, 255)) for t in tiles]
 rows = [np.hstack(tiles[i:i + 2]) if i + 1 < len(tiles) else
         np.hstack([tiles[i], np.full_like(tiles[i], 255)]) for i in range(0, len(tiles), 2)]
-cv2.imwrite(os.path.join(ROOT, "figures", "dewarp_v10.jpg"), np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 82])
+cv2.imwrite(os.path.join(ROOT, "results", "figures", "dewarp_v10.jpg"), np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 82])
