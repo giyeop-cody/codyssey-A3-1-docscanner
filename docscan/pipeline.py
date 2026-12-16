@@ -20,7 +20,8 @@ from . import detect
 from .refine import refine_quad_fullres
 from .dewarp import dewarp_surface, paper_outlines, straightness, text_lines
 from .boundary import upsample_mask
-from .geometry import IMAGE_INTERP, order_points, output_size, polygon_area, validate_quad, warp
+from .geometry import (IMAGE_INTERP, order_points, ordering_ambiguous, output_size, polygon_area,
+                       validate_quad, warp)
 from .preprocess import resize_max, scan_binarize, to_gray
 
 DEFAULTS = dict(blur_k=5, low=50, high=150)
@@ -50,6 +51,7 @@ class ScanResult:
     refine_info: dict = field(default_factory=dict)
     boundary_info: dict = field(default_factory=dict)
     outline_info: dict = field(default_factory=dict)   # (13차) Level 2: 외곽 곡률로 편 기록
+    orient_info: dict = field(default_factory=dict)    # (36차) 글줄 방향으로 90도 누움을 고쳤는가
     expand_info: dict = field(default_factory=dict)
     paper_warped: np.ndarray | None = None   # (11차) 결과 좌표의 종이 마스크 (0/1)
     inphoto_warped: np.ndarray | None = None  # (11차) 결과 좌표에서 원래 사진 안인 곳 (0/1)
@@ -251,6 +253,45 @@ def _inner_sides_ok(small_bgr: np.ndarray, quad, tol: float = 3.0, margin: int =
     return ok, sups + [round(reach, 3)]
 
 
+ORIENT_MIN_LINES = 3      # 회전을 바꾸려면 최소 이만큼의 긴 글줄이 있어야 한다
+ORIENT_MIN_GAIN = 1.5     # 0도 보다 글줄이 이 배 이상 많아야 돌린다 (1~2줄 차이는 노이즈다)
+
+
+def _vote_rotation(binary: np.ndarray, quad=None) -> int:
+    """글줄이 가장 많은 90도 회전(0/1/3)을 고른다. 180도는 판단하지 않는다.
+
+    글줄 구조는 180도 회전과 90도/270도 교체에 대해 대칭이다. 그래서 이 투표로는
+    '가로글이 세로로 누웠는가'만 알 수 있고 '어느 쪽이 위인가'는 모른다. 180도를 고르면
+    글자가 거꾸로 된 결과를 만들므로(22_2·42_2·6_1) 후보에서 아예 뺀다.
+    90도와 270도가 동률이면(둘 다 글줄이 많다) 사진에서 더 위에 있는 변이 결과의 윗변이
+    되도록 고른다 — 카메라를 대략 수평으로 들고 찍었다는 가정이다.
+    """
+    counts = {}
+    for k in (0, 1, 3):
+        b = np.rot90(binary, k) if k else binary
+        counts[k] = sum(1 for xs, _ in text_lines(b) if len(xs) >= 8)
+    best = max(counts.values())
+    if best < max(ORIENT_MIN_LINES, ORIENT_MIN_GAIN * counts[0]):
+        return 0
+    cands = [k for k in (1, 3) if counts[k] == best]
+    if len(cands) > 1 and quad is not None:
+        q = np.asarray(quad, dtype=np.float64).reshape(4, 2)
+        cands.sort(key=lambda k: float(np.mean([q[k % 4][1], q[(k + 1) % 4][1]])))
+    return cands[0] if cands else 0
+
+
+def _rotate_result(res: "ScanResult", k: int) -> None:
+    """결과 좌표계의 영상들을 k*90 도 돌린다. 꼭짓점(원본 좌표)은 그대로 둔다."""
+    if not k:
+        return
+    for name in ("warped", "scan", "clean", "paper_warped", "inphoto_warped",
+                 "paper_padded", "inphoto_padded"):
+        im = getattr(res, name, None)
+        if im is not None:
+            setattr(res, name, np.rot90(im, k))
+    res.orient_info["rot"] = 90 * k
+
+
 def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, high: int = 150,
          aspect_mode: str = "auto", straight_thr: float = 2.0, rules: tuple[str, ...] = ALL_RULES,
          enhance_output: bool = True) -> ScanResult:
@@ -285,6 +326,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                 if ok:
                     res.valid, res.reason = True, "fills_frame_sides"
                     res.stage = res.stage.replace("(below_gate)", "")
+    amb = ordering_ambiguous(quad_s / s)
     quad = order_points(quad_s / s)
     if level >= 1:
         # 원본 해상도에서 변을 다시 맞춘다 (화면 밖 꼭짓점은 변 각도 오차에 민감하다).
@@ -349,6 +391,11 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
     dw_fill = None
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)
+    # (36차) 꼭짓점 순서가 모호해 각도 폴백을 쓴 경우, 글줄 방향으로 90도 누움을 다시 확인한다.
+    # 기하만으로는 4_1·45_1 처럼 영수증이 옆으로 누운 채로 나온다. 글줄은 가로/세로를 구분해 주므로
+    # 여기서만 (모호한 6장) 적용하고, 180도는 글줄 구조가 대칭이라 판단하지 않는다.
+    rot = _vote_rotation(binary, quad) if amb else 0
+    res.orient_info = {"ambiguous": bool(amb), "rot": 90 * rot, "applied": bool(rot)}
     if level >= 4:   # Level 4: 텍스트 라인 2D 곡면으로 펴기 (Level 3 까지는 외곽·변 보정)
         sb = res.straight_before
         # (11차) 여백을 두고 편다: 종이가 사각형 밖으로 볼록하게 나간 곳의 외곽선도 보이도록.
@@ -429,6 +476,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
         # (26차) 사진 밖(종이 모서리가 화면 밖으로 잘린 곳)은 종이 가장자리 색으로. 판정과 후처리는 흰 채움으로
         # 끝낸 뒤에만 바꾼다 (조명 추정이 모서리 색에 좌우되지 않게).
         res.warped = dw_fill
+    _rotate_result(res, rot)
     return res
 
 

@@ -43,7 +43,7 @@ AI/SW 심화 · 컴퓨터 비전 미션 제출물. OpenCV 와 NumPy 만으로 �
 | 복잡한 배경 | 1/5 | 20% |
 | 전체 | 10/20 | 50% |
 
-![Level 2 결과 갤러리: 초록 = 정답 꼭짓점, 빨강 = 검출](../figures/gallery_L2.jpg)
+![Level 2 결과 갤러리: 초록 = 정답 꼭짓점, 빨강 = 검출](../results/figures/gallery_L2.jpg)
 
 ---
 
@@ -152,7 +152,7 @@ cd android && ./gradlew :app:assembleDebug
 
 ```bash
 cd android && ./gradlew :core:test :verify:installDist
-android/verify/build/install/verify/bin/verify output/android/kotlin.jsonl output/android/kt data/images/cv19_*.png
+android/verify/build/install/verify/bin/verify results/android/kotlin.jsonl results/android/kt data/images/cv19_*.png
 .venv/bin/python experiments/android_parity.py compare python49   # Python(OpenCV 4.9) 기준값과 꼭짓점 비교
 ```
 
@@ -172,7 +172,7 @@ android/verify/build/install/verify/bin/verify output/android/kotlin.jsonl outpu
 .venv/bin/python experiments/collage_eval.py  # (9차) 콜라주(20) 패널 분할
 .venv/bin/python experiments/enhance_extra.py # (9차) DocUNet 130장 + page_dewarp 15장 후처리 (~12분)
 .venv/bin/python experiments/dewarp_v10.py    # (10차) 텍스트 라인 펴기 채택 기준 비교 그림
-.venv/bin/python experiments/export_extra.py  # (10차) 원본|최종 비교 이미지 165장 -> output/compare/
+.venv/bin/python experiments/export_extra.py  # (10차) 원본|최종 비교 이미지 165장 -> results/compare/
 .venv/bin/python experiments/outline_follow.py final dewarp v11  # (21절) 펴진 결과에서 종이 외곽의 곧기
 .venv/bin/python experiments/outline_follow.py figure11 ex_d01,ex_d11,ex_d13  # (21절) 글자 줄만 vs 외곽선 추가
 .venv/bin/python experiments/cubic_eval.py    # (21절) 3차원으로 휜 합성 페이지: 2D 곡면 vs 3차 곡면(cubic sheet)
@@ -219,16 +219,15 @@ data/gt_corners.json     정답 꼭짓점 (원본 해상도, 공식)
 data/gt_corrections.json 확대 검수로 찾은 라벨 오류 교정 (2차 18, 4차 04·06·09·13·14·15·16)
 data/extra_*             추가 이미지 출처, 정답 꼭짓점, 정답 교정(6차 p23), 곡률 이미지 검출 판정
 data/docunet_judgement.csv (6차) DocUNet 130장의 4·5·6차 사각형 판정
-results/                 실험 결과 CSV/JSON
-figures/                 보고서 그림
-output/                  20장 최종 결과물 (단계 몽타주, 펴진 컬러, 이진화 스캔본, Level 2 성공 10장 PDF)
-output/compare/          (10차) 원본 | 최종 결과 비교 이미지: cv19 20장, page_dewarp 15장, DocUNet 130장 (index.csv 에 단계·펴기·진단 기록)
+results/                 결과 전부 — 표 CSV/JSON, figures/ (보고서 그림), gallery/ (결과 갤러리),
+                         compare/ (10차 원본 | 최종 비교 165장), scans/ (20장 최종 결과물), android/ (패리티)
+output/                  실행 중간물 (Git 에 올리지 않음)
 android/                 (20절) 안드로이드 포팅 1단계 (Gradle)
   core/                  알고리즘 코어: Kotlin + OpenCV Java API (Preprocess, Geometry, Detect, Region, Refine, Enhance, Pipeline)
                          src/cv4, src/cv5 = OpenCV 4/5 호환층 (OpenCV 5 는 윤곽선·기하 함수를 Geometry 로 옮겼다)
   verify/                PC 검증 CLI (꼭짓점·시간 JSON, --parity 후처리 비교, --debug 후보 목록)
   app/                   앱: 촬영·갤러리·공유 받기, 꼭짓점 끌어서 수정, 컬러/흑백/보정 없음, JPG·PDF 저장, 공유
-output/android/          (20절) Python / Kotlin 꼭짓점 JSON 과 비교표 (parity_*.csv)
+results/android/          (20절) Python / Kotlin 꼭짓점 JSON 과 비교표 (parity_*.csv)
 docs/design.md           설계 문서 (기법·수식·가설)
 tests/                   단위 테스트
 ```
@@ -281,11 +280,11 @@ tests/                   단위 테스트
 "올바르게 검출됨"을 사람마다 다르게 판정하지 않도록 20장의 꼭짓점을 직접 라벨링했다 (`scripts/label_gt.py`).
 1. 격자를 그린 이미지 위에서 사람이 대략의 꼭짓점을 적는다 ([data/gt_approx.json](../data/gt_approx.json)).
 2. 각 변 주변 ±12 → ±6 → ±3px 밴드의 엣지점으로 직선을 다시 맞추고, 이웃한 두 직선의 교점을 꼭짓점으로 삼는다.
-3. 확대한 검수 이미지([figures/gt_check/](../figures/gt_check/))로 확인하고, 틀린 것(08, 14, 16)은 1)로 돌아가 고쳤다.
+3. 확대한 검수 이미지([results/figures/gt_check/](../results/figures/gt_check/))로 확인하고, 틀린 것(08, 14, 16)은 1)로 돌아가 고쳤다.
 
 **2차 검수에서 찾은 라벨 오류 (18).** 남은 실패를 원본 해상도로 확대해 보다가 18 의 우하 꼭짓점이 종이 모서리보다 약 93px 아래·바깥 (콘크리트 위 종이 그림자 끝) 에 찍혀 있음을 확인했다. 공식 정답 [data/gt_corners.json](../data/gt_corners.json) 은 바꾸지 않고, 교정본을 [data/gt_corrections.json](../data/gt_corrections.json) 에 따로 두었다 (교정 방법과 이유 포함). 평가 표는 **공식 정답 / 교정 정답** 두 기준을 모두 싣는다. 16장 전체를 같은 방법(정답 변 주변 ±40px 에서 '안쪽이 밝은' 경계까지의 거리)으로 점검했고, 다른 이미지의 차이는 5~10px 수준이라 성공 기준(대각선 2% ≈ 36px)에 영향이 없어 고치지 않았다. 13 은 정답 좌우 변이 종이 가장자리보다 15~25px 안쪽에 있지만 역시 τ 안이다. **(4차 정정: 이 점검은 틀렸다.** 원본 해상도로 변마다 확대하니 04, 06, 09, 13, 14, 15, 16 의 한두 변이 15~90px 벗어나 있었고, 4차에서 교정했다. 13.1절.) 자동 재라벨링도 시도했으나 12·04 에서 인쇄 테두리에, 03 에서 노트북 모서리에 붙어 쓰지 않았다.
 
-![18 정답 교정: 초록 = 공식 정답, 자홍 = 교정 정답](../figures/gt_fix_cv19_18.jpg)
+![18 정답 교정: 초록 = 공식 정답, 자홍 = 교정 정답](../results/figures/gt_fix_cv19_18.jpg)
 
 **정답을 정의할 수 없는 4장**: 01(오른쪽·아래 변이 화면 밖), 02·10(아래 변이 화면 밖), 20(8장 콜라주). 미션 기준은 "4개의 꼭짓점이 올바르게 검출됨"이므로 이 4장은 **실패로 집계**한다. 03, 09, 13, 16 은 꼭짓점 일부가 화면 밖이지만 두 변이 충분히 보여 연장선 교점으로 정답을 정했다. 17 은 배경이 없는 정면 사진이라 원본 프레임 자체를 정답으로 했다.
 
@@ -296,7 +295,7 @@ $$e=\frac{\max_k\|p_k-p_k^{gt}\|}{\sqrt{H^2+W^2}},\qquad \text{성공}\iff e\le\
 - 꼭짓점 4개 중 **가장 나쁜 것**이 대각선의 2% 안이어야 한다 (1448×1086 이미지에서 약 36px).
 - 문서가 90° 돌아간 채 펴진 경우도 "4점은 맞다"로 보고 4가지 순환 대응 중 최솟값을 쓴다.
 - "반듯하게 변환됨"은 펴진 결과의 텍스트 라인 처짐(bow, 높이 1000 기준 px)으로 확인한다. 쉬운 5장의 최댓값 0.7 의 약 3배인 2.0 을 상한으로 정했다. 실제로는 꼭짓점이 맞은 이미지 중 이 기준에 걸린 것은 없었다.
-- τ 를 바꾸면 결과가 어떻게 달라지는지는 [figures/corner_error.png](../figures/corner_error.png) 에 그렸다. τ=0.025 로 느슨하게 하면 04, 15 가 성공으로 바뀐다 (11/20).
+- τ 를 바꾸면 결과가 어떻게 달라지는지는 [results/figures/corner_error.png](../results/figures/corner_error.png) 에 그렸다. τ=0.025 로 느슨하게 하면 04, 15 가 성공으로 바뀐다 (11/20).
 
 ---
 
@@ -304,9 +303,9 @@ $$e=\frac{\max_k\|p_k-p_k^{gt}\|}{\sqrt{H^2+W^2}},\qquad \text{성공}\iff e\le\
 
 `experiments/eda.py` → [results/eda_stats.csv](../results/eda_stats.csv)
 
-![20장 히스토그램](../figures/eda_histograms.png)
+![20장 히스토그램](../results/figures/eda_histograms.png)
 
-![쉬운 vs 어려운](../figures/eda_easy_vs_hard.png)
+![쉬운 vs 어려운](../results/figures/eda_easy_vs_hard.png)
 
 | | 쉬운 5장 | 어려운 15장 |
 |---|---|---|
@@ -321,13 +320,13 @@ $$e=\frac{\max_k\|p_k-p_k^{gt}\|}{\sqrt{H^2+W^2}},\qquad \text{성공}\iff e\le\
 
 Canny 는 그래디언트 크기 $M$ 을 **절대값 임계값**(low=50, high=150)과 비교한다. 그런데 $M$ 은 경계 양쪽의 밝기 **차이**에 비례한다. 사진이 어두우면(또는 종이와 배경이 비슷하면) 모든 밝기가 함께 줄어드므로 $M$ 도 같은 비율로 줄어든다.
 
-![경계 그래디언트](../figures/eda_boundary_gradient.png)
+![경계 그래디언트](../results/figures/eda_boundary_gradient.png)
 
 정답 경계를 따라 잰 $M$ 의 중앙값은 이미지마다 84(18)에서 418(14)까지 **5배** 차이 난다. 그림자 이미지(보라색 13, 16, 07, 18)는 모두 high=150 아래에 있다. 같은 임계값이 14 에서는 너무 낮고(배경 나뭇결까지 엣지) 18 에서는 너무 높다.
 
 이를 직접 확인하려고 쉬운 이미지 두 장에 0.08~1.0 을 곱해 어둡게 만들었다 (센서 잡음 σ=2 는 그대로 둠). [results/eda_darkening.csv](../results/eda_darkening.csv)
 
-![어둡게 만들기](../figures/eda_darkening.png)
+![어둡게 만들기](../results/figures/eda_darkening.png)
 
 | 05 밝기 배율 | 1.0 | 0.7 | 0.5 | 0.35 | 0.25 |
 |---|---|---|---|---|---|
@@ -367,7 +366,7 @@ Canny 는 그래디언트 크기 $M$ 을 **절대값 임계값**(low=50, high=15
 | 전체 | **4/20 (20%)** | **9/20 (45%)** (9) | **10/20 (50%)** (9) |
 | 전체, 교정 정답 | 4/20 | 15/20 (10) | **16/20** (10) |
 
-![레벨별 성공률](../figures/levels_by_condition.png)
+![레벨별 성공률](../results/figures/levels_by_condition.png)
 
 이미지별로 어디서 멈췄는가 (Level 2):
 
@@ -386,9 +385,9 @@ Canny 는 그래디언트 크기 $M$ 을 **절대값 임계값**(low=50, high=15
 - **Level 1** 은 9장이다. 1차와 장수는 같지만 구성이 다르다: 03 의 꼭짓점이 0.377 → 0.014 로 맞았지만 휜 텍스트 라인 때문에 Level 1 성공 판정에서는 빠진다. 늘어난 장이 어떤 규칙 덕인지는 6.4 절의 누적 실험에 있다.
 - **Level 2** 는 꼭짓점을 바꾸지 않는다. 4차부터는 (1) 종이 외곽선의 좌우 경계 곡선으로 가로 휨을 펴고, (2) 처짐이 2 를 넘으면 텍스트 라인 곡면으로 세로 휨을 편다. 1차에서는 켜진 이미지가 없었고, 2차부터 03 에서 켜져 성공으로 바꿨다. 곡률 보정 능력은 7절과 13.3절에서 따로 측정했다.
 
-최종 산출물: [output/](../output/) 에 20장 각각의 단계 몽타주(`*_steps.jpg`), 펴진 컬러(`*_warped.jpg`), 이진화 스캔본(`*_scanned.png`), 성공한 이미지를 묶은 [output/scans_success.pdf](../output/scans_success.pdf).
+최종 산출물: [results/scans/](../results/scans/) 에 20장 각각의 단계 몽타주(`*_steps.jpg`), 펴진 컬러(`*_warped.jpg`), 이진화 스캔본(`*_scanned.png`), 성공한 이미지를 묶은 [results/scans/scans_success.pdf](../results/scans/scans_success.pdf).
 
-![단계별 처리 예시 (07)](../output/cv19_07_steps.jpg)
+![단계별 처리 예시 (07)](../results/scans/cv19_07_steps.jpg)
 
 ### 6.2 실패 원인 분석
 
@@ -396,7 +395,7 @@ Canny 는 그래디언트 크기 $M$ 을 **절대값 임계값**(low=50, high=15
 
 #### 실패 1 — 13: 강한 대각선 그림자 (그림자)
 
-![13](../figures/failure_cv19_13.jpg)
+![13](../results/figures/failure_cv19_13.jpg)
 
 | 시도 | 결과 |
 |---|---|
@@ -414,7 +413,7 @@ Canny 는 그래디언트 크기 $M$ 을 **절대값 임계값**(low=50, high=15
 
 #### 실패 2 — 18: 블라인드 줄무늬 그림자 (그림자)
 
-![18](../figures/failure_cv19_18.jpg)
+![18](../results/figures/failure_cv19_18.jpg)
 
 | 시도 | 결과 |
 |---|---|
@@ -471,7 +470,7 @@ Level 0 파이프라인의 네 파라미터 블러 $k \in \{1,3,5,7,9,11,15\}$, 
 
 $$S(\theta)=\frac{1}{N}\sum_i s_i(\theta),\quad S_{single}=\max_\theta S(\theta),\quad S_{oracle}=\frac{1}{N}\sum_i\max_\theta s_i(\theta),\quad \Delta=S_{oracle}-S_{single}$$
 
-![성공 행렬](../figures/param_heatmap.png)
+![성공 행렬](../results/figures/param_heatmap.png)
 
 | 지표 | 값 |
 |---|---|
@@ -491,7 +490,7 @@ $$S(\theta)=\frac{1}{N}\sum_i s_i(\theta),\quad S_{single}=\max_\theta S(\theta)
 
 각 이미지에서 꼭짓점 오차가 가장 작은 조합 $\theta^*$ 를 다른 이미지에 그대로 적용했다.
 
-![교차 적용](../figures/param_cross.png)
+![교차 적용](../results/figures/param_cross.png)
 
 대각선 밖 30쌍 중 **9쌍(30%)이 실패**했다.
 
@@ -507,7 +506,7 @@ EDA 와 연결하면, 경계 그래디언트 $M$ 이 이미지마다 다르기 �
 
 Level 1 의 품질 게이트 하나만 0.45~0.95 로 바꿔 봤다 (후보는 한 번만 만들고 판정만 다시 함).
 
-![게이트](../figures/param_gate.png)
+![게이트](../results/figures/param_gate.png)
 
 - 06 은 게이트가 **0.60 이상**이어야 한다 (낮으면 Level 0 의 키보드 사각형이 게이트를 통과해 바로 멈춘다).
 - 07 은 게이트가 **0.75 이하**여야 한다 (대리석 위 흰 영수증이라 정답 사각형의 색 대비가 0.80 에 그친다).
@@ -546,7 +545,7 @@ Level 1 의 품질 게이트 하나만 0.45~0.95 로 바꿔 봤다 (후보는 �
 
 Level 1 의 폴백 규칙을 하나씩 켜면서 20장을 다시 돌렸다 ([results/ablation.csv](../results/ablation.csv)).
 
-![규칙 누적](../figures/ablation.png)
+![규칙 누적](../results/figures/ablation.png)
 
 | 단계 | 추가한 규칙 | 성공 | 새로 풀린 이미지 | 새 파라미터 | 누적 |
 |---|---|---|---|---|---|
@@ -637,11 +636,11 @@ $$y_i = t_{j(i)} + \sum_{p=1}^{P}\sum_{q=0}^{Q} c_{pq}\,\hat x_i^{\,p}\,\hat y_i
 - **가로 잔차(양방향 곡률의 세로줄 휨)는 어느 방식도 줄이지 못한다.** 세로 표 테두리와 긴 세로 획으로 가로 변위 곡면도 맞춰 봤지만 보통 문서의 세로 구조는 표 칸 높이(150px 안팎)로 짧아 페이지 전체의 휨을 잡지 못했고, 측정된 이득이 없어 뺐다. 이 합성 곡률은 가로 변위가 페이지 좌우 끝에서 0 이라 가장자리로도 알 수 없다. 실제 종이처럼 가장자리도 함께 휘는 경우에는 4차의 좌우 경계 곡선이 가로 잔차를 약 20% 줄였다 (13.3절).
 - 곡률이 없는 원본(0%)에 강제로 적용하면 0.1~0.9 px 의 오차가 생긴다. 그래서 파이프라인은 처짐이 2 를 넘을 때만 켜고, 처짐이 줄어들 때만 채택한다.
 
-![합성 곡률: 원본, 1차 방식, 2차 곡면](../figures/dewarp_synthetic.jpg)
+![합성 곡률: 원본, 1차 방식, 2차 곡면](../results/figures/dewarp_synthetic.jpg)
 
 **실제 구겨짐**: 02 는 2차까지 텍스트 라인이 4개 미만이라 켜지지 않았다 (Level 1 이 종이 일부만 잡음). 4차에서는 종이 전체를 잡고 경계 곡선 보정 + 곡면으로 처짐 2.11 → 0.73 이 됐다 (13.3절, 정답 꼭짓점이 정의되지 않아 성공 집계에는 들어가지 않는다). 04 는 처짐 0.95 → 0.22 로 줄었지만 주름 그림자와 접힌 면의 원근은 그대로다 (Level 3: 기록과 분석). **표준 20장 중 03** 은 종이가 살짝 휘어 Level 1 처짐이 2.85 였는데, Level 2 가 0.70 으로 펴서 성공 판정을 받았다 (6.1절).
 
-![실제 구겨짐](../figures/dewarp_crumpled.jpg)
+![실제 구겨짐](../results/figures/dewarp_crumpled.jpg)
 
 실제로 휜 책·전단지 사진(page_dewarp 예제, DocUNet 벤치마크 130장)에서 해 본 결과는 10.2절에 있다.
 
@@ -662,7 +661,7 @@ OpenCV 없이 NumPy 로 가우시안 블러를 다섯 가지 방식으로 구현
 | 분리형 1D × 2 ($G(x,y)=g(x)g(y)$, 2k 번) | 0.23 ms | 16배 |
 | OpenCV | 0.015 ms | 1 |
 
-![컨볼루션 속도](../figures/bonus_convolution.png)
+![컨볼루션 속도](../results/figures/bonus_convolution.png)
 
 - for 문 버전은 Python 인터프리터가 픽셀마다 돌아서 느리다. 벡터화는 같은 곱셈·덧셈을 C 로 된 배열 연산에 넘겨 **150배** 빨라졌다.
 - 커널이 커질수록 2D 벡터화(k² 번)와 분리형(2k 번)의 차이가 커진다 (256×256, k=15: 17.7 ms vs 2.2 ms).
@@ -687,7 +686,7 @@ OpenCV 없이 NumPy 로 가우시안 블러를 다섯 가지 방식으로 구현
 
 ### 보너스 3. PDF 내보내기 (`docscan/pdf_export.py`)
 
-보너스 3 에 한해 Pillow 를 썼다. 앱에서 `--pdf` 또는 GUI 에서 `p` 키로 저장한다. 성공한 9장을 한 파일로 묶은 결과는 [output/scans_success.pdf](../output/scans_success.pdf).
+보너스 3 에 한해 Pillow 를 썼다. 앱에서 `--pdf` 또는 GUI 에서 `p` 키로 저장한다. 성공한 9장을 한 파일로 묶은 결과는 [results/scans/scans_success.pdf](../results/scans/scans_success.pdf).
 
 ---
 
@@ -696,7 +695,7 @@ OpenCV 없이 NumPy 로 가우시안 블러를 다섯 가지 방식으로 구현
 | 미션 요구사항 | 구현 위치 | 확인 |
 |---|---|---|
 | 이미지 경로를 입력하면 즉시 동작 | `scanner.py` | 인자 또는 입력 프롬프트 |
-| 단계별 윈도우 (원본 → 전처리 → 엣지 → 윤곽선 → 변환 결과) | `scanner.py`, `docscan/visualize.py` | 창 5개, `output/*_steps.jpg` |
+| 단계별 윈도우 (원본 → 전처리 → 엣지 → 윤곽선 → 변환 결과) | `scanner.py`, `docscan/visualize.py` | 창 5개, `results/scans/*_steps.jpg` |
 | 트랙바로 블러, 엣지 임계값 실시간 조절 | `scanner.run_gui` | Blur Kernel, Canny Low/High (+Level) |
 | 복잡한 배경 위 영수증, A4, 명함 자동 검출 | `docscan/detect.py`, `pipeline.py` | 06 영수증, 14 명함, 05/11/19 A4 |
 | 비스듬한 문서를 직사각형으로 | `geometry.warp` | getPerspectiveTransform + warpPerspective |
@@ -732,7 +731,7 @@ OpenCV 없이 NumPy 로 가우시안 블러를 다섯 가지 방식으로 구현
 
 ### 10.1 원근 예제: 처음 보는 26장에서 25장 성공
 
-원근 예제 32장 중 6장은 뺐다: 이미 평평한 스캔본 1장, 앱 스크린샷 2장, 액자 속 그림 3장 (문서가 아니고, 액자·매트·그림 중 무엇이 정답 경계인지 모호). 남은 26장은 4.2절과 같은 방식으로 정답을 만들었다 ([data/extra_gt_corners.json](../data/extra_gt_corners.json), 검수 이미지 [figures/gt_check_extra/](../figures/gt_check_extra/)).
+원근 예제 32장 중 6장은 뺐다: 이미 평평한 스캔본 1장, 앱 스크린샷 2장, 액자 속 그림 3장 (문서가 아니고, 액자·매트·그림 중 무엇이 정답 경계인지 모호). 남은 26장은 4.2절과 같은 방식으로 정답을 만들었다 ([data/extra_gt_corners.json](../data/extra_gt_corners.json), 검수 이미지 [results/figures/gt_check_extra/](../results/figures/gt_check_extra/)).
 
 | | Level 0 | Level 1 |
 |---|---|---|
@@ -740,7 +739,7 @@ OpenCV 없이 NumPy 로 가우시안 블러를 다섯 가지 방식으로 구현
 | 표준 20장의 "단순 배경 + 정면" | 4/5 | 5/5 |
 | 표준 20장 전체 | 4/20 (20%) | 9/20 (45%), 18 교정 정답 10/20 |
 
-![원근 예제 26장 (초록 = 정답, 빨강 = Level 1)](../figures/extra_gallery_persp.jpg)
+![원근 예제 26장 (초록 = 정답, 빨강 = Level 1)](../results/figures/extra_gallery_persp.jpg)
 
 - Level 1 이 늘린 6장(p06, p22, p24~p27)은 모두 Hough 나 LSD 직선 후보에서 풀렸다. 손글씨가 빽빽한 노트(p22~p25)에서는 글씨가 엣지 맵에서 종이 경계와 붙어 Level 0 의 윤곽이 닫히지 않았다. 표준 20장에서 07 하나를 풀려고 넣은 LSD 규칙이 여기서는 7장을 풀었다. 6.4절에서 "이 20장에만 맞춘 규칙"이라고 걱정했던 규칙이 일반화된 사례다.
 - 1차 실패 2장 중 **p16 은 2차에서 풀렸다**: 종이가 노트북 위에 놓여 있어 1차는 종이와 노트북 테두리를 섞은 사각형을 골랐다 (e = 0.052, 6.2절 03번과 같은 '더 큰 배경 사각형' 실패). 2차의 GrabCut 영역 단계가 종이 영역과 맞지 않는 이 사각형을 밀어냈다. 표준 20장의 03 을 보고 만든 단계가 처음 보는 사진에서도 같은 실패를 고쳤다.
@@ -777,9 +776,9 @@ Level 1 은 145장 모두에서 사각형을 하나 내놓았다. 하지만 그 
 
 이전 기록: 3차 코드는 8장 (d06, d07, d10, d13 추가), 2차 코드도 8장, 1차 코드는 4장이었다.
 
-![DocUNet 검출 판정과 dewarp 전후](../figures/extra_dewarp_bow.png)
+![DocUNet 검출 판정과 dewarp 전후](../results/figures/extra_dewarp_bow.png)
 
-![곡률 예제: 입력 + Level 1 사각형, Level 1, Level 2, 논문 레포의 학습 기반 결과물](../figures/extra_dewarp_examples.jpg)
+![곡률 예제: 입력 + Level 1 사각형, Level 1, Level 2, 논문 레포의 학습 기반 결과물](../results/figures/extra_dewarp_examples.jpg)
 
 - **휜 문서에서는 "직선 네 변" 가정이 먼저 깨진다.** (아래는 1차 코드 관찰. 2차에서 d07, d10, d13 은 풀렸고 d01, d02, d04, d08, d09, d11, d15 는 여전히 일부만 잡는다.) 펼친 책(d01, d02)에서는 Level 1 이 페이지 가운데의 곧은 띠만 잡았다. 접힌 전단지(d09, d10, d13)에서는 접힌 선이 가장 긴 직선이라 한 면만 잡았다. 영수증(d07)과 손에 든 논문(d15)에서는 엉뚱한 사각형을 잡았다. DocUNet 130장 중 72장(55%)이 이렇게 일부나 엉뚱한 영역이었다. 휜 가장자리는 Hough 와 LSD 가 보기에 짧은 직선 조각의 모음이라, 그중 가장 길고 곧은 조각(접힌 선, 단 사이 여백, 책상 모서리)이 이긴다.
 - **페이지 전체를 잡은 경우에는 dewarp 가 처짐을 줄였다.** 58장 중 43장은 Level 1 만으로도 처짐이 2 이하였다 (DocUNet 사진은 대부분 위에서 내려다보고 찍었다). 처짐이 2 를 넘은 15장 중 14장에서 Level 2 가 채택됐다.
@@ -882,9 +881,9 @@ Level 1 은 145장 모두에서 사각형을 하나 내놓았다. 하지만 그 
   - 14: 명함의 꼭짓점을 13~20px 비켜 찍었다.
   - 반대로 04 의 위 변은 정답이 맞고 검출이 천 위에 있었다 (그 변은 정답을 유지).
 - 1차 정답은 반자동 직선 피팅으로 만들었는데, 2차 검수 때 "다른 이미지는 5~10px 차이"라고 쓴 것은 틀렸다. 그때는 정답 변 근처의 밝기 경계로만 점검해서, 정답이 경계 옆의 다른 경계(그림자 끝, 배경 무늬)에 붙은 경우를 걸러내지 못했다.
-- 교정 방법: 틀린 변만 원본 해상도 피팅 직선으로 바꾸고 나머지는 공식 정답 그대로 둔 뒤 교점을 다시 계산했다. 바뀐 7장 모두 꼭짓점 4곳과 변 중앙 4곳을 확대해 눈으로 확인했다 ([figures/gt_check_v3.jpg](../figures/gt_check_v3.jpg), 초록 = 공식, 자홍 = 교정). 공식 정답 파일은 바꾸지 않았다.
+- 교정 방법: 틀린 변만 원본 해상도 피팅 직선으로 바꾸고 나머지는 공식 정답 그대로 둔 뒤 교점을 다시 계산했다. 바뀐 7장 모두 꼭짓점 4곳과 변 중앙 4곳을 확대해 눈으로 확인했다 ([results/figures/gt_check_v3.jpg](../results/figures/gt_check_v3.jpg), 초록 = 공식, 자홍 = 교정). 공식 정답 파일은 바꾸지 않았다.
 
-![교정 정답 검수: 7장 x (꼭짓점 4 + 변 중앙 4)](../figures/gt_check_v3.jpg)
+![교정 정답 검수: 7장 x (꼭짓점 4 + 변 중앙 4)](../results/figures/gt_check_v3.jpg)
 
 | | 공식 정답 | 교정 정답 |
 |---|---|---|
@@ -909,7 +908,7 @@ Level 1 은 145장 모두에서 사각형을 하나 내놓았다. 하지만 그 
 
 외곽이 사각형이 아니면(지그재그로 접힌 전단지) 볼록 껍질을 4점으로 줄이고, 직선이 아닌 가장자리는 13.3절의 경계 곡선 보정이 편다.
 
-![종이 전체로 넓히기: 3차 결과(빨강), 4차(초록), Level 2 출력](../figures/expand_examples.jpg)
+![종이 전체로 넓히기: 3차 결과(빨강), 4차(초록), Level 2 출력](../results/figures/expand_examples.jpg)
 
 - 곡률 예제에서 d04 (표 → 페이지 전체), d08·d09 (접힌 면 하나 → 전단지 전체), d11 (한쪽 페이지 → 펼친 소책자 전체) 이 풀렸다.
 - 표준 20장과 처음 보는 원근 예제 26장에서는 한 번도 잘못 발동하지 않았다 (20장은 0회, 26장은 4번 조건을 넣은 뒤 0회).
@@ -944,9 +943,9 @@ $$x_{src}(u,v) = u + (1-\tfrac{u}{W})\,\delta_{left}(v) + \tfrac{u}{W}\,\delta_{
 - 위아래 경계까지 쓰면 세로는 조금 낫지만 전체 위치 오차(중앙값을 빼지 않은 값)가 커졌다 (7.28 → 7.92). 세로 변위는 텍스트 라인이 더 정확히 재므로, **좌우 경계는 항상, 위아래 경계는 텍스트 라인이 4개 미만일 때만** 쓴다.
 - 접힘선의 꺾임 자체는 남는다 (crumple 세로 0.77 → 0.83 은 같은 수준). 가장자리에 드러나지 않는 안쪽 주름은 경계로 알 수 없다. 주름 하나하나를 펴려면 면 단위 3D 복원이나 학습 기반 좌표 맵이 필요하다.
 
-![실제 사진: 입력, Level 1 (원근 변환), Level 2 (경계 곡선 + 곡면)](../figures/boundary_real.jpg)
+![실제 사진: 입력, Level 1 (원근 변환), Level 2 (경계 곡선 + 곡면)](../results/figures/boundary_real.jpg)
 
-![합성 휨·구김: 입력(빨강 = 정답 사각형), 원근 변환, 곡면, 경계 + 곡면](../figures/boundary_synthetic.jpg)
+![합성 휨·구김: 입력(빨강 = 정답 사각형), 원근 변환, 곡면, 경계 + 곡면](../results/figures/boundary_synthetic.jpg)
 
 - 실제 구겨진 02 는 Level 1 처짐 2.11 → Level 2 0.73. d12 의 휜 오른쪽 가장자리, d01 의 휜 아래쪽 가장자리가 펴졌다.
 - 곡률 예제 12장(페이지 전체)의 처짐 중앙값은 Level 1 1.29 → Level 2 0.80 이다.
@@ -992,7 +991,7 @@ $$x_{src}(u,v) = u + (1-\tfrac{u}{W})\,\delta_{left}(v) + \tfrac{u}{W}\,\delta_{
 
 4차의 전역 띠 ΔE 대신 **점 단위 ΔE** 를 쓴다. 경계의 일부만 색 경계인 경우(한쪽 변이 옆 물체에 붙음)를 드러내기 위해서다. 넓힌 띠의 종이 색 비율은 표와 액자를 가르는 규칙이다. 표 바깥은 같은 종이 색이고, 액자 틀은 나무색이나 검은색이다 (표 바깥 d04: 37%, 펼친 소책자 d11: 99%).
 
-![가설 선택: 왼쪽이 결과(초록 = 고른 사각형, 빨강 = 바꾼 사각형), 오른쪽 3개가 가설과 판정](../figures/shape_hyps.jpg)
+![가설 선택: 왼쪽이 결과(초록 = 고른 사각형, 빨강 = 바꾼 사각형), 오른쪽 3개가 가설과 판정](../results/figures/shape_hyps.jpg)
 
 67장(표준 20, 원근 32, 곡률 15)에서 고른 가설은 quad 37장, bg 14장, color 13장이다 (3장은 남은 가설 없음: 문서가 화면 전체). 기각 사유는 bg 17번(덮지 못함 9, 넓힌 부분이 종이 아님 4, 색 경계 아님 4), color 18번(덮지 못함 9, 배경까지 먹음 7, 샘 1, 종이 아님 1)이다.
 
@@ -1014,7 +1013,7 @@ $$x_{src}(u,v) = u + (1-\tfrac{u}{W})\,\delta_{left}(v) + \tfrac{u}{W}\,\delta_{
 
 직선은 외곽선을 1% 다각형으로 나눈 구간마다 총최소제곱으로 맞추고 (양끝 10% 는 모서리 둥글림이라 뺌), 같은 직선 위 구간은 합친다. 후보 직선(최대 7개 + 닿은 화면 테두리) 중 4개 조합을 모두 만들어 마스크와 IoU 가 가장 큰 볼록 사각형을 고른다. 같은 IoU 면 화면 테두리보다 실제 외곽선 직선을 쓴 쪽을 고른다.
 
-![외곽 유형: 꼭짓점 파랑 = 화면 테두리 위, 초록 = 화면 안 볼록, 빨강 = 화면 안 오목. 초록 선 = 원래 사각형, 빨간 선 = 바꾼 사각형](../figures/shape_types.jpg)
+![외곽 유형: 꼭짓점 파랑 = 화면 테두리 위, 초록 = 화면 안 볼록, 빨강 = 화면 안 오목. 초록 선 = 원래 사각형, 빨간 선 = 바꾼 사각형](../results/figures/shape_types.jpg)
 
 - 표준 20장 중 꼭짓점이 화면 밖인 7장(01, 02, 03, 09, 10, 13, 16, `data/conditions.csv`) 중 5장이 clipped 로 판정됐다. 남는 꼭짓점이 전부 화면 테두리 위에 있었다. 나머지 둘은 02 가 구김 때문에 화면 안에 홈이 생겨 concave, 10 은 외곽선 절반 이상이 화면 테두리라 fills_frame 이다. 반대로 04 는 꼭짓점이 모두 화면 안인데 구겨진 모서리 마스크가 테두리에 닿아 clipped 로 잘못 판정됐다 (사각형은 바뀌지 않음).
 - 접힌 전단지 d08·d09 와 표 안쪽에서 시작한 d04 는 concave 로 판정됐다.
@@ -1071,7 +1070,7 @@ concave 외곽선의 깊은 홈마다 **홈 안쪽 색**을 잰다 (`shape.class
 
 가림이면 사람이 가려진 변을 "보이는 변의 연장선"으로 상상하듯(심리학의 amodal completion, good continuation), 홈을 볼록 껍질로 메우고 보이는 변의 직선을 연장해 꼭짓점을 만든다. 곡률 d15(양손으로 든 논문)는 4차까지 손 위쪽만 잡았다. 6차에서는 bg 가설이 손을 occluder 로 판정하고 손 밑까지 페이지 전체를 잡는다. 진단서 cv19_10 의 펜도 occluder 로 판정된다. 합성 테스트로 고정했다 (`tests/test_core.py::test_notch_occluder_vs_shape`).
 
-![가림 판정: 빨간 점 = occluder 홈, 파란 점 = shape 홈. 오른쪽은 Level 2 결과](../figures/occlusion_examples.jpg)
+![가림 판정: 빨간 점 = occluder 홈, 파란 점 = shape 홈. 오른쪽은 Level 2 결과](../results/figures/occlusion_examples.jpg)
 
 마스크가 배경으로 샌 사진(원근 p21, p24)에서는 홈 판정이 흔들린다. 그래서 홈 판정은 사유 기록용으로만 쓰고, 사각형을 바꾸는 조건에는 넣지 않았다.
 
@@ -1167,11 +1166,11 @@ concave 외곽선의 깊은 홈마다 **홈 안쪽 색**을 잰다 (`shape.class
 - 후처리 시간은 1400×1000 에서 0.35초 남짓이다 (보강 전 0.3초). 실제 사진(긴 변 1500~2000px)은 이미지당 0.2~0.4초가 더 든다.
 - 기존 방식은 어느 열화에서든 정밀도가 0.50~0.61 로 낮다. 적응형 이진화가 빨간 상자와 회색 블록의 속을 비우고 테두리만 남기고, 종이의 무늬·노이즈를 글자로 만들기 때문이다 (그림 참고). 7차의 정밀도는 0.72~0.85, 재현율은 0.91~1.0 이다.
 
-![합성 실험: 열화별 입력 | 기존 이진화 | 7차 후처리](../figures/enhance_synthetic.jpg)
+![합성 실험: 열화별 입력 | 기존 이진화 | 7차 후처리](../results/figures/enhance_synthetic.jpg)
 
 ### 16.3 실제 사진
 
-![실제 사진: 펴진 결과 | 기존 이진화 | 7차 후처리 컬러 | 7차 이진화](../figures/enhance_examples.jpg)
+![실제 사진: 펴진 결과 | 기존 이진화 | 7차 후처리 컬러 | 7차 이진화](../results/figures/enhance_examples.jpg)
 
 - **13 (강한 대각선 그림자)**, **18 (블라인드 줄무늬 그림자)**: 그림자가 사라지고 표와 글자가 남는다. 13 의 왼쪽·아래에 남아 있던 책상과 종이 가장자리 그늘선도 지워졌다.
 - **DocUNet 25_1 (말린 잡지 + 화강암 바닥)**: 기존 이진화는 화강암 무늬를 글자처럼 남겼다. 종이 마스크 밖이라 모두 지워진다.
@@ -1208,8 +1207,8 @@ Retinex 의 생각대로 조명 추정의 log 밝기 기울기 중 **면의 경�
 
 실제 사진 20장에서 보강 전후 (펴진 결과 | 기존 이진화 | 보강 후 clean):
 
-![20장 전후 비교 1](../figures/enhance_gallery20_1.jpg)
-![20장 전후 비교 2](../figures/enhance_gallery20_2.jpg)
+![20장 전후 비교 1](../results/figures/enhance_gallery20_1.jpg)
+![20장 전후 비교 2](../results/figures/enhance_gallery20_2.jpg)
 
 - **살아난 것**: 05 의 하늘색 머리줄 4개, 09 의 회색 머리줄 3개 (대각선 그림자가 가로지르는데도), 18 의 회색 머리줄과 연두 칸, 11 의 회색 'Total'·'A4' 칸, 합성 문서의 회색 블록·빨간 상자 (빨간 상자는 예전처럼 채도가 과장되지 않는다).
 - **같이 시도했다가 뺀 것**: (1) 면 둘레 끝을 짧은 경계로 이어 붙이기: 그림자 경계 조각이 붙어 01 에 얼룩. (2) 면 둘레 규칙을 '화면 테두리에 닿은 면은 버림'으로 하기: 05·11 의 머리줄이 사라짐. (채택한 것: 첫 적분으로 인정된 면의 경계만 남겨 **한 번 더 적분**한다. 면으로 인정되지 않은 경계 조각이 조명을 끊어 생기던 얼룩이 줄었다.) (3) 면이 직사각형을 60% 이상 채워야 한다는 규칙: L 자로 이어진 머리줄+칸을 버림. (4) 종이 마스크에 더해 색으로도 가장자리 배경을 지우기 (14 의 파란 판, 18 의 집게용): 14 는 그대로이고 13·18 의 그늘진 가장자리 글자를 지움.
@@ -1301,7 +1300,7 @@ enhance 가 이미 만든 중간 결과(조명 S, 반사율 r, 배경 마스크,
 | 노이즈 | 점 노이즈 크기 × 1.5 | 0.907 → 0.907 | 채택 (해가 없어 남김. 점 노이즈는 이미 히스테리시스가 지운다) |
 | 그 밖 | 바꾸지 않음 | 깨끗함·그림자·구김·배경 모두 그대로 | |
 
-![유형 진단과 결과: 펴진 결과 | clean, 위에 진단된 유형](../figures/enhance_types.jpg)
+![유형 진단과 결과: 펴진 결과 | clean, 위에 진단된 유형](../results/figures/enhance_types.jpg)
 
 ### 17.3 규칙별 검출 기법과 근거 이론 (전체 파이프라인)
 
@@ -1388,7 +1387,7 @@ enhance 가 이미 만든 중간 결과(조명 S, 반사율 r, 배경 마스크,
 
 세로 이음매로 먼저 나누고, 각 세로 띠 안에서 가로 이음매를 찾는다 (패널마다 가로 이음매 높이가 506/517 로 다르다). 패널은 영상의 15% (MIN_PANEL) 보다 좁으면 만들지 않는다. `scanner.py --no-gui` 는 패널이 2개 이상이면 `collage: N panels` 를 출력하고 패널마다 `*_p1 ~ *_pN` 으로 저장한다 (`--no-split` 으로 끔).
 
-![콜라주 분할: 분홍 = 패널, 빨강 = 검출 사각형, 주황 = 게이트 실패](../figures/collage_panels.jpg)
+![콜라주 분할: 분홍 = 패널, 빨강 = 검출 사각형, 주황 = 게이트 실패](../results/figures/collage_panels.jpg)
 
 결과: 8 패널 중 **6개가 게이트를 통과**했다 (영수증 = 4번, GrabCut). 7번 (블라인드 그림자가 위 절반을 덮은 보고서)과 8번 (종이 아래가 화면 밖으로 나간 출석부)은 단일 사진의 13·18·03 과 같은 이유로 실패한다. 표준 20장 판정(6.1)은 바꾸지 않았다. 20 의 정답 꼭짓점이 콜라주 전체에 하나로 정의돼 있어 패널별 결과를 채점할 수 없기 때문이다. 다른 19장과 DocUNet·page_dewarp 145장에서는 이음매가 하나도 검출되지 않았다 (오검출 0).
 
@@ -1427,9 +1426,9 @@ enhance 가 이미 만든 중간 결과(조명 S, 반사율 r, 배경 마스크,
 - 검은 섬은 잡지 사진·제품 사진(17, 34, 39)을 살린다. 섬 안은 조명만 둘레에서 채우고 이진화 문턱은 그대로라서, 사진의 밝은 부분은 여전히 하얗게 날아간다 (12_1 의 단체 사진).
 - 흐린 글씨 점검의 문턱을 3% → 1.5% 로 낮추면 56_1·59_2 의 글자가 확실히 더 살아나지만, 합성 실험의 F1 이 조금 내려간다 (그림자 0.867 → 0.841, 구김 0.917 → 0.886, 모두 0.844 → 0.821). 합성 열화는 약한 선을 일부러 그어 완화 단계가 그 일부를 글자로 살리기 때문이다. 실제 사진의 흐린 인쇄가 더 흔하다고 보고 1.5% 를 택했다 (트레이드오프).
 
-![page_dewarp 15장: 펴진 결과 | 후처리](../figures/enhance_extra_dewarp.jpg)
+![page_dewarp 15장: 펴진 결과 | 후처리](../results/figures/enhance_extra_dewarp.jpg)
 
-![DocUNet 중 새 규칙이 발동하고 페이지 전체를 잡은 예](../figures/enhance_extra_docunet_rules.jpg)
+![DocUNet 중 새 규칙이 발동하고 페이지 전체를 잡은 예](../results/figures/enhance_extra_docunet_rules.jpg)
 
 ### 18.4 시도했지만 뺀 것
 
@@ -1508,7 +1507,7 @@ $$e_{\text{flat}} = \operatorname{mean}_j \operatorname{median}_i |y_{ij} - \ope
 
 (DocUNet 에서는 평가 도중 뺀 안전장치가 5장을 버렸다. 그중 페이지 전체를 잡은 것은 48_1 하나라서 위 표에 더했다.)
 
-![펴기 채택 기준 비교: 펴기 없음 | 9차 기준 | 10차 기준. 빨간 선 = 결과에서 다시 찾은 텍스트 라인](../figures/dewarp_v10.jpg)
+![펴기 채택 기준 비교: 펴기 없음 | 9차 기준 | 10차 기준. 빨간 선 = 결과에서 다시 찾은 텍스트 라인](../results/figures/dewarp_v10.jpg)
 
 - 22_1 (3단 편집, 물결): 9차 기준에서는 처짐 0.63 이라 켜지지 않았다. 교차검증 이득은 5.08 → 0.79 px 이고, 펴고 나면 단마다 줄이 곧다.
 - 12_1, 34_1 (잡지, 접힘): 사진 옆 단의 줄이 곧아진다.
@@ -1545,7 +1544,7 @@ $$e_{\text{flat}} = \operatorname{mean}_j \operatorname{median}_i |y_{ij} - \ope
 
 ### 20.2 PC 검증 결과 (표준 20장)
 
-**꼭짓점** (`output/android/parity_*.csv`, Python 은 같은 설정 = Level 1 + 정밀화, 외곽 유형 판정 제외)
+**꼭짓점** (`results/android/parity_*.csv`, Python 은 같은 설정 = Level 1 + 정밀화, 외곽 유형 판정 제외)
 
 | 비교 | 같은 단계·같은 사각형 | 꼭짓점 차이 |
 |---|---|---|
@@ -1554,7 +1553,7 @@ $$e_{\text{flat}} = \operatorname{mean}_j \operatorname{median}_i |y_{ij} - \ope
 
 10 과 20 의 차이는 포팅 오류가 아니라 **OpenCV 버전에 따른 GrabCut 차이**다. 20 에서 같은 입력·같은 시작 사각형으로 GrabCut 마스크를 비교하면 Python 4.9 와 Kotlin 4.9 는 IoU 1.0 으로 같고, Python 5.1 과 4.9 는 IoU 0.55 다. 두 장 모두 정답 꼭짓점을 정의할 수 없는 사진이라(4.3절) 성공 수는 그대로다: 공식 정답 10/20, 교정 정답 16/20 (Python 5.1, Python 4.9, Kotlin 모두 같음).
 
-**후처리** (`output/android/parity_enhance.csv`): Kotlin 이 만든 펴진 영상과 종이 마스크를 Python `enhance` 에 같은 설정(칠해진 면·진단·검은 섬 끔)으로 넣으면 20/20장에서 결과 크기, 컬러(픽셀 차이 0), 이진 스캔본(100% 일치)이 같다.
+**후처리** (`results/android/parity_enhance.csv`): Kotlin 이 만든 펴진 영상과 종이 마스크를 Python `enhance` 에 같은 설정(칠해진 면·진단·검은 섬 끔)으로 넣으면 20/20장에서 결과 크기, 컬러(픽셀 차이 0), 이진 스캔본(100% 일치)이 같다.
 
 **시간** (PC JVM, 4코어, 긴 변 1000 검출): 검출 중앙값 1.25 s (최대 4.6 s, GrabCut 3회), 정밀화 17 ms, 원근 변환 6 ms, 후처리 0.16 s. 같은 설정 Python 의 검출 + 정밀화는 1.48 s. 휴대폰에서는 더 느릴 것이고 아직 재지 않았다.
 
@@ -1711,7 +1710,7 @@ OpenCV 5 호출(KLT, findEssentialMat, solvePnP, remap, GrabCut, 이진화 …)�
 
 위/아래 28개 변 전체: 중앙값 17.9 → **10.4**, 평균 21.5 → **13.8** (`results/outline_final_dewarp_{padonly,v11c}.csv`). 외곽선을 넣으면 좌/우 외곽도 대체로 곧아진다 (곡면이 여백까지 바르게 정해지므로).
 
-![글자 줄만 vs 외곽선 추가](../figures/outline_follow_v11.jpg)
+![글자 줄만 vs 외곽선 추가](../results/figures/outline_follow_v11.jpg)
 
 회귀 확인: 표준 20장 검출 성공 10/20 그대로, 합성 곡률(`dewarp_eval`)·합성 휨/구김(`boundary_eval`) 결과 변화 없음, 테스트 34개 통과. 표준 20장의 '처짐(bow) 후' 값은 일부 커졌지만 (cv19_10 0.37 → 1.5) 눈으로는 표 줄이 더 곧다: 펴면 기울었던 줄이 새로 잡혀 전후 줄 집합이 달라 이 값은 비교 지표가 아니다 (19절). cv19_10 의 펜이 휜 원인은 21.5 에서 바로잡았다 (가짜 줄).
 
@@ -1759,7 +1758,7 @@ page_dewarp (Matt Zucker, 2016, [글](https://mzucker.github.io/2016/08/15/page-
 
 page_dewarp 15장에서 3차 곡면이 들어간 것은 d05 (책 안쪽) 하나다 (d08 은 펴기 자체가 채택되지 않음). d05 에서 책등 쪽 왼쪽 단의 눌린 글자가 제 폭으로 펴진다 (아래 그림 아래). 나머지는 3차 곡면이 맞지 않아 (접힌 전단지, 구김, 다단 편집) 2D 곡면을 쓴다. 21.5 와 21.6 을 합친 15장 외곽 측정은 중앙값 10.4 (21.3) → **9.9**, 평균 13.8 → **13.6**, 펴기 채택 12 → 13장이다 (d14 는 가짜 줄 4개를 버리자 채택되어 아래 외곽 8.6 → 2.6, `results/outline_final_dewarp_v11e.csv`). d05 왼쪽 외곽(책등 쪽)은 2.2 → 11.6 으로 나빠졌다: 왼쪽 단을 넓히면서 책등 쪽 여백이 함께 늘어났다.
 
-![흐름 이탈 줄 제거 (cv19_10) + 3차 곡면 (d05)](../figures/flow_cubic_v11.jpg)
+![흐름 이탈 줄 제거 (cv19_10) + 3차 곡면 (d05)](../results/figures/flow_cubic_v11.jpg)
 
 회귀 확인: 표준 20장 검출 10/20 그대로 (cv19_02 는 3차+2D 가 골라졌지만 실패 판정은 검출 단계라 같다), 합성 곡률(`dewarp_eval`)·합성 휨/구김(`boundary_eval`)의 합성 행은 그대로이고 실제 구김 cv19_02 의 처짐만 0.52 → 0.59, 테스트 35개 통과 (3차 곡면 항등·휨 복원 테스트 추가).
 
@@ -1816,7 +1815,7 @@ page_dewarp 15장에서 3차 곡면이 들어간 것은 d05 (책 안쪽) 하나�
 - 기선 1% 에서는 12/16 이 시차 관문에서 걸러져 Level 2 로 돌아갔다. 손을 옆으로 조금(거리 30 cm 에서 1 cm 남짓) 옮겨야 한다. 제자리 회전은 시차를 만들지 않는다.
 - 시간: L3 중앙값 2.2 s (PC, 900×1200, 5 프레임). Level 2 글줄 펴기는 3.6 s.
 
-![Level 3 합성 평가: 왼쪽부터 기준 프레임, L1, L2, L3 (볼록·책·말림)](../figures/multiview_eval.jpg)
+![Level 3 합성 평가: 왼쪽부터 기준 프레임, L1, L2, L3 (볼록·책·말림)](../results/figures/multiview_eval.jpg)
 
 **쓰는 곳.**
 - `webcam.py`: 미리보기 동안 최근 9 프레임을 링 버퍼에 들고 있다가, `s` 를 누르면 4 장을 더 받아 누른 순간의 프레임을 기준으로 Level 4 를 돌린다 (`--save-level 1|2|3|4`, `--window`). 프레임은 `frames_<시각>/` 에도 저장된다.
@@ -1967,9 +1966,9 @@ page_dewarp 15장에서 3차 곡면이 들어간 것은 d05 (책 안쪽) 하나�
 
 종전에는 게이트를 넘은 후보가 없으면 점수 1위를 그대로 돌렸다. 게이트를 넘지 못하는 장(실사진 문서 대부분)에서 점수 1위는 표 셀·액자·가방처럼 **경계는 또렷하지만 종이가 아닌 사각형** 인 경우가 많았다. 사각형 안이 종이 색인 비율(`paper_fill`)이 0.5 미만이면 점수를 절반으로 깎아 다시 줄세우니 DocUNet 이 0.309 → 0.428 로 올랐고 실사진은 그대로다 (`_select_key`). 게이트를 넘은 후보끼리의 순서를 바꾸는 것은 효과가 없었다(0.564 그대로). **회귀는 없다: cv19 15장 0.940 유지.**
 
-**3. DocUNet 130장의 정답을 만든다.** 실사진 130장은 `output/compare/docunet` 에 이미 있다. 정답 두 가지를 만들었다.
+**3. DocUNet 130장의 정답을 만든다.** 실사진 130장은 `results/compare/docunet` 에 이미 있다. 정답 두 가지를 만들었다.
 
-*윤곽 정답.* 130장의 네 꼭짓점을 사람이 찍는 대신, 덤프해 둔 후보에서 위 선택 기준으로 하나를 고르고 **눈으로 검수** 했다 (`scripts/label_docunet_auto.py`, 검수 시트 `figures/docunet_label/`). 130장 중 30장이 틀려 정답에서 뺐다 → **101장**. 틀린 유형은 두 가지다: ① 종이보다 훨씬 큰 사각형(콘크리트 탁자 전체를 종이로 삼음: 28·29번), ② 종이의 한쪽 변만 따진 좁은 띠(16_2·65_2). 즉 **자동 라벨의 오류율은 약 23%** 이고, 이 오류 자체가 지금 검출기의 한계다.
+*윤곽 정답.* 130장의 네 꼭짓점을 사람이 찍는 대신, 덤프해 둔 후보에서 위 선택 기준으로 하나를 고르고 **눈으로 검수** 했다 (`scripts/label_docunet_auto.py`, 검수 시트 `results/figures/docunet_label/`). 130장 중 30장이 틀려 정답에서 뺐다 → **101장**. 틀린 유형은 두 가지다: ① 종이보다 훨씬 큰 사각형(콘크리트 탁자 전체를 종이로 삼음: 28·29번), ② 종이의 한쪽 변만 따진 좁은 띠(16_2·65_2). 즉 **자동 라벨의 오류율은 약 23%** 이고, 이 오류 자체가 지금 검출기의 한계다.
 
 *평탄화 정답.* 실사진의 평평한 스캔본은 구할 수 없다. 그래서 **AI 로 평평한 문서 페이지 6장을 만들고**(논문·명세서·잡지·손편지·영수증·슬라이드, `data/flat_pages/`) 그것을 알고 있는 변환으로 130번 휘게 했다 (`scripts/make_dewarp_gt.py` → `data/dewarp_gt_130/`). 이러면 사진 속 꼭짓점과 휘기 전 페이지가 모두 정확하다.
 
@@ -2071,7 +2070,7 @@ page_dewarp 15장에서 3차 곡면이 들어간 것은 d05 (책 안쪽) 하나�
 
 **한계.** ① 채점은 OCR 에 의존한다 — RapidOCR 은 한국어·영어만 되고, 다른 언어 문서는 T 가 0 에 가까워진다(엔진을 바꾸면 T 도 바뀐다). ② DocUNet 정답은 내용에 맞춰 잘려 있어 여백 차이가 S·d 에 섞여 들어온다. ③ 검증은 DocUNet 16장·Book100 3쌍이다 — 130장·200장 전체로 늘리면 숫자가 달라질 수 있다. ④ G 의 꼭짓점 정답은 DocUNet 101장에만 있고 Book100 에는 없어, 그쪽 G 는 여전히 특징점 값(포화)이다.
 
-**재현.** `PYTHONPATH=.venv python3 scripts/score_pairs.py --dataset docunet --s-mode bin --g-mode corner` (결과 `figures/scoring_*.csv`), 변형 비교는 `scripts/score_variants.py`, G 대안 probes 는 `scripts/g_ocr_probe.py`.
+**재현.** `PYTHONPATH=.venv python3 scripts/score_pairs.py --dataset docunet --s-mode bin --g-mode corner` (결과 `results/figures/scoring_*.csv`), 변형 비교는 `scripts/score_variants.py`, G 대안 probes 는 `scripts/g_ocr_probe.py`.
 
 ## 27. 19차: 전체 테스트셋으로 측정하고, 앱이 실제로 쓰는 경로를 확인한다
 
@@ -2183,7 +2182,7 @@ Book100 은 이번에 스캔 16쪽만 받아 채점했다: L1 평균 **34.3** (T
 - 채점식의 T 는 같은 OCR 엔진끼리의 비교라 엔진이 같은 방식으로 틀리면 상쇄된다(26절 한계와 같다).
 
 **재현.** `scripts/score_pairs.py --dataset docunet --all --conds gt,L1 --shard 0/2` (병렬),
-`scripts/rule_table.py`, `scripts/twoshot_from_cache.py`. 결과는 `figures/scoring_docunet_full_bin_corner.csv`
+`scripts/rule_table.py`, `scripts/twoshot_from_cache.py`. 결과는 `results/figures/scoring_docunet_full_bin_corner.csv`
 (390행 = 130장 × gt/L1/raw), `.tmp/twoshot_cache.json`, `.tmp/book100_gtL1.csv`.
 
 ## 28. 20차: 오검출을 규칙으로 고칠 수 있는가, 실시간 꼭짓점, 두 장 시차
@@ -2388,7 +2387,7 @@ DocTr·DocScanner·PaperEdge 가 같은 계보다. 공통점은 **학습**이라
 앱에 넣기 가장 현실적인 쪽은 UVDoc 다 — MIT 이고, 가중치가 저장소 안에 있고, 출력이 그리드라
 `remap` 한 번으로 끝난다.
 
-**실제로 돌려 봤다** — `scripts/uvdoc_vs_ours.py`. `output/cv19_*_warped.jpg` 8쪽(실제 문서를
+**실제로 돌려 봤다** — `scripts/uvdoc_vs_ours.py`. `results/scans/cv19_*_warped.jpg` 8쪽(실제 문서를
 인위적으로 휘게 한 사진, 평평한 정답 있음)에 두 방법을 똑같이 돌리고, 정답과 **닮은변환으로
 정렬한 뒤** 모양(S, MS-SSIM) 과 기하(G) 를 잰다.
 
@@ -2456,7 +2455,7 @@ assets 32 MB 가 붙는다.
 **휨이 커져도 꼭짓점 오차는 0.3% 대에서 움직이지 않는다.** 규칙이 맞다는 뜻이고, 그래서 지금 검출기
 (4점 근사) 가 이 경우에 이미 정확하다. L1(정밀) 이 오히려 들어올림에서 더 흔들리는 것도 봤다.
 
-**그럼 실제 실패는 어디서 오나** — `output/cv19_*_warped.jpg` 20장(실제 문서를 휘게 한 사진):
+**그럼 실제 실패는 어디서 오나** — `results/scans/cv19_*_warped.jpg` 20장(실제 문서를 휘게 한 사진):
 
 | | 성공 |
 |---|---|
@@ -2581,7 +2580,7 @@ assets 32 MB 가 붙는다.
 종이처럼 밝다는 조건이 푸른 그늘을 걸러 낸다.
 
 **합성 평가** (`python experiments/faint_eval.py`, 정답 반사율을 아는 페이지 × 조명 기울기 × 푸른 그림자.
-보존율 1 = 그대로, 0 = 지워짐; 종이 = 빈 종이 평균 밝기). 결과: `results/faint_eval.csv`, `figures/faint_eval.jpg`
+보존율 1 = 그대로, 0 = 지워짐; 종이 = 빈 종이 평균 밝기). 결과: `results/faint_eval.csv`, `results/figures/faint_eval.jpg`
 
 | 항목 | Python 전 | Python 후 | Kotlin 전 | Kotlin 후 |
 |---|---|---|---|---|
@@ -2753,7 +2752,7 @@ cv19_20 패널 분할에서 3번(수료증)이 종이 대신 **사진 틀**을, 
 **사진이 지워지던 버그.** 그림자를 없애려고 3% 창 닫힘으로 나누는데, 이 창보다 큰 고른 면(큰 사진의 어두운 부분)까지
 종이색으로 지워졌다. 사진 판정에는 25% 창으로 나눈 영상을 따로 쓴다.
 
-![레이아웃](../figures/layout_examples.jpg)
+![레이아웃](../results/figures/layout_examples.jpg)
 
 `experiments/layout_examples.py` 로 만든다. 색은 초록 글, 파랑 표, 빨강 그림, 보라 그래프, 주황 사진이고, 노랑은 문단이다.
 펴진 실사 6장의 결과는 `results/layout_examples.csv` 에 있다.
@@ -2858,7 +2857,7 @@ pt 로 바꾸면 24pt → 21pt, 18pt → 16pt 로 큰 글씨는 맞는다. 그�
 
 OpenCV 바코드 디코더는 합성의 선명한 바코드도 들쭉날쭉 놓쳐 지표로 쓰지 않았다.
 
-![전후](../figures/mtf_eval.jpg)
+![전후](../results/figures/mtf_eval.jpg)
 
 위 그림은 blur1.0 장면이다. 위에서부터 입력, 전 컬러, 후 컬러, 전 이진, 후 이진이다.
 
@@ -2959,4 +2958,64 @@ Level 1 의 `geometry.warp` 는 `BORDER_REPLICATE` 라 같은 자리가 종이 �
 ### 35.4 남은 것
 
 - 회전 방향을 글줄·잉크 분포로 스스로 가리려는 시도는 20장에서 모두 어긋나 폐기했다 (교정은 꼭짓점 순서에서 끝난다).
+  → 36.1 에서 **폴백을 쓴 장에만** 쓰는 조건으로 되살렸다. 전량 적용은 여전히 손해다.
 - 흰 삼각형이 **내용을 덮는** 경우(종이가 화면 밖으로 나간 만큼 내용도 없다)는 되살릴 수 없다. 여백만 흰색이다.
+
+---
+
+## 36. 27차: 글줄 방향으로 90도 누움을 가린다, 그리고 결과 폴더를 하나로
+
+### 36.1 질문: 회전을 줄글의 방향으로 판단하면 안 되나
+
+꼭짓점 순서는 기하(x+y, y-x)로 정하고 45도 근처에서만 각도 정렬로 폴백한다. 그런데 폴백을 쓴
+6장 중 `4_1`(영수증)·`45_1`(전단)은 결과가 **90도 누운 채로 나왔다**. 줄글이 가로로 흐르는지
+세로로 흐르는지는 기하가 아니라 내용이 알려 주는 정보다. 그래서 워프 결과를 0/90/180/270도로
+돌려 가며 긴 글줄 개수를 세어 최대인 각도를 고르는 투표를 만들어 126장에 돌려 봤다.
+
+| 결과 | 장 수 | 내용 |
+|---|---|---|
+| 0도 유지 | 117 | 건드리지 않음 (cv19 20장 전부 포함) |
+| 90도를 골라 **고침** | 2 | `4_1`·`45_1` — 실제로 누워 있던 출력 |
+| 180도를 골라 **망침** | 3 | `22_2`·`42_2`·`6_1` — 24 vs 26, 44 vs 45 처럼 1~2줄 차이로 뒤집었다. 글자가 거꾸로 |
+| 애초에 문서 아님 | 4 | `8_2`(세로쓰기 책)·`13_2`(상자 라벨)·`62_2`(포스터)·`63_2`(액자) |
+
+**왜 180도는 안 되나.** 글줄 구조는 180도 회전에 대해 대칭이다. 줄 개수뿐 아니라 행 프로젝션의
+변동 계수, 행/열 비 전부 대칭이라 어떤 측도로도 0도와 180도를 구분할 수 없다. 90도와 270도도
+마찬가지다(`4_1`이 `[2, 17, 2, 17]`). 즉 이 투표로는 **"가로글이냐 세로글이냐"**만 답할 수 있다.
+180도를 가리려면 글자 수준의 단서(윗첨자/아래첨자 분포, OCR 신뢰도)가 필요한데, 잉크 무게중심을
+줄 중심선과 비교하는 간단한 구현은 126장 대부분을 거꾸로로 오판해 실패했다.
+
+**그래서 어떻게 썼나.** 전량 적용은 손해다(2장 고치고 3장 망친다). 대신 **꼭짓점 순서가 모호해
+각도 폴백을 쓴 경우에만** 적용한다. 폴백 6장은 이 투표로 2장 교정·0장 악화다.
+
+- 후보는 90도와 270도만. 180도는 아예 넣지 않는다.
+- 글줄이 0도보다 1.5배 이상 많고(1~2줄 차이는 노이즈다) 3줄 이상일 때만 돌린다.
+- 90도와 270도가 동률이면 사진에서 **더 위에 있는 변이 결과의 윗변이 되는 쪽**을 고른다.
+  카메라를 대략 수평으로 들고 찍었다는 가정인데, `4_1`은 90도(270도는 거꾸로), `45_1`은 270도
+  (90도는 세로 글자)를 고를 수 있게 해 준다.
+
+`docscan/geometry.ordering_ambiguous`가 모호한 꼭짓점인지를 알려 주고, `pipeline._vote_rotation`이
+투표한다. 결과는 `res.orient_info`에 남는다. 꼭짓점은 원본 좌표 그대로 두고 결과 좌표계 영상들만
+돌린다. 6장의 나머지(`cv19_14`·`21_1`·`21_2`·`4_2`)는 0도를 골라 픽셀이 바뀌지 않는다.
+
+### 36.2 결과가 `results/` 와 `output/` 에 나뉘어 있었다
+
+사람이 열어 보는 산출물이 두 폴더에 흩어져 있었다. 표는 `results/` 에, 비교 그림과 20장 결과물은
+`output/` 에, 보고서 그림은 `figures/` 에 있었다. 셋을 하나로 합쳤다.
+
+| 전 | 후 |
+|---|---|
+| `figures/` | `results/figures/` |
+| `output/compare/` | `results/compare/` |
+| `output/cv19_*.jpg|png`, `scans_success.pdf` | `results/scans/` |
+| `output/android/` | `results/android/` |
+| `output/deck/`, `output/smalltext/` | `results/deck/`, `results/smalltext/` |
+
+규칙은 하나다. **사람이 보는 결과는 전부 `results/`, 실행할 때마다 생기는 중간물만 `output/`.**
+`output/` 은 Git 에 올리지 않는다(`.gitignore`). 어느 파일을 어느 스크립트가 만드는지는
+`results/README.md` 에 색인으로 적어 두었다.
+
+- `experiments/common.py`: `FIGURES` → `results/figures`, `OUTPUT` → `results/scans`
+- `experiments/*.py`, `scripts/*.py`의 하드코딩 경로 16곳 수정
+- `README.md`·`docs/HISTORY.md`의 폴더 설명과 그림 링크 수정
+- `scripts/recover_from_compare.py`는 이동 뒤 경로가 맞는지 165장을 다시 복구해 확인했다.

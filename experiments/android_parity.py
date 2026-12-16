@@ -1,9 +1,9 @@
 """안드로이드(Kotlin) 포팅 1단계 검증: Python 의 같은 설정 결과와 꼭짓점을 비교한다.
 
 1단계 설정 = Level 1 검출 (외곽 유형 판정 'expand' 제외) + 원본 해상도 정밀화.
-    python experiments/android_parity.py ref      # Python 기준값 -> output/android/python.jsonl
-    (android) gradle :verify:run --args="../output/android/kotlin.jsonl ../output/android/kt ../data/images/cv19_01.png ..."
-    python experiments/android_parity.py compare  # 비교표 -> output/android/parity.csv
+    python experiments/android_parity.py ref      # Python 기준값 -> results/android/python.jsonl
+    (android) gradle :verify:run --args="../results/android/kotlin.jsonl ../results/android/kt ../data/images/cv19_01.png ..."
+    python experiments/android_parity.py compare  # 비교표 -> results/android/parity.csv
 OpenCV 버전이 다르면 GrabCut 결과가 달라진다 (5.1 과 4.9). PC 검증 라이브러리(openpnp)는 4.9 뿐이므로
 포팅 자체의 검증은 opencv-python-headless==4.9.0.80 환경에서 만든 기준값으로 한다:
     <4.9 venv>/bin/python experiments/android_parity.py ref python49
@@ -27,7 +27,7 @@ from docscan.geometry import order_points  # noqa: E402
 from docscan.preprocess import resize_max  # noqa: E402
 from docscan.refine import refine_quad_fullres  # noqa: E402
 
-OUT = "output/android"
+OUT = "results/android"
 RULES = tuple(r for r in ALL_RULES if r != "expand")
 
 

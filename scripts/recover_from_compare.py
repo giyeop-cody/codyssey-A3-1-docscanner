@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""output/compare/*.jpg (원본 | 결과 비교 그림) 에서 왼쪽 '원본' 만 잘라 복구한다.
+"""results/compare/*.jpg (원본 | 결과 비교 그림) 에서 왼쪽 '원본' 만 잘라 복구한다.
 
 원본 테스트 이미지(data/images, 48MB)는 저작권과 용량 때문에 저장소에 없고, 내려받는 서버
 (download.codyssey.kr, vision.cs.stonybrook.edu) 는 이 작업 환경에서 막혀 있다. 비교 그림의 왼쪽
 절반은 원본 사진이므로 그것을 잘라 내면 파이프라인(작업 해상도 1000px) 을 재현하기에 충분하다.
 
-    python3 scripts/recover_from_compare.py            # output/compare/**.jpg -> data/images_recovered/<id>.png
+    python3 scripts/recover_from_compare.py            # results/compare/**.jpg -> data/images_recovered/<id>.png
 """
 import glob
 import os
@@ -90,7 +90,7 @@ def trim_white(im: np.ndarray, thr: int = 248) -> np.ndarray:
 def main():
     os.makedirs(OUT, exist_ok=True)
     n = 0
-    for p in sorted(glob.glob(os.path.join(ROOT, "output", "compare", "*", "*.jpg"))):
+    for p in sorted(glob.glob(os.path.join(ROOT, "results", "compare", "*", "*.jpg"))):
         dataset = os.path.basename(os.path.dirname(p))
         name = os.path.splitext(os.path.basename(p))[0]
         im = cv2.imread(p)

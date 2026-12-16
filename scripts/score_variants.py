@@ -29,7 +29,7 @@ from docscan.preprocess import scan_binarize                  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, ".tmp", "score_cache")
-OUT = os.path.join(ROOT, "figures", "scoring_variants.csv")
+OUT = os.path.join(ROOT, "results", "figures", "scoring_variants.csv")
 
 
 def load(dataset, photo, cond):

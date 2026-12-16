@@ -173,7 +173,7 @@ def items(which):
     return out
 
 
-def figure(ids, out="figures/outline_follow.jpg", dataset="dewarp"):
+def figure(ids, out="results/figures/outline_follow.jpg", dataset="dewarp"):
     """펴진 좌표(원근 변환만 + 여백)에 실제 마스크 경계(초록), 파이프라인이 쓴 경계(빨강),
     제한 없이 맞춘 곡선(하늘색)을 겹친다. 빨강이 직선이면 그 변은 '단순화한 외곽'을 따른 것이다."""
     from docscan.preprocess import resize_max
@@ -236,7 +236,7 @@ def figure(ids, out="figures/outline_follow.jpg", dataset="dewarp"):
 
 
 
-def figure_v11(ids, out="figures/outline_follow_v11.jpg"):
+def figure_v11(ids, out="results/figures/outline_follow_v11.jpg"):
     """(11차) 왼쪽: 여백만 두고 글자 줄로 편 결과, 오른쪽: 외곽선도 함께 맞춘 결과. 초록 = 결과 좌표의 종이 외곽."""
     import docscan.pipeline as P
     rows = []

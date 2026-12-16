@@ -6,7 +6,7 @@
   err_x: 가로 잔차 (영상 전체에 1차식 u → U 를 맞춘 뒤의 잔차: 전체 배율은 정할 수 없으므로 빼고, 휜 곳의 눌림만 본다)
 를 높이 1000 px 기준으로 낸다. 기존 dewarp_eval 의 가로 오차는 열마다 중앙값을 빼서 가로 눌림을 보지 못한다.
 
-출력: results/cubic_eval.csv, figures/cubic_eval.jpg
+출력: results/cubic_eval.csv, results/figures/cubic_eval.jpg
 """
 from __future__ import annotations
 

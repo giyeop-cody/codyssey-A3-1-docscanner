@@ -6,7 +6,7 @@
   results/ablation.csv             Level 1 규칙을 하나씩 더할 때의 성공률
   results/summary.json
   output/<id>_*.{jpg,png}          최종 레벨 결과물 (스캔본, 펴진 컬러, 단계 몽타주)
-  figures/gallery_L*.jpg, figures/levels_by_condition.png, figures/corner_error.png, figures/ablation.png
+  results/figures/gallery_L*.jpg, results/figures/levels_by_condition.png, results/figures/corner_error.png, results/figures/ablation.png
 """
 from __future__ import annotations
 

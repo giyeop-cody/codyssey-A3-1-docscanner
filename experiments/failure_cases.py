@@ -1,7 +1,7 @@
 """실패 케이스 분석 (6.4): 중간 산출물 + 시도한 파라미터 조정과 결과.
 
 대상: 13(강한 대각선 그림자), 18(줄무늬 그림자), 16(창가 그림자), 15(비닐 반사), 03(복잡 배경 + 잘림), 09(그림자 띠)
-출력: figures/failure_<id>.jpg, results/failure_attempts.csv
+출력: results/figures/failure_<id>.jpg, results/failure_attempts.csv
 """
 from __future__ import annotations
 

@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from docscan.convolution import (conv2d_loop, conv2d_strided, conv2d_vectorized,  # noqa: E402
                                  gaussian_blur_separable, gaussian_kernel)
 from docscan.geometry import (apply_homography, estimate_aspect_ratio, homography_dlt,  # noqa: E402
-                              order_points, validate_quad)
+                              order_points, ordering_ambiguous, validate_quad)
 from docscan.metrics import corner_error  # noqa: E402
 from docscan.pipeline import scan  # noqa: E402
 
@@ -686,3 +686,35 @@ def test_fill_outside_paper_keeps_white_without_paper_mask():
     inphoto[:, :5] = 1
     out = _fill_outside_paper(img, paper, inphoto)
     assert (out == 255).all()                 # 흰색 그대로
+
+
+# ---------------------------------------------------------------- (36차) 글줄 방향
+def test_ordering_ambiguous_flags_the_45_degree_case():
+    # cv19_14: x+y 최소와 y-x 최대가 같은 점에서 뽑혀 순서가 모호하다
+    q = np.array([[623.1, 140.3], [1333.2, 390.5], [1099.0, 825.4], [183.7, 332.3]])
+    assert ordering_ambiguous(q)
+    assert not ordering_ambiguous(np.array([[0, 0], [10, 0], [10, 10], [0, 10]], float))
+
+
+def _bars_page(rows=40, cols=200):
+    img = np.full((120, cols), 255, np.uint8)
+    for y in range(10, 110, rows // 4):
+        img[y:y + 3, 15:cols - 15] = 0
+    return img
+
+
+def test_vote_rotation_keeps_upright_text():
+    from docscan.pipeline import _vote_rotation
+    assert _vote_rotation(_bars_page()) == 0
+
+
+def test_vote_rotation_stands_sideways_text_up():
+    from docscan.pipeline import _vote_rotation
+    # 90도 누운 글줄: 0도에서는 세로 막대라 글줄이 안 묶이고, 90도에서만 긴 가로줄이 된다
+    assert _vote_rotation(np.rot90(_bars_page())) in (1, 3)
+
+
+def test_vote_rotation_never_flips_180():
+    from docscan.pipeline import _vote_rotation
+    # 거꾸로 문서는 180도에서 글줄이 같게 잡힌다. 180도는 후보가 아니므로 0 또는 90도다.
+    assert _vote_rotation(np.rot90(_bars_page(), 2)) in (0, 1, 3)

@@ -1,6 +1,6 @@
 """(24차) 레이아웃 분석 예시 그림: 블록 종류(글·표·그림·그래프·사진)와 문단 상자.
 
-python experiments/layout_examples.py  ->  figures/layout_examples.jpg, results/layout_examples.csv
+python experiments/layout_examples.py  ->  results/figures/layout_examples.jpg, results/layout_examples.csv
 """
 from __future__ import annotations
 

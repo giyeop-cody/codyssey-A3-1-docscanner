@@ -3,7 +3,7 @@
 1) 컨볼루션 직접 구현: 4중 for / 2중 for+패치 내적 / 벡터화 / stride+einsum / 분리형 / OpenCV 속도 비교
 2) 종횡비 자동 보정: 실제 비율을 아는 문서(A4 = 1:1.414, 명함 = 50:90)에서 '변 길이' 방식과 '사영 추정' 방식의 오차
 3) PDF 내보내기: 성공한 스캔본을 한 PDF 로 묶는다
-출력: results/bonus_convolution.csv, results/bonus_aspect.csv, figures/bonus_convolution.png, output/scans_success.pdf
+출력: results/bonus_convolution.csv, results/bonus_aspect.csv, results/figures/bonus_convolution.png, results/scans/scans_success.pdf
 """
 from __future__ import annotations
 

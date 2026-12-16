@@ -1,6 +1,6 @@
 """15절(6차): 홈의 원인(가림/접힘/마스크 누락), 가려진 변 잇기(아모달 완성), 줄이기.
 
-python experiments/figures_v6.py -> figures/occlusion_examples.jpg
+python experiments/figures_v6.py -> results/figures/occlusion_examples.jpg
   왼쪽: 원본 + 홈 판정 (빨강 = 가린 물체, 파랑 = 종이 모양의 홈, 초록 = 마스크가 놓친 종이),
         초록 선 = 바꾸기 전 사각형, 빨간 선 = 바꾼 사각형
   오른쪽: Level 2 출력

@@ -128,7 +128,7 @@ def sheets(tiles, set_name, per=5, width=2400):
 
 def _recovered(kind):
     """원본(과제 20장·DocUNet 130장)은 저작권과 용량 때문에 레포에 없다.
-    output/compare/*.jpg 의 왼쪽에서 복구한 data/images_recovered (긴 변 1000) 로 대신한다."""
+    results/compare/*.jpg 의 왼쪽에서 복구한 data/images_recovered (긴 변 1000) 로 대신한다."""
     d = os.path.join(ROOT, "data", "images_recovered")
     if not os.path.isdir(d):
         return []

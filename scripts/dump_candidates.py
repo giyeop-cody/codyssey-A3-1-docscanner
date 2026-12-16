@@ -39,7 +39,7 @@ def main():
     a = ap.parse_args()
 
     rows = [r for r in __import__("csv").DictReader(
-        open(os.path.join(ROOT, "output", "compare", "index.csv")))]
+        open(os.path.join(ROOT, "results", "compare", "index.csv")))]
     seen, jobs = set(), []
     for r in rows:
         key = (r["dataset"], r["image"])

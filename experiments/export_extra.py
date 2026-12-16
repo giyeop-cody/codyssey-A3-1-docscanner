@@ -1,7 +1,7 @@
 """(10차) 원본과 최종 결과를 나란히 저장한다: 표준 20장, page_dewarp 15장, DocUNet 130장.
 
 이미지마다 한 장: 원본(빨강 = 검출 사각형) | 최종 결과(펴기 + 후처리, clean). 높이 900px.
-출력: output/compare/{cv19,dewarp,docunet}/<id>.jpg, output/compare/index.csv
+출력: results/compare/{cv19,dewarp,docunet}/<id>.jpg, results/compare/index.csv
 원본 사진 파일 자체(data/images, data/extra)는 올리지 않는다. 여기에는 줄인 비교 이미지만 저장한다.
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ from docscan.multi import scan_panels, split_panels  # noqa: E402
 from docscan.pipeline import scan  # noqa: E402
 
 H = 900
-OUT = os.path.join(ROOT, "output", "compare")
+OUT = os.path.join(ROOT, "results", "compare")
 SETS = [("cv19", os.path.join(ROOT, "data", "images", "*.png")),
         ("dewarp", os.path.join(ROOT, "data", "extra", "dewarp", "*")),
         ("docunet", os.path.join(ROOT, "data", "extra", "docunet", "*"))]

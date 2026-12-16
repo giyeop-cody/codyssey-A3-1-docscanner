@@ -215,7 +215,7 @@ def main():
                       f"S={rows[-1]['S']} G={rows[-1]['G']} d={rows[-1]['d']} "
                       f"cer={rows[-1]['cer']} inl={r['inliers']} {r['notes']}", flush=True)
     tag = "" if (args.s_mode == "gray" and args.g_mode == "feat") else f"_{args.s_mode}_{args.g_mode}"
-    out = args.out or os.path.join(ROOT, "figures", f"scoring_{args.dataset}{tag}.csv")
+    out = args.out or os.path.join(ROOT, "results", "figures", f"scoring_{args.dataset}{tag}.csv")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))

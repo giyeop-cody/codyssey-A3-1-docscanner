@@ -5,29 +5,25 @@ __pycache__/
 .DS_Store
 # 표준 테스트 이미지는 용량(48MB)과 배포 권한 때문에 올리지 않는다: python scripts/fetch_images.py
 data/images/
-output/app/
-output/webcam/
 data/extra/
 data/gt/*.png
 
-output/android/kt/
 android/plain/build/
 # 16차: 합성 책 페이지·복구 이미지·GT 검수 시트는 스크립트로 다시 만들 수 있다
 data/synth_bookwarp/
 data/images_recovered/
-figures/gt_check/
+results/figures/gt_check/
 .tmp/
 data/dewarp_gt_130/
 .tmp_*
 # 18차: Google Drive 에서 받은 평가 쌍(91MB) 은 올리지 않는다 — scripts/score_pairs.py 의 DATASETS 참조
 data/pairs/
 android/.kotlin/
-output/figure_hole/
 
 # 26차: 결과 갤러리 낱장(50장)은 experiments/gallery.py 로 다시 만들 수 있다. 모아 보기 시트만 올린다.
 results/gallery/cv19/
 results/gallery/docunet/
 results/gallery/docunet_all/
 
-# 26차: cv19 단계별 프로브가 만드는 중간 비교 그림(재현 가능)
-output/dbg/
+# 36차: output/ 은 실행할 때마다 생기는 중간물만 둔다 (결과는 전부 results/ 에).
+output/

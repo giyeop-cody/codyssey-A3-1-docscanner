@@ -14,8 +14,8 @@ sys.path.insert(0, ROOT)
 DATA = os.path.join(ROOT, "data")
 IMAGES = os.path.join(DATA, "images")
 RESULTS = os.path.join(ROOT, "results")
-FIGURES = os.path.join(ROOT, "figures")
-OUTPUT = os.path.join(ROOT, "output")
+FIGURES = os.path.join(RESULTS, "figures")
+OUTPUT = os.path.join(RESULTS, "scans")
 CONDITIONS = ["단순 배경 + 정면", "그림자", "45도 이상 기울어짐", "복잡한 배경"]
 CONDITIONS_EN = {"단순 배경 + 정면": "simple+frontal", "그림자": "shadow",
                  "45도 이상 기울어짐": "tilted>=45", "복잡한 배경": "complex bg"}

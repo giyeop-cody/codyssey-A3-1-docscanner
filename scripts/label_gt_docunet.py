@@ -4,7 +4,7 @@
 1) data/docunet_gt_approx.json  -- 격자 이미지를 보고 사람이 잡은 대략 꼭짓점(작업 좌표).
 2) 각 변 주변 밴드(±14 -> ±7 -> ±3px)의 Canny 엣지점으로 직선을 다시 맞춘다(총최소제곱).
 3) 이웃 변의 교점을 꼭짓점으로 삼는다(화면 밖 꼭짓점도 외삽된다).
-4) data/docunet_gt_corners.json 에 저장하고 검수용 이미지를 figures/gt_check/ 에 남긴다.
+4) data/docunet_gt_corners.json 에 저장하고 검수용 이미지를 results/figures/gt_check/ 에 남긴다.
 
 정밀화가 엣지를 놓치면(이동량이 너무 크거나 변 직선성이 나쁘면) 대략값을 그대로 두고
 'needs_review' 로 표시한다 -- 사람이 검수 이미지를 보고 1)부터 고친다.
@@ -23,7 +23,7 @@ sys.path.insert(0, ROOT)
 from docscan.preprocess import to_gray  # noqa: E402
 
 REC = os.path.join(ROOT, "data", "images_recovered")
-OUT = os.path.join(ROOT, "figures", "gt_check")
+OUT = os.path.join(ROOT, "results", "figures", "gt_check")
 
 
 def load(name: str) -> np.ndarray:

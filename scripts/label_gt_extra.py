@@ -1,7 +1,7 @@
 """추가 원근 예제(data/extra/persp)의 정답 꼭짓점. 방법은 label_gt.py 와 같다.
 
 시작점(data/extra_gt_approx.json)은 Level 1 검출 결과를 눈으로 확인한 것(seed:detector) 또는 손으로 잡은 것(manual).
-정밀화는 검출기와 무관하게 Canny(20/60) 엣지점 직선 피팅으로 하고, figures/gt_check_extra/ 로 다시 눈으로 검수한다.
+정밀화는 검출기와 무관하게 Canny(20/60) 엣지점 직선 피팅으로 하고, results/figures/gt_check_extra/ 로 다시 눈으로 검수한다.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def main():
     approx = json.load(open(os.path.join(ROOT, "data", "extra_gt_approx.json"), encoding="utf-8"))
     out = {"_comment": "원본 해상도 좌표, 좌상-우상-우하-좌하. null = 평가 제외.",
            "_excluded": approx.get("_excluded", {}), "_norefine": approx.get("_norefine", {}), "_source": approx.get("_source", {})}
-    check_dir = os.path.join(ROOT, "figures", "gt_check_extra")
+    check_dir = os.path.join(ROOT, "results", "figures", "gt_check_extra")
     os.makedirs(check_dir, exist_ok=True)
     for key, val in approx.items():
         if key.startswith("_"):

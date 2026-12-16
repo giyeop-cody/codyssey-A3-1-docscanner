@@ -6,7 +6,7 @@ B) 곡률 예제 (page_dewarp 예제, 논문 레포 예제 15장 + DocUNet 벤�
    Level 1 로 펴고 Level 2 dewarp 를 적용해 텍스트 라인 처짐(bow)을 잰다.
    논문 레포에 함께 있는 학습 기반 결과물(DewarpNet, DocTr, DocScanner)도 같은 지표로 잰다.
 출력: results/extra_persp.csv, results/extra_dewarp.csv, results/extra_summary.json,
-      figures/extra_gallery_persp.jpg, figures/extra_dewarp_examples.jpg, figures/extra_dewarp_bow.png
+      results/figures/extra_gallery_persp.jpg, results/figures/extra_dewarp_examples.jpg, results/figures/extra_dewarp_bow.png
 """
 from __future__ import annotations
 

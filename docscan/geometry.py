@@ -31,6 +31,19 @@ def order_points(pts) -> np.ndarray:
     return order_points_angular(p)
 
 
+def ordering_ambiguous(pts) -> bool:
+    """order_points 의 좌상 규칙이 모호한가 (두 역할에 같은 점이 뽑히는가).
+
+    모호하면 order_points 는 각도 정렬로 넘어가는데, 그때는 어느 꼭짓점을 좌상으로 삼을지
+    기하만으로 정할 수 없다. 파이프라인은 이 신호를 보고 글줄 방향으로 다시 확인한다.
+    """
+    p = np.asarray(pts, dtype=np.float64).reshape(4, 2)
+    s = p[:, 0] + p[:, 1]
+    d = p[:, 1] - p[:, 0]
+    idx = {int(np.argmin(s)), int(np.argmin(d)), int(np.argmax(s)), int(np.argmax(d))}
+    return len(idx) != 4
+
+
 def order_points_angular(pts) -> np.ndarray:
     """무게중심에서 본 각도로 시계방향 정렬 후, 좌하 꼭짓점의 다음(시계방향)을 좌상으로 회전시킨다.
 

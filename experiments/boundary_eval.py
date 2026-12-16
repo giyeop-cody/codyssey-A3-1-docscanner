@@ -19,7 +19,7 @@
   err_y, err_x : 행/열 중앙값을 뺀 잔차 (곧기, 7절과 같은 정의)
   abs          : 중앙값을 빼지 않은 전체 위치 오차의 평균 (페이지 안 위치가 맞는가)
 
-python experiments/boundary_eval.py -> results/boundary_eval.csv, figures/boundary_synthetic.jpg
+python experiments/boundary_eval.py -> results/boundary_eval.csv, results/figures/boundary_synthetic.jpg
 """
 from __future__ import annotations
 

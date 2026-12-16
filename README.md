@@ -76,7 +76,7 @@ AI/SW 심화 · 컴퓨터 비전 미션 제출물. 학습 모델 없이 OpenCV �
 `experiments/gallery.py docunet_all` 로 다시 만든다.
 
 > 원본(과제 20장 48MB, DocUNet 사진 130장)은 저작권과 용량 때문에 레포에 올리지 않는다. 위 갤러리는
-> `output/compare/*.jpg` 의 왼쪽에서 복구한 미리보기(긴 변 1000~1200 px)로 돌린 것이다.
+> `results/compare/*.jpg` 의 왼쪽에서 복구한 미리보기(긴 변 1000~1200 px)로 돌린 것이다.
 > 그래서 검출 성공률(6.1)은 갤러리가 아니라 **원본 해상도로 잰 `results/levels.csv`** 에서 온다.
 
 ---
@@ -197,6 +197,8 @@ L1  후보 6갈래 (평탄화 A/B 위 윤곽, 종이색 마스크, Hough 교점,
 
 꼭짓점 정렬은 라이브러리 없이 한다 (`geometry.order_points`): 좌상 = x+y 최소, 우하 = x+y 최대, 우상 = y−x 최소, 좌하 = y−x 최대.
 45° 로 놓여 같은 점이 두 번 뽑히면 무게중심 기준 각도 정렬로 바꾼다.
+이 **모호한 장에만** 글줄 방향 투표를 한 번 더 한다 (`pipeline._vote_rotation`): 워프 결과를 0/90/270°로
+돌려 긴 글줄 개수를 세어 누움을 고친다. 180°는 글줄 구조가 대칭이라 판단하지 않는다 (HISTORY 36.1).
 
 ### 4.2 글줄 펴기 (L4)
 
@@ -333,7 +335,7 @@ Level 1 (윤곽 → 평탄화·Hough·LSD·종이색 후보 → 종이 영역 �
 4. 글자를 가로로 1.6·h_c 까지 이어 **글 줄**, 세로로 이어 **블록** (2.5·h_c 넘는 빈칸이나 가로선에서 끊는다).
 5. 블록 안에서 줄 사이 빈칸이 줄 간격 중앙값의 1.5배를 넘거나 첫 줄이 들여쓰기되면 새 **문단**.
 
-![레이아웃: 초록 글, 파랑 표, 빨강 그림, 보라 그래프, 주황 사진, 노랑 문단](figures/layout_examples.jpg)
+![레이아웃: 초록 글, 파랑 표, 빨강 그림, 보라 그래프, 주황 사진, 노랑 문단](results/figures/layout_examples.jpg)
 
 틀리는 것: 둥근 모서리 상자로 된 흐름도(선 격자가 안 됨), 이진화에서 끊기는 옅은 표 선, 서명이 든 상자(그림이 됨).
 
@@ -438,9 +440,9 @@ docscan/
 experiments/             보고서의 숫자와 그림을 만드는 스크립트
 scripts/                 데이터 받기, 정답 라벨링, 채점, 측정 도구
 data/                    조건표, 정답 꼭짓점과 교정, 추가 데이터 출처 (이미지는 레포에 없음)
-results/                 실험 결과 CSV, 결과 갤러리 (results/gallery)
-figures/                 그림
-output/                  과제 20장 최종 결과물, 비교 이미지
+results/                 결과 전부 (results/README.md 에 색인): 표 CSV/JSON, figures/, gallery/,
+                         compare/, scans/, android/, deck/, smalltext/
+output/                  실행할 때마다 생기는 중간물 (Git 에 올리지 않음)
 android/                 core (알고리즘), app (앱), verify (PC 비교 CLI), plain (AGP 없는 빌드)
 docs/                    pipeline, rules, design, related, HISTORY
 tests/                   단위 테스트
