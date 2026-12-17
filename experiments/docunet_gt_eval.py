@@ -17,6 +17,7 @@
   ssim       닮은변환(크기·위치·회전)으로만 맞춘 뒤 이진 MS-SSIM (docscan.scoring)
   ld         국소 왜곡: 정답과 같은 넓이(598,400 px, DocUNet 규약)로 줄인 뒤 밀집 광류(Farneback)의 평균 크기 px.
              DocUNet 원 논문은 SIFT flow 를 쓴다. 절대값은 다르지만 순위 비교에는 충분하다.
+  res        아핀(6자유도)으로 맞춘 뒤 남는 광류 크기 px. 범위·종횡비 오차를 뺀 '남은 휨·구김' 만 잰다.
   *_flat     같은 사각형으로 원근만 편 결과(펴기·외곽 보정 없음)의 같은 지표 — 펴기 단계가 도왔는지 본다.
 """
 from __future__ import annotations
@@ -134,6 +135,36 @@ def local_distortion(sub_gray, gt_gray):
     return float(np.linalg.norm(flow, axis=2).mean())
 
 
+def affine_residual(sub_gray, gt_gray):
+    """6자유도 아핀으로 맞춘 뒤 남는 국소 왜곡 (px, 넓이 598,400 기준).
+
+    아핀은 위치·크기·회전·종횡비·전단을 흡수한다. 그래서 이 값은 '잘라낸 범위·종횡비가 조금 틀린 것' 과
+    섞이지 않은, 펴지지 않고 남은 휨·구김만 잰다. (정합 실패면 None)
+    """
+    from docscan.scoring import _sift
+    g = _area_resize(gt_gray)
+    s = _area_resize(sub_gray)
+    sift = _sift()
+    ka, da = sift.detectAndCompute(s, None)
+    kb, db = sift.detectAndCompute(g, None)
+    if da is None or db is None or len(ka) < 12 or len(kb) < 12:
+        return None, 0
+    m = cv2.BFMatcher().knnMatch(db.astype(np.float32), da.astype(np.float32), k=2)
+    good = [a for a, b in (p for p in m if len(p) == 2) if a.distance < 0.75 * b.distance]
+    if len(good) < 12:
+        return None, len(good)
+    src = np.float32([ka[a.trainIdx].pt for a in good])
+    dst = np.float32([kb[a.queryIdx].pt for a in good])
+    A, inl = cv2.estimateAffine2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=8.0, maxIters=4000)
+    if A is None or inl.sum() < 12:
+        return None, int(0 if inl is None else inl.sum())
+    w = cv2.warpAffine(s, A, (g.shape[1], g.shape[0]), borderValue=255)
+    v = cv2.warpAffine(np.ones_like(s), A, (g.shape[1], g.shape[0]), borderValue=0) > 0
+    flow = cv2.calcOpticalFlowFarneback(g, w, None, 0.5, 5, 25, 5, 7, 1.5, 0)
+    mag = np.linalg.norm(flow, axis=2)
+    return float(mag[v].mean()) if v.any() else None, int(inl.sum())
+
+
 def metrics(sub_bgr, gt_bgr):
     gt_gray = cv2.cvtColor(gt_bgr, cv2.COLOR_BGR2GRAY)
     sub_gray = cv2.cvtColor(sub_bgr, cv2.COLOR_BGR2GRAY)
@@ -145,6 +176,8 @@ def metrics(sub_bgr, gt_bgr):
     ar_gt = gt_gray.shape[0] / gt_gray.shape[1]
     out = {"rot": rot, "rot_margin": round(rs[rot] - rs[0], 3) if rot else 0.0,
            "aspect_err": round(ar_sub / ar_gt - 1, 3), "ld": round(local_distortion(sub_gray, gt_gray), 2)}
+    res, n_aff = affine_residual(sub_gray, gt_gray)
+    out.update(res=None if res is None else round(res, 2), aff_inl=n_aff)
     g1 = cv2.resize(gt_bgr, None, fx=1000 / max(gt_bgr.shape[:2]), fy=1000 / max(gt_bgr.shape[:2]),
                     interpolation=cv2.INTER_AREA)
     s1 = shrink(sub_bgr, 1000)
@@ -175,27 +208,30 @@ def gt_quad(lab, h, w):
 
 
 def classify(r):
-    """원인 하나를 고른다 (앞의 것이 뒤의 것을 낳으므로 순서대로)."""
+    """원인 하나를 고른다 (앞 단계의 잘못이 뒤 단계를 낳으므로 앞에서부터)."""
     if r["quad_none"]:
         return "검출 없음"
     if r["corner_d"] is not None and r["corner_d"] > TAU:
-        if abs(r["aspect_err"]) > 0.05:
+        if abs(r["aspect_err"]) > 0.05 or r["corner_d"] > 0.05:
             return "꼭짓점 오류(다른 물체·일부)"
         return "꼭짓점 오류(가장자리 어긋남)"
-    if r["corner_d"] is None and (r["ssim"] is None or abs(r["aspect_err"]) > 0.08):
-        return "꼭짓점 의심(정답 없음)"
+    if r["corner_d"] is None and (r["res"] is None or abs(r["aspect_err"]) > 0.15):
+        return "꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
     if r["rot"]:
         return "방향 오류"
-    if r["ssim"] is None:
-        return "정렬 실패"
-    if r["ld"] > r["ld_flat"] + 1.0:
+    if r["res"] is None:
+        return "정합 실패"
+    if abs(r["aspect_err"]) > ASPECT_BAD:
+        return "종횡비 오류"
+    if r["res_flat"] is not None and r["res"] > r["res_flat"] + 1.0:
         return "펴기가 망침"
-    if r["ld"] > LD_BAD:
+    if r["res"] > RES_BAD:
         return "펴기 잔여(휨·구김)"
     return "맞음"
 
 
-LD_BAD = 12.0   # score() 가 분포를 보고 다시 적는다 (맞게 잡힌 쪽의 상위 25%)
+ASPECT_BAD = 0.08
+RES_BAD = 6.0   # score() 가 분포를 보고 다시 적는다 (꼭짓점·방향이 맞은 쪽의 상위 25%)
 
 
 def score():
@@ -222,10 +258,12 @@ def score():
             for k, v in m.items():
                 row[k + tag] = v
         rows.append(row)
-        print(pid, row["corner_d"], row["rot"], row["aspect_err"], row["ssim"], row["ld"], row["ld_flat"], flush=True)
-    global LD_BAD
-    ok = [r["ld"] for r in rows if not r["quad_none"] and (r["corner_d"] or 0) <= TAU and not r["rot"]]
-    LD_BAD = round(float(np.percentile(ok, 75)), 1) if ok else LD_BAD
+        print(pid, row["corner_d"], row["rot"], row["aspect_err"], row["ssim"], row["ld"], row["res"], row["res_flat"],
+              flush=True)
+    global RES_BAD
+    ok = [r["res"] for r in rows if not r["quad_none"] and r["corner_d"] is not None and r["corner_d"] <= TAU
+          and not r["rot"] and r["res"] is not None]
+    RES_BAD = round(float(np.percentile(ok, 75)), 1) if ok else RES_BAD
     for r in rows:
         r["cause"] = classify(r)
     keys = list(rows[0].keys())
@@ -234,7 +272,7 @@ def score():
         w.writeheader()
         w.writerows(rows)
     from collections import Counter
-    print("LD_BAD", LD_BAD)
+    print("RES_BAD", RES_BAD)
     print(Counter(r["cause"] for r in rows).most_common())
     return rows
 
@@ -260,7 +298,7 @@ def figure(per=4):
             ims = [cv2.resize(i, (round(i.shape[1] * H / i.shape[0]), H), interpolation=cv2.INTER_AREA) for i in ims]
             gap = np.full((H, 10, 3), 255, np.uint8)
             line = np.hstack([ims[0], gap, ims[1], gap, ims[2]])
-            txt = f"{pid}  d={r['corner_d'] or '-'}  rot={r['rot']}  aspect={r['aspect_err']}  ssim={r['ssim'] or '-'}  ld={r['ld']} (flat {r['ld_flat']})"
+            txt = f"{pid}  d={r['corner_d'] or '-'}  rot={r['rot']}  aspect={r['aspect_err']}  ssim={r['ssim'] or '-'}  res={r['res']} (flat {r['res_flat']})"
             head = np.full((28, line.shape[1], 3), 255, np.uint8)
             cv2.putText(head, txt, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 1, cv2.LINE_AA)
             lines.append(np.vstack([head, line]))
