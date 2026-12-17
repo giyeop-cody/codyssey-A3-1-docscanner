@@ -145,7 +145,7 @@ def sets(which):
     if which == "docunet_all":          # 130장 전부 (무작위 표본이 아니라). 원본이 있으면 원본으로
         d = os.path.join(ROOT, "data", "extra", "docunet")
         if os.path.isdir(d):
-            return [("docunet_all", [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith(".jpg")])]
+            return [("docunet_all", [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.lower().endswith(".jpg")])]
         return [("docunet_all", _recovered("docunet"))]
     if which in ("all", "cv19"):
         p = [os.path.join(ROOT, "data", "images", f"cv19_{i:02d}.png") for i in range(1, 21)]
@@ -154,7 +154,7 @@ def sets(which):
         d = os.path.join(ROOT, "data", "extra", "docunet")
         rng = np.random.default_rng(SEED)
         if os.path.isdir(d):
-            names = sorted(f for f in os.listdir(d) if f.endswith(".jpg"))
+            names = sorted(f for f in os.listdir(d) if f.lower().endswith(".jpg"))
             pick = sorted(rng.choice(len(names), N_DOCUNET, replace=False))
             out.append(("docunet", [os.path.join(d, names[i]) for i in pick]))
         else:
