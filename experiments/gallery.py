@@ -42,11 +42,14 @@ def fit_h(img, h=H):
     return cv2.resize(img, (max(1, round(img.shape[1] * s)), h), interpolation=cv2.INTER_AREA)
 
 
+LABEL_H = 26
+
+
 def label(img, text):
-    out = img.copy()
-    cv2.rectangle(out, (0, 0), (out.shape[1], 26), (255, 255, 255), -1)
-    cv2.putText(out, text, (6, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 1, cv2.LINE_AA)
-    return out
+    """이름표는 그림 위에 따로 붙인다 (그림 위에 덮어 그리면 보정 결과의 맨 윗줄이 가려진다)."""
+    head = np.full((LABEL_H, img.shape[1], 3), 255, np.uint8)
+    cv2.putText(head, text, (6, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 1, cv2.LINE_AA)
+    return np.vstack([head, img])
 
 
 def load_gts():
@@ -100,7 +103,7 @@ def tile(over, outs, name):
         parts += [label(fit_h(clean), "clean" + tag), label(fit_h(binar), "binary" + tag)]
     if not outs:
         parts.append(label(fit_h(None), "no result"))
-    gap = np.full((H, 8, 3), 255, np.uint8)
+    gap = np.full((H + LABEL_H, 8, 3), 255, np.uint8)
     seq = []
     for p in parts:
         seq += [p, gap]
