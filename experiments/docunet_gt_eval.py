@@ -1,7 +1,9 @@
 """DocUNet 130장: 정답 스캔과 비교해 틀린 결과를 찾고 원인을 나눈다.
 
     .venv/bin/python experiments/docunet_gt_eval.py run      # 파이프라인(Level 4)을 돌려 결과를 저장 (이어 하기 됨)
+    .venv/bin/python experiments/docunet_gt_eval.py run_b    # (선택) 두 번째 작업자: 뒤에서부터
     .venv/bin/python experiments/docunet_gt_eval.py score    # 저장본을 정답과 비교 -> results/docunet_gt_eval.csv
+    .venv/bin/python experiments/docunet_gt_eval.py aspect   # 종횡비 오류가 어느 단계에서 생기나
     .venv/bin/python experiments/docunet_gt_eval.py figure   # 원인별 대표 사례 그림 -> results/figures/docunet_gt_fail_*.jpg
 
 데이터 (레포에 넣지 않는다, data/extra_sources.csv):
@@ -63,14 +65,25 @@ def shrink(img, side=SAVE_SIDE):
 RUN_FIELDS = ["id", "stage", "valid", "reason", "quad", "dewarp", "outline", "types", "sec", "h", "w"]
 
 
-def run():
+def _run_rows():
+    """run.csv(앞에서부터) + run_b.csv(뒤에서부터, 두 번째 작업자) 를 합친다."""
+    rows = {}
+    for f in ("run.csv", "run_b.csv"):
+        fp = os.path.join(OUT, f)
+        if os.path.exists(fp):
+            for r in csv.DictReader(open(fp)):
+                rows[r["id"]] = r
+    return rows
+
+
+def run(reverse=False):
+    """reverse=True 는 두 번째 작업자: 뒤에서부터 돌려 run_b.csv 에 적는다. 둘 다 매 장 앞에서 서로의 진행을 본다."""
     from docscan.pipeline import scan
     os.makedirs(OUT, exist_ok=True)
-    path = os.path.join(OUT, "run.csv")
+    path = os.path.join(OUT, "run_b.csv" if reverse else "run.csv")
     rows = list(csv.DictReader(open(path))) if os.path.exists(path) else []
-    done = {r["id"] for r in rows}
-    for pid, p in photos():
-        if pid in done:
+    for pid, p in (photos()[::-1] if reverse else photos()):
+        if pid in _run_rows():
             continue
         img = cv2.imread(p)
         t = time.time()
@@ -235,7 +248,7 @@ RES_BAD = 6.0   # score() 가 분포를 보고 다시 적는다 (꼭짓점·방�
 
 
 def score():
-    run_rows = {r["id"]: r for r in csv.DictReader(open(os.path.join(OUT, "run.csv")))}
+    run_rows = _run_rows()
     gtc = json.load(open(os.path.join(ROOT, "data", "docunet_gt_corners_full.json")))
     rows = []
     for pid, p in photos():
@@ -278,17 +291,53 @@ def score():
 
 
 # ------------------------------------------------------------------ figure
+def aspect():
+    """종횡비 오류가 어디서 생기나: 꼭짓점 사각형에서 낸 비율(auto/edges) vs 원근만 편 결과 vs 최종 결과,
+    그리고 표준 용지 비율로 붙이기(snap) 를 해 보면."""
+    from docscan.geometry import output_size
+    rows = [r for r in csv.DictReader(open(os.path.join(RESULTS, "docunet_gt_eval.csv")))
+            if r["cause"] in ("맞음", "종횡비 오류", "펴기 잔여(휨·구김)", "펴기가 망침")]
+    run_rows = _run_rows()
+    L = lambda x: max(x, 1 / x)  # noqa: E731
+    E = {"edges": [], "auto": [], "flat": [], "out": [], "out_snap": []}
+    std = np.array([1.0, 1.294, 1.414, 1.545])
+    for r in rows:
+        g = cv2.imread(os.path.join(PAIRS, "scan", f"{r['page']}.png"), cv2.IMREAD_REDUCED_GRAYSCALE_4)
+        gr = max(g.shape) / min(g.shape)
+        rr = run_rows[r["id"]]
+        q = np.array(json.loads(rr["quad"]))
+        sh = (int(rr["h"]), int(rr["w"]))
+        for m in ("edges", "auto"):
+            w, h = output_size(q, sh, m)
+            E[m].append(abs(L(w / h) / gr - 1))
+        f = cv2.imread(os.path.join(OUT, r["id"] + "_flat.jpg"))
+        E["flat"].append(abs(L(f.shape[0] / f.shape[1]) / gr - 1))
+        o = L(gr * (1 + float(r["aspect_err"])))
+        E["out"].append(abs(o / gr - 1))
+        j = int(np.argmin(np.abs(std / o - 1)))
+        E["out_snap"].append(abs((std[j] if abs(std[j] / o - 1) < 0.08 else o) / gr - 1))
+    for k, v in E.items():
+        v = np.array(v)
+        print(f"{k:9s} n={len(v)} mean={v.mean():.3f} median={np.median(v):.3f} >8%={(v > 0.08).sum()}")
+
+
+SLUG = {"꼭짓점 오류(다른 물체·일부)": "corner_wrong_object", "꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)": "corner_unlabeled",
+        "꼭짓점 오류(가장자리 어긋남)": "corner_edge", "방향 오류": "orientation", "종횡비 오류": "aspect",
+        "펴기 잔여(휨·구김)": "dewarp_residual", "펴기가 망침": "dewarp_worse", "맞음": "correct"}
+
+
 def figure(per=4):
     rows = list(csv.DictReader(open(os.path.join(RESULTS, "docunet_gt_eval.csv"))))
     os.makedirs(os.path.join(RESULTS, "figures"), exist_ok=True)
-    causes = [c for c in dict.fromkeys(r["cause"] for r in rows) if c != "맞음"]
-    H = 360
+    H = 300
     paths = []
-    for ci, c in enumerate(causes):
+    for c, slug in SLUG.items():
         sub = [r for r in rows if r["cause"] == c]
-        sub.sort(key=lambda r: -float(r["ld"] or 0))
+        if not sub:
+            continue
+        pick = [sub[i] for i in sorted({round(k * (len(sub) - 1) / max(per - 1, 1)) for k in range(min(per, len(sub)))})]
         lines = []
-        for r in sub[:per]:
+        for r in pick:
             pid = r["id"]
             ims = [cv2.imread(os.path.join(OUT, f"{pid}_in.jpg"))]
             for f in ("_warped.jpg",):
@@ -305,7 +354,7 @@ def figure(per=4):
         wmax = max(l.shape[1] for l in lines)
         lines = [np.hstack([l, np.full((l.shape[0], wmax - l.shape[1], 3), 255, np.uint8)]) for l in lines]
         img = np.vstack(lines)
-        p = os.path.join(RESULTS, "figures", f"docunet_gt_fail_{ci + 1}.jpg")
+        p = os.path.join(RESULTS, "figures", f"docunet_gt_{slug}.jpg")
         cv2.imwrite(p, img, [cv2.IMWRITE_JPEG_QUALITY, 82])
         print(c, "->", p)
         paths.append((c, p))
@@ -313,4 +362,5 @@ def figure(per=4):
 
 
 if __name__ == "__main__":
-    {"run": run, "score": score, "figure": figure}[sys.argv[1] if len(sys.argv) > 1 else "run"]()
+    {"run": run, "run_b": lambda: run(reverse=True), "score": score, "figure": figure,
+     "aspect": aspect}[sys.argv[1] if len(sys.argv) > 1 else "run"]()

@@ -35,3 +35,6 @@
 | `bonus_aspect.csv`, `bonus_convolution.csv` | 보너스 2 (종횡비), 보너스 1 (합성곱) |
 | `extra_persp.csv`, `extra_dewarp.csv`, `extra_summary.json` | 추가 원근·곡률 이미지 평가 |
 | `eda_stats.csv`, `eda_darkening.csv`, `shape_types.csv` | 데이터 분포, 어둡게 만든 영상, 종이 외곽 유형 |
+| `docunet_gt_eval.csv` | DocUNet 130장 × 정답 스캔 비교 (꼭짓점·방향·종횡비·남은 휨 `res`·원인), 그림은 `figures/docunet_gt_*.jpg` |
+| `technique_eval.csv`, `technique_final.csv` | 표준 기법(CLAHE·Bilateral·NLM·Sauvola·Otsu) 이진화 F — 단독 / enhance 앞뒤에 넣었을 때 |
+| `technique_detect.csv`, `technique_deskew.csv` | 검출 앞 전처리별 꼭짓점 적중, Projection 기울기 보정 전후 각도 |

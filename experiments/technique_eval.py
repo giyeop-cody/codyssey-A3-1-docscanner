@@ -7,7 +7,7 @@
     .venv/bin/python experiments/technique_eval.py deskew   # Projection 기울기 보정 -> results/technique_deskew.csv
 
 입력: experiments/docunet_gt_eval.py 의 저장본(output/docunet_eval) 과 결과표(results/docunet_gt_eval.csv).
-기하가 맞은 사진(꼭짓점 정상·방향 정상·정렬 성공)만 쓴다. 기하 오차가 이진화 비교를 흐리지 않도록.
+기하가 맞은 사진(꼭짓점·방향 정상, 정합 성공 — 종횡비 차이는 아핀 정합이 흡수)만 쓴다. 기하 오차가 이진화 비교를 흐리지 않도록.
 
 방법: 펴진 결과(_warped.jpg, 긴 변 1000)에 각 기법을 걸어 이진본을 만들고, SIFT 아핀 + 밀집 광류로 정답 스캔
 (긴 변 1000, Otsu 이진)에 픽셀 단위로 맞춘다(모든 기법에 같은 변환). 남은 1~2 px 어긋남은 2 px 허용 F-measure 로 흡수한다.
@@ -136,7 +136,7 @@ def warp_bin(b, M, shape):
 
 def ids():
     rows = list(csv.DictReader(open(os.path.join(RESULTS, "docunet_gt_eval.csv"))))
-    return [r["id"] for r in rows if r["cause"] in ("맞음", "펴기 잔여(휨·구김)")]
+    return [r["id"] for r in rows if r["cause"] in ("맞음", "펴기 잔여(휨·구김)", "종횡비 오류", "펴기가 망침")]
 
 
 def run():
