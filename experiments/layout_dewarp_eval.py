@@ -12,7 +12,7 @@
   rules     + 표·그림 안쪽도 빼고, 길게 곧은 가로선(표 선, 그래프 축)을 곧아야 할 선으로 더한다
   columns   단 사이 여백에서 줄을 끊는다
   all       셋 다
-python experiments/layout_dewarp_eval.py [N] [--full]   -> results/layout_dewarp_eval.csv
+python experiments/layout_dewarp_eval.py [N] [--full] [--resume]   -> results/layout_dewarp_eval.csv
 """
 from __future__ import annotations
 
@@ -135,10 +135,18 @@ VARIANTS = {"base": (False, False, False), "figures": (True, False, False), "rul
             "columns": (False, False, True), "all": (True, True, True)}
 
 
-def main(n=24, only=None, full=False):
+def main(n=24, only=None, full=False, resume=False):
     from docscan.geometry import order_points, warp
     rows = []
+    path = os.path.join(RESULTS, "layout_dewarp_eval.csv")
+    if resume and os.path.exists(path):   # 중단된 실행 이어 하기 (쪽마다 저장한 CSV 에서)
+        with open(path) as fi:
+            rows = [{k: (v if k in ("kind",) or k.endswith("_lay") else float(v)) for k, v in r.items()}
+                    for r in csv.DictReader(fi)]
+    done = {int(r["i"]) for r in rows}
     for i in (range(n) if only is None else only):
+        if i in done:
+            continue
         page, meta = render(i)
         rng = np.random.default_rng(100 + i)
         amp = float(rng.uniform(18, 46)); amp_y = float(rng.uniform(10, 40))
@@ -187,4 +195,4 @@ def main(n=24, only=None, full=False):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    main(int(args[0]) if args else 24, full="--full" in sys.argv)
+    main(int(args[0]) if args else 24, full="--full" in sys.argv, resume="--resume" in sys.argv)

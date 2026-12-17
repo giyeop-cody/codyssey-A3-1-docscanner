@@ -137,8 +137,17 @@ def sets(which):
     return out
 
 
-def main(which="all"):
+FIELDS = ["set", "image", "panel", "stage", "valid", "reason", "dewarp", "types", "sec", "bow",
+          "corner_error", "success", "corner_error_fixed", "success_fixed"]
+
+
+def main(which="all", resume=False):
+    path = os.path.join(OUT, "gallery.csv" if which == "all" else f"gallery_{which}.csv")
     log = []
+    if resume and os.path.exists(path):   # 중단된 실행 이어 하기: 기록된 이미지는 저장된 그림을 다시 읽는다
+        with open(path) as f:
+            log = list(csv.DictReader(f))
+    done = {(r["set"], r["image"]) for r in log}
     gt, gtf = load_gts()
     for set_name, paths in sets(which):
         d = os.path.join(OUT, set_name)
@@ -146,6 +155,9 @@ def main(which="all"):
         tiles = []
         for p in paths:
             name = os.path.splitext(os.path.basename(p))[0]
+            if (set_name, name) in done and os.path.exists(os.path.join(d, f"{name}.jpg")):
+                tiles.append(cv2.imread(os.path.join(d, f"{name}.jpg")))
+                continue
             image = cv2.imread(p)
             over, outs, rows = run_one(image)
             t = tile(over, outs, name)
@@ -163,15 +175,14 @@ def main(which="all"):
                             "corner_error": e, "success": ok, "corner_error_fixed": ef, "success_fixed": okf})
             print(set_name, name, log[-1]["corner_error"], log[-1]["success"], log[-1]["success_fixed"],
                   [(r["stage"], r["valid"], r["dewarp"], r["sec"]) for r in rows], flush=True)
+            with open(path, "w", newline="") as f:   # 이미지마다 저장
+                w = csv.DictWriter(f, fieldnames=FIELDS)
+                w.writeheader()
+                w.writerows(log)
         for s in sheets(tiles, set_name):
             print("sheet:", s)
-    if log:
-        p = os.path.join(OUT, "gallery.csv" if which == "all" else f"gallery_{which}.csv")
-        with open(p, "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(log[0].keys()))
-            w.writeheader()
-            w.writerows(log)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "all")
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    main(args[0] if args else "all", resume="--resume" in sys.argv)
