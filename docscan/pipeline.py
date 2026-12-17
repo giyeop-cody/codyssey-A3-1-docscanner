@@ -703,9 +703,14 @@ def _fill_outside_paper(img: np.ndarray, paper: np.ndarray, inphoto: np.ndarray)
     outside = inphoto == 0
     if not outside.any() or not valid.any():
         return img
-    from scipy.ndimage import distance_transform_edt
-    idx = distance_transform_edt(~valid, return_distances=False, return_indices=True)
-    return np.where(outside[..., None], img[idx[0], idx[1]], img)
+    # 가장 가까운 '사진 안 종이' 픽셀 찾기: OpenCV 거리 변환의 픽셀 라벨 (0 인 픽셀마다 래스터 순서로 1, 2, ...)
+    src = np.where(valid, 0, 255).astype(np.uint8)
+    _d, lab = cv2.distanceTransformWithLabels(src, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    ys, xs = np.nonzero(valid)
+    near = np.clip(lab - 1, 0, len(ys) - 1)
+    out = img.copy()
+    out[outside] = img[ys[near[outside]], xs[near[outside]]]
+    return out
 
 
 def _photo_frame(shape, margin: int = 3) -> np.ndarray:
