@@ -27,7 +27,7 @@ from docscan.multi import split_panels  # noqa: E402
 from docscan.metrics import TAU, corner_error  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "results", "gallery")
+OUT = os.environ.get("GALLERY_OUT") or os.path.join(ROOT, "results", "gallery")   # 긴 실행은 레포 밖에 쓰고 끝나면 옮긴다
 SEED = 2026
 N_DOCUNET = 30
 H = 640  # 한 장 안의 패널 높이
