@@ -3171,3 +3171,11 @@ Level 1 의 `geometry.warp` 는 `BORDER_REPLICATE` 라 같은 자리가 종이 �
 - `docscan/pipeline.py` 의 `_fill_outside_paper` 가 main 에서 scipy 를 쓰고 있었다. OpenCV `distanceTransformWithLabels` 로 바꿨다.
   파이프라인은 OpenCV + NumPy 만 쓴다.
 - 갤러리 이름표가 결과 윗부분(제목 줄)을 가리던 것을 별도 머리띠로 옮겼다.
+
+### 38.7 갤러리를 원본 해상도로 다시 만듦
+
+- 과제 20장: Level 4, 원본 해상도로 다시 돌렸다. 공식 10/20, 교정 16/20 으로 Level 2 의 숫자와 같다.
+- DocUNet 30장·130장: 다시 돌리지 않았다. 38.1 의 정답 비교 실행(같은 Level 4, 원본 해상도) 저장본을
+  `gallery.py --from-eval` 로 그대로 썼다. 130장을 다시 돌리면 3시간이 걸린다.
+- 무작위 30장은 `.JPG` 수정 때문에 130장 전체에서 다시 뽑혔다. 그래서 전 갤러리와 다른 장이 들어 있다.
+  실패 장(1_1 키보드, 28_x·29_x 콘크리트판·풀밭)도 그대로 보인다.

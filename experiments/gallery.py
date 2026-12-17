@@ -7,6 +7,7 @@
     .venv/bin/python experiments/gallery.py cv19       # 과제 20장만
     .venv/bin/python experiments/gallery.py docunet_all  # DocUNet 130장 전부 (시트는 8장씩)
     --resume 을 붙이면 끊긴 실행을 이어 한다 (이미지마다 CSV 에 기록한다)
+    --from-eval 을 붙이면 DocUNet 은 experiments/docunet_gt_eval.py run 의 저장본(같은 Level 4, 원본 해상도)을 그대로 쓴다
 
 출력: results/gallery/{cv19,docunet}/<id>.jpg (입력|clean|이진 한 장),
       results/gallery/{set}_sheet_*.jpg (모아 보기), results/gallery/gallery.csv
@@ -168,7 +169,28 @@ FIELDS = ["set", "image", "panel", "stage", "valid", "reason", "dewarp", "types"
           "corner_error", "success", "corner_error_fixed", "success_fixed"]
 
 
-def main(which="all", resume=False):
+def _from_eval(name):
+    """experiments/docunet_gt_eval.py 가 같은 Level 4 로 저장해 둔 결과가 있으면 다시 돌리지 않고 쓴다.
+    (입력 미리보기에 사각형, 깨끗한 컬러, 이진본). 없으면 None."""
+    d = os.environ.get("DOCUNET_EVAL_OUT") or os.path.join(ROOT, "output", "docunet_eval")
+    fs = [os.path.join(d, name + s) for s in ("_in.jpg", "_clean.jpg", "_scan.png")]
+    if not all(os.path.exists(f) for f in fs):
+        return None
+    rows = {}
+    for f in ("run.csv", "run_b.csv"):
+        if os.path.exists(os.path.join(d, f)):
+            with open(os.path.join(d, f)) as fh:
+                rows.update({r["id"]: r for r in csv.DictReader(fh)})
+    if name not in rows:
+        return None
+    r = rows[name]
+    over, clean, binar = (cv2.imread(f) for f in fs)
+    row = {"stage": r["stage"], "valid": r["valid"], "reason": r["reason"], "dewarp": r["dewarp"].split(":")[0],
+           "types": r["types"], "sec": r["sec"]}
+    return over, [(clean, binar)], [dict(row, quad=None, bow=None)]
+
+
+def main(which="all", resume=False, from_eval=False):
     path = os.path.join(OUT, "gallery.csv" if which == "all" else f"gallery_{which}.csv")
     log = []
     if resume and os.path.exists(path):   # 중단된 실행 이어 하기: 기록된 이미지는 저장해 둔 낱장을 다시 읽는다
@@ -189,9 +211,14 @@ def main(which="all", resume=False):
             if (set_name, name) in done and os.path.exists(os.path.join(d, f"{name}.jpg")):
                 tiles.append(cv2.imread(os.path.join(d, f"{name}.jpg")))
                 continue
-            image = cv2.imread(p)
-            recovered = "/images_recovered/" in p.replace("\\", "/")   # 미리보기: 원본 해상도가 아니다
-            over, outs, rows = run_one(image)
+            got = _from_eval(name) if from_eval and set_name.startswith("docunet") else None
+            if got is not None:
+                image, recovered = None, False
+                over, outs, rows = got
+            else:
+                image = cv2.imread(p)
+                recovered = "/images_recovered/" in p.replace("\\", "/")   # 미리보기: 원본 해상도가 아니다
+                over, outs, rows = run_one(image)
             t = tile(over, outs, name)
             cv2.imwrite(os.path.join(d, f"{name}.jpg"), t, [cv2.IMWRITE_JPEG_QUALITY, 85])
             tiles.append(t)
@@ -220,4 +247,4 @@ def main(which="all", resume=False):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    main(args[0] if args else "all", resume="--resume" in sys.argv)
+    main(args[0] if args else "all", resume="--resume" in sys.argv, from_eval="--from-eval" in sys.argv)
