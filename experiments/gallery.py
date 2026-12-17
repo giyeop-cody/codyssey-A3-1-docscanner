@@ -5,6 +5,7 @@
 
     .venv/bin/python experiments/gallery.py            # 둘 다
     .venv/bin/python experiments/gallery.py cv19       # 과제 20장만
+    .venv/bin/python experiments/gallery.py docunet_all  # DocUNet 130장 전부 (시트는 8장씩)
 
 출력: results/gallery/{cv19,docunet}/<id>.jpg (입력|clean|이진 한 장),
       results/gallery/{set}_sheet_*.jpg (모아 보기), results/gallery/gallery.csv
@@ -125,29 +126,39 @@ def sheets(tiles, set_name, per=5, width=2400):
     return paths
 
 
+def _recovered(kind):
+    """원본(과제 20장·DocUNet 130장)은 저작권과 용량 때문에 레포에 없다.
+    results/compare/*.jpg 의 왼쪽에서 복구한 data/images_recovered (긴 변 1000) 로 대신한다."""
+    d = os.path.join(ROOT, "data", "images_recovered")
+    if not os.path.isdir(d):
+        return []
+    return [os.path.join(d, f) for f in sorted(os.listdir(d))
+            if f.startswith(kind + "_") and f.endswith(".png")]
+
+
 def sets(which):
     out = []
+    if which == "docunet_all":          # 130장 전부 (무작위 표본이 아니라)
+        return [("docunet_all", _recovered("docunet"))]
     if which in ("all", "cv19"):
-        out.append(("cv19", [os.path.join(ROOT, "data", "images", f"cv19_{i:02d}.png") for i in range(1, 21)]))
+        p = [os.path.join(ROOT, "data", "images", f"cv19_{i:02d}.png") for i in range(1, 21)]
+        out.append(("cv19", p if os.path.exists(p[0]) else _recovered("cv19")))
     if which in ("all", "docunet"):
         d = os.path.join(ROOT, "data", "extra", "docunet")
-        names = sorted(f for f in os.listdir(d) if f.endswith(".jpg"))
-        pick = sorted(np.random.default_rng(SEED).choice(len(names), N_DOCUNET, replace=False))
-        out.append(("docunet", [os.path.join(d, names[i]) for i in pick]))
+        rng = np.random.default_rng(SEED)
+        if os.path.isdir(d):
+            names = sorted(f for f in os.listdir(d) if f.endswith(".jpg"))
+            pick = sorted(rng.choice(len(names), N_DOCUNET, replace=False))
+            out.append(("docunet", [os.path.join(d, names[i]) for i in pick]))
+        else:
+            p = _recovered("docunet")
+            pick = sorted(rng.choice(len(p), min(N_DOCUNET, len(p)), replace=False))
+            out.append(("docunet", [p[i] for i in pick]))
     return out
 
 
-FIELDS = ["set", "image", "panel", "stage", "valid", "reason", "dewarp", "types", "sec", "bow",
-          "corner_error", "success", "corner_error_fixed", "success_fixed"]
-
-
-def main(which="all", resume=False):
-    path = os.path.join(OUT, "gallery.csv" if which == "all" else f"gallery_{which}.csv")
+def main(which="all"):
     log = []
-    if resume and os.path.exists(path):   # 중단된 실행 이어 하기: 기록된 이미지는 저장된 그림을 다시 읽는다
-        with open(path) as f:
-            log = list(csv.DictReader(f))
-    done = {(r["set"], r["image"]) for r in log}
     gt, gtf = load_gts()
     for set_name, paths in sets(which):
         d = os.path.join(OUT, set_name)
@@ -155,10 +166,12 @@ def main(which="all", resume=False):
         tiles = []
         for p in paths:
             name = os.path.splitext(os.path.basename(p))[0]
-            if (set_name, name) in done and os.path.exists(os.path.join(d, f"{name}.jpg")):
-                tiles.append(cv2.imread(os.path.join(d, f"{name}.jpg")))
-                continue
+            if name.startswith("cv19_cv19_"):        # 복구본 파일 이름은 '<세트>_<이름>' 이다
+                name = name[len("cv19_"):]
+            elif name.startswith("docunet_") and name[len("docunet_"):].startswith(tuple("0123456789")):
+                name = name[len("docunet_"):]
             image = cv2.imread(p)
+            recovered = "/images_recovered/" in p.replace("\\", "/")   # 미리보기: 원본 해상도가 아니다
             over, outs, rows = run_one(image)
             t = tile(over, outs, name)
             cv2.imwrite(os.path.join(d, f"{name}.jpg"), t, [cv2.IMWRITE_JPEG_QUALITY, 85])
@@ -167,7 +180,9 @@ def main(which="all", resume=False):
                 quad, bow = r.pop("quad"), r.pop("bow")
                 e = ef = ""
                 ok = okf = ""
-                if set_name == "cv19" and len(rows) == 1:
+                if set_name == "cv19" and len(rows) == 1 and not recovered:
+                    # 정답 꼭짓점(data/gt_corners.json)은 원본 해상도 좌표다. 복구한 미리보기로는
+                    # 꼭짓점 오차를 재는 뜻이 없으므로 검출 성공률은 results/levels.csv (원본으로 잰 것) 를 쓴다.
                     e, ok = judge(quad, bow, gt.get(name), image.shape)
                     ef, okf = judge(quad, bow, gtf.get(name), image.shape)
                 log.append({"set": set_name, "image": name, "panel": i + 1, **r,
@@ -175,14 +190,16 @@ def main(which="all", resume=False):
                             "corner_error": e, "success": ok, "corner_error_fixed": ef, "success_fixed": okf})
             print(set_name, name, log[-1]["corner_error"], log[-1]["success"], log[-1]["success_fixed"],
                   [(r["stage"], r["valid"], r["dewarp"], r["sec"]) for r in rows], flush=True)
-            with open(path, "w", newline="") as f:   # 이미지마다 저장
-                w = csv.DictWriter(f, fieldnames=FIELDS)
-                w.writeheader()
-                w.writerows(log)
-        for s in sheets(tiles, set_name):
+        per = 5 if len(tiles) <= 30 else 8      # 130장은 장당 조금 더 작게 모은다
+        for s in sheets(tiles, set_name, per=per, width=2400 if per == 5 else 2200):
             print("sheet:", s)
+    if log:
+        p = os.path.join(OUT, "gallery.csv" if which == "all" else f"gallery_{which}.csv")
+        with open(p, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(log[0].keys()))
+            w.writeheader()
+            w.writerows(log)
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    main(args[0] if args else "all", resume="--resume" in sys.argv)
+    main(sys.argv[1] if len(sys.argv) > 1 else "all")

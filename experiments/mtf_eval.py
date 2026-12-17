@@ -9,7 +9,7 @@
   ean/qr      : 모듈 오류 수 — 모듈(바코드 95개, QR 21x21+여백) 가운데 값을 0.5 로 갈라 이상적인 비트와 다른 개수.
                 OpenCV 디코더는 합성의 선명한 바코드도 놓쳐(입력에서도 들쭉날쭉) 지표로 쓰지 않는다.
   text_*_bias : 글 영역 검정 픽셀 수 / 이상적인 검정 픽셀 수 (1 이면 획 굵기 그대로)
-python experiments/mtf_eval.py [--save DIR [--before OLD_DIR]]  -> results/mtf_eval.csv (+ figures/mtf_eval.jpg)
+python experiments/mtf_eval.py [--save DIR [--before OLD_DIR]]  -> results/mtf_eval.csv (+ results/figures/mtf_eval.jpg)
   앱 결과: DIR 에 kt_<장면>_clean.png / kt_<장면>_bin.png 가 있으면 함께 잰다 (Enhance.enhance(입력, null, crop=false)).
 """
 from __future__ import annotations

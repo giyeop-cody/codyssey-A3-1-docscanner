@@ -7,7 +7,7 @@
   Delta     = S_oracle - S_single          -> 파라미터 딜레마의 크기 (= 입력에 따라 파라미터를 고르는 방법이 얻을 수 있는 여지)
 
 Level 0 파이프라인(블러 -> Canny -> 윤곽선 -> approxPolyDP)으로 돈다. 이 세 파라미터가 직접 작용하는 곳이 Level 0 이기 때문이다.
-출력: results/param_grid.csv, results/param_grid_summary.json, figures/param_heatmap.png, figures/param_dilemma_pair.png
+출력: results/param_grid.csv, results/param_grid_summary.json, results/figures/param_heatmap.png, results/figures/param_dilemma_pair.png
 """
 from __future__ import annotations
 

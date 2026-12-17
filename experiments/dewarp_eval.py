@@ -5,7 +5,7 @@
   A) 합성 곡률: 이미 펴진 스캔본(05, 11, 19, 12)에 원통형 곡률을 입혀 텍스트 라인 처짐(bow)이
      dewarp 전후로 어떻게 변하는지 잰다. 원통형(한 방향) 과 양방향 곡률을 비교한다.
   B) 실제 구겨짐: 02, 04 에 Level 1 결과 + dewarp 를 적용해 본다 (Level 3: 기록과 분석).
-출력: results/dewarp_eval.csv, figures/dewarp_synthetic.png, figures/dewarp_crumpled.png
+출력: results/dewarp_eval.csv, results/figures/dewarp_synthetic.png, results/figures/dewarp_crumpled.png
 """
 from __future__ import annotations
 

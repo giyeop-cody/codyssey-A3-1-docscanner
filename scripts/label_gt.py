@@ -3,7 +3,7 @@
 1) 사람이 data/gt_approx.json 에 대략 꼭짓점을 적는다 (긴 변 1000px 작업 좌표).
 2) 각 변 주변 밴드(±12 -> ±6 -> ±3px) 안의 Canny 엣지점으로 직선을 다시 맞춘다 (총최소제곱).
 3) 이웃한 두 직선의 교점(동차 좌표 외적)을 꼭짓점으로 삼는다. 화면 밖 꼭짓점도 이렇게 외삽된다.
-4) 원본 해상도 좌표로 data/gt_corners.json 에 저장하고, 검수용 확대 이미지를 figures/gt_check/ 에 남긴다.
+4) 원본 해상도 좌표로 data/gt_corners.json 에 저장하고, 검수용 확대 이미지를 results/figures/gt_check/ 에 남긴다.
 
 사람은 검수 이미지를 보고 틀린 것이 있으면 1) 로 돌아가 고친다.
 """
@@ -82,7 +82,7 @@ def check_image(img_small, quad, path):
 def main():
     approx = json.load(open(os.path.join(ROOT, "data", "gt_approx.json"), encoding="utf-8"))
     out = {"_comment": "원본 해상도 좌표, 좌상-우상-우하-좌하. null = 정답 정의 불가 (꼭짓점/변이 화면 밖 또는 다중 문서)."}
-    os.makedirs(os.path.join(ROOT, "figures", "gt_check"), exist_ok=True)
+    os.makedirs(os.path.join(ROOT, "results", "figures", "gt_check"), exist_ok=True)
     for key, val in approx.items():
         if key.startswith("_"):
             continue
@@ -98,7 +98,7 @@ def main():
         q = refine(to_gray(small), val)
         shift = np.abs(q - np.asarray(val, dtype=float)).max()
         print(f"{key}: refined (max shift {shift:.1f}px)")
-        check_image(small, q, os.path.join(ROOT, "figures", "gt_check", f"{key}.jpg"))
+        check_image(small, q, os.path.join(ROOT, "results", "figures", "gt_check", f"{key}.jpg"))
         out[key] = np.round(q / s, 1).tolist()
     with open(os.path.join(ROOT, "data", "gt_corners.json"), "w", encoding="utf-8") as fp:
         json.dump(out, fp, ensure_ascii=False, indent=1)

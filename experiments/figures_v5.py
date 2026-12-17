@@ -2,9 +2,9 @@
 
 python experiments/figures_v5.py
   -> results/shape_types.csv     이미지마다 가설 3개의 판정, 고른 가설, 외곽 유형, 사각형을 바꿨는지
-  -> figures/shape_types.jpg     유형별 예시: 외곽 다각형의 꼭짓점을 화면 테두리 위(파랑) / 화면 안 볼록(초록) /
+  -> results/figures/shape_types.jpg     유형별 예시: 외곽 다각형의 꼭짓점을 화면 테두리 위(파랑) / 화면 안 볼록(초록) /
                                  화면 안 오목(빨강)으로 칠하고, 새 사각형(빨간 선)을 겹친다
-  -> figures/shape_hyps.jpg      가설 선택 예시: 사각형 / 배경 / 색 마스크와 기각 사유
+  -> results/figures/shape_hyps.jpg      가설 선택 예시: 사각형 / 배경 / 색 마스크와 기각 사유
 """
 from __future__ import annotations
 

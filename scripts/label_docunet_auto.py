@@ -30,7 +30,7 @@ REC = os.path.join(ROOT, "data", "images_recovered")
 DUMP = os.path.join(ROOT, ".tmp", "cands_all.json")
 GT = os.path.join(ROOT, "data", "docunet_gt_corners_full.json")
 FIX = os.path.join(ROOT, "data", "docunet_gt_fix.json")
-SHEET = os.path.join(ROOT, "figures", "docunet_label")
+SHEET = os.path.join(ROOT, "results", "figures", "docunet_label")
 
 
 def pick_for(cands: list[dict]) -> dict | None:

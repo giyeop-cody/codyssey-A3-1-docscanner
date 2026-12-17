@@ -28,7 +28,7 @@ def load(name):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    rows = [r["image"] for r in csv.DictReader(open(os.path.join(ROOT, "output/compare/index.csv")))
+    rows = [r["image"] for r in csv.DictReader(open(os.path.join(ROOT, "results/compare/index.csv")))
             if r["valid"] == "False"]
     for name in rows:
         im = load(name)

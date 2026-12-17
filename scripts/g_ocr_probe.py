@@ -104,7 +104,7 @@ if __name__ == "__main__":
             rows.append(dict(photo=photo.split(".")[0], cond=cond, d_ocr=None if d is None else round(d, 5),
                              pairs=n, gt_boxes=len(gb), sub_boxes=len(sb)))
             print(rows[-1], flush=True)
-    with open(os.path.join(ROOT, "figures", "scoring_g_ocr.csv"), "w", newline="") as f:
+    with open(os.path.join(ROOT, "results", "figures", "scoring_g_ocr.csv"), "w", newline="") as f:
         import csv
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()

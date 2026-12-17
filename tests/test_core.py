@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from docscan.convolution import (conv2d_loop, conv2d_strided, conv2d_vectorized,  # noqa: E402
                                  gaussian_blur_separable, gaussian_kernel)
 from docscan.geometry import (apply_homography, estimate_aspect_ratio, homography_dlt,  # noqa: E402
-                              order_points, validate_quad)
+                              order_points, ordering_ambiguous, validate_quad)
 from docscan.metrics import corner_error  # noqa: E402
 from docscan.pipeline import scan  # noqa: E402
 
@@ -31,6 +31,15 @@ def test_order_points_45deg_diamond_has_four_distinct_corners():
     # 시계방향(이미지 좌표)인지: 부호 있는 면적 > 0
     x, y = out[:, 0], out[:, 1]
     assert 0.5 * (np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) > 0
+
+
+def test_order_points_clockwise_tilted_card_is_landscape():
+    # (26차) cv19_14: 시계방향으로 눕혀 찍힌 가로 명함. 왼쪽 끝 점의 x+y 가 좌상보다 작아
+    # x+y 규칙이 모호해지면, 그 점은 좌하이므로 그 다음(시계방향) 점이 좌상이어야 한다.
+    pts = np.array([[183.7, 332.3], [623.1, 140.3], [1333.2, 390.5], [1099.0, 825.4]], float)
+    out = order_points(pts)
+    assert np.allclose(out[0], [623.1, 140.3])   # 좌상 = 가장 위쪽 꼭짓점
+    assert np.allclose(out[2], [1099.0, 825.4])  # 우하 = 가장 아래쪽 꼭짓점
 
 
 # ---------------------------------------------------------------- 호모그래피
@@ -645,3 +654,67 @@ def test_enhance_keeps_fine_bars_open():
         assert r[f"v{p}_binerr"] < 0.05 and r[f"h{p}_binerr"] < 0.05, r
     assert r["ean3_clean"] == 0 and r["ean3_bin"] == 0, r
     assert r["text_bin_bias"] < 1.2, r
+
+
+def test_fill_outside_paper_uses_paper_color_not_white():
+    """(26차) 종이 모서리가 사진 밖으로 잘린 곳은 흰 삼각형으로 두지 않고 종이 가장자리 색으로 채운다 (cv19_16).
+
+    사진 가장자리 색을 그대로 이어 붙이면(Replicate) 모서리에 걸린 펜·손이 줄지어 번지므로 (cv19_10),
+    사진 안이면서 종이인 픽셀 중 가장 가까운 것의 색을 쓴다. 사진 안의 배경(펜·손)은 그대로 둔다.
+    """
+    from docscan.pipeline import _fill_outside_paper
+    img = np.zeros((40, 60, 3), np.uint8)
+    img[:] = (200, 190, 180)                     # 종이
+    img[:, 40:] = (255, 255, 255)                # 사진 밖 (흰 채움)
+    img[10:20, 30:36] = (10, 20, 120)            # 사진 안, 종이 위에 놓인 파란 펜
+    paper = np.zeros((40, 60), np.uint8)
+    paper[:, :40] = 1
+    inphoto = np.zeros((40, 60), np.uint8)
+    inphoto[:, :40] = 1
+    out = _fill_outside_paper(img, paper, inphoto)
+    assert tuple(out[5, 50]) == (200, 190, 180)          # 사진 밖 = 종이 가장자리 색
+    assert tuple(out[5, 55]) == (200, 190, 180)
+    assert tuple(out[15, 32]) == (10, 20, 120)           # 사진 안의 펜은 그대로
+    assert tuple(out[30, 5]) == (200, 190, 180)          # 사진 안 종이도 그대로
+
+
+def test_fill_outside_paper_keeps_white_without_paper_mask():
+    from docscan.pipeline import _fill_outside_paper
+    img = np.full((10, 10, 3), 255, np.uint8)
+    paper = np.zeros((10, 10), np.uint8)      # 종이를 못 찾았다
+    inphoto = np.zeros((10, 10), np.uint8)
+    inphoto[:, :5] = 1
+    out = _fill_outside_paper(img, paper, inphoto)
+    assert (out == 255).all()                 # 흰색 그대로
+
+
+# ---------------------------------------------------------------- (36차) 글줄 방향
+def test_ordering_ambiguous_flags_the_45_degree_case():
+    # cv19_14: x+y 최소와 y-x 최대가 같은 점에서 뽑혀 순서가 모호하다
+    q = np.array([[623.1, 140.3], [1333.2, 390.5], [1099.0, 825.4], [183.7, 332.3]])
+    assert ordering_ambiguous(q)
+    assert not ordering_ambiguous(np.array([[0, 0], [10, 0], [10, 10], [0, 10]], float))
+
+
+def _bars_page(rows=40, cols=200):
+    img = np.full((120, cols), 255, np.uint8)
+    for y in range(10, 110, rows // 4):
+        img[y:y + 3, 15:cols - 15] = 0
+    return img
+
+
+def test_vote_rotation_keeps_upright_text():
+    from docscan.pipeline import _vote_rotation
+    assert _vote_rotation(_bars_page()) == 0
+
+
+def test_vote_rotation_stands_sideways_text_up():
+    from docscan.pipeline import _vote_rotation
+    # 90도 누운 글줄: 0도에서는 세로 막대라 글줄이 안 묶이고, 90도에서만 긴 가로줄이 된다
+    assert _vote_rotation(np.rot90(_bars_page())) in (1, 3)
+
+
+def test_vote_rotation_never_flips_180():
+    from docscan.pipeline import _vote_rotation
+    # 거꾸로 문서는 180도에서 글줄이 같게 잡힌다. 180도는 후보가 아니므로 0 또는 90도다.
+    assert _vote_rotation(np.rot90(_bars_page(), 2)) in (0, 1, 3)

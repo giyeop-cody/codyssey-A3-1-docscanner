@@ -1,6 +1,6 @@
 """(9차) 콜라주(cv19_20) 패널 분할 결과: 이음매 위치, 패널별 검출 사각형, 펴진 결과.
 
-출력: figures/collage_panels.jpg (위: 원본 + 이음매/패널별 사각형, 아래: 패널별 펴진 결과 | 후처리)
+출력: results/figures/collage_panels.jpg (위: 원본 + 이음매/패널별 사각형, 아래: 패널별 펴진 결과 | 후처리)
 """
 from __future__ import annotations
 
@@ -52,4 +52,4 @@ for r in rows:
     s = np.hstack(r)
     s = cv2.copyMakeBorder(s, 0, 0, 0, max(0, W - s.shape[1]), cv2.BORDER_CONSTANT, value=(255, 255, 255))[:, :W]
     out.append(s)
-cv2.imwrite(os.path.join(ROOT, "figures", "collage_panels.jpg"), np.vstack(out), [cv2.IMWRITE_JPEG_QUALITY, 80])
+cv2.imwrite(os.path.join(ROOT, "results", "figures", "collage_panels.jpg"), np.vstack(out), [cv2.IMWRITE_JPEG_QUALITY, 80])

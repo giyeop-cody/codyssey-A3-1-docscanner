@@ -8,7 +8,7 @@
   ΔE = Lab 색 차이 (결과 vs 정답)
   종이 = 빈 종이 영역 평균 밝기 (255 에 가까워야 함: 그림자가 남지 않아야)
 
-출력: results/faint_eval.csv, figures/faint_eval.jpg, 그리고 Kotlin 비교용 장면 (scratch 폴더, 인자로 줄 때)
+출력: results/faint_eval.csv, results/figures/faint_eval.jpg, 그리고 Kotlin 비교용 장면 (scratch 폴더, 인자로 줄 때)
 사용: python experiments/faint_eval.py [장면_저장_폴더]
 """
 from __future__ import annotations
