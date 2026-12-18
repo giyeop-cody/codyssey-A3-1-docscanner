@@ -39,4 +39,5 @@
 | `technique_eval.csv`, `technique_final.csv` | 표준 기법(CLAHE·Bilateral·NLM·Sauvola·Otsu) 이진화 F — 단독 / enhance 앞뒤에 넣었을 때 |
 | `technique_detect.csv`, `technique_deskew.csv` | 검출 앞 전처리별 꼭짓점 적중, Projection 기울기 보정 전후 각도 |
 | `stage_eval.csv`, `stage_eval_v30.csv` | (29·30차) 기하가 맞은 60장의 단계별(원근만·외곽선·경계·펴기 전후·최종) `res`·종횡비·관문 판단. v30 은 종횡비 지키기를 넣은 뒤 |
+| `pitch_eval.csv`, `pitch_eval_synth.csv` | (31차) 줄 간격 고르기: DocUNet 60장 `res` (모드별·반대·뒤집기 대조·지표 잡음), 합성 24장 잉크 IoU |
 | `textseed_eval.csv` | (30차) 글줄 묶음에서 출발한 꼭짓점 후보 vs 기본 검출 (101장, 꼭짓점 거리·편 결과의 글줄 수) |

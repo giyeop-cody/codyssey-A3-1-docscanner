@@ -637,3 +637,128 @@ def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=IMAGE_INTE
     if return_maps:
         return out, info, maps
     return out, info
+
+
+# ---------------------------------------------------------------------------
+# (31차) 줄 간격 고르기: 곡면 모델은 줄을 곧게만 만들고 줄 사이 간격은 손대지 않는다.
+# 종이가 위아래로 기울거나 휘면 한쪽 줄 간격이 좁아진다(원근·곡면의 세로 눌림). 이웃 줄 간격을 y 의 1차 함수로
+# 맞추고, 좁은 쪽을 늘린다. DocUNet 정답 비교에서 반대로 늘리거나 뒤집으면 나빠져(대조 실험) 신호임을 확인했다.
+# ---------------------------------------------------------------------------
+PITCH_DEG = 1          # 줄 간격 추세의 차수 (2차는 흔들렸다). 지금은 1차만 쓴다
+PITCH_STRENGTH = 0.5   # 늘림 = (중앙 간격 / 간격(y)) ** 이 값. 1 은 넘쳐 고친다 (문단·제목 간격 차이가 섞임)
+PITCH_CLIP = (0.7, 1.4)
+PITCH_MIN = 6          # 이웃 줄 간격이 이보다 적으면 하지 않는다
+PITCH_SPAN = 0.4       # 간격 표본이 높이의 이 비율 넘게 퍼져야 한다
+
+
+def _line_rows(binary: np.ndarray, min_width_ratio: float = 0.2):
+    """text_lines 와 같은 방법으로 줄을 잡고, 줄마다 (중앙 y, x0, x1, 두께) 를 낸다. 두께 = 열마다 잉크 세로 폭의 중앙값."""
+    h, w = binary.shape[:2]
+    ink = (binary < 128).astype(np.uint8) * 255
+    kx = max(9, w // 35)
+    merged = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (kx, 1)))
+    merged = cv2.morphologyEx(merged, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (kx // 2, 1)))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(merged, 8)
+    rows = []
+    for i in range(1, n):
+        x, y, bw, bh, _ = stats[i]
+        if bw < min_width_ratio * w or bh > 0.06 * h or bh < 2:
+            continue
+        sub = lab[y:y + bh, x:x + bw] == i
+        cnt = sub.sum(0)
+        cols = cnt > 0
+        if cols.sum() < 8:
+            continue
+        yc = (sub * np.arange(bh)[:, None]).sum(0)[cols] / cnt[cols]
+        rows.append((y + float(np.median(yc)), float(x), float(x + bw), float(np.median(cnt[cols]))))
+    return sorted(rows)
+
+
+def _robust_line(v, z, iters: int = 3):
+    A = np.vander(v, 2)
+    keep = np.ones(len(z), bool)
+    for _ in range(iters):
+        c, *_ = np.linalg.lstsq(A[keep], z[keep], rcond=None)
+        r = z - A @ c
+        s = 1.4826 * np.median(np.abs(r[keep])) + 1e-6
+        keep = np.abs(r) < 2.5 * s + 0.5
+    return c, keep
+
+
+PITCH_MODE = "pitch"   # pitch: 줄 간격만 / height: 글자 높이만 / agree: 둘이 같은 쪽으로 변할 때 더 작은 쪽만큼
+PITCH_MAX_SPREAD = 0.12  # 줄 간격이 1차 추세에서 흩어진 정도(중앙 간격 대비)가 이보다 크면 서식(표 칸·문단)으로 보고 하지 않는다
+
+
+def pitch_profile(binary: np.ndarray, deg: int = PITCH_DEG, strength: float = PITCH_STRENGTH, mode: str | None = None):
+    """행마다 세로 늘림 배율 s(y) (길이 h) 와 정보. 쓸 수 없으면 (None, info).
+
+    원근·곡면의 세로 눌림은 줄 간격을 한쪽으로 고르게 줄인다. 서식(표 칸 높이, 문단 간격)은 간격을 들쭉날쭉하게 바꾼다.
+    그래서 간격이 1차 추세에서 크게 흩어지면(PITCH_MAX_SPREAD) 하지 않는다. 글자 높이를 함께 보는 agree 는
+    서식에 더 안전하지만 DocUNet·합성에서 효과가 작아 기본은 pitch 다 (README 6.10).
+    """
+    mode = mode or PITCH_MODE
+    h, w = binary.shape[:2]
+    st = _line_rows(binary)
+    d = []
+    for i in range(len(st) - 1):
+        a = st[i]
+        for b in st[i + 1:i + 4]:   # 같은 단의 바로 아래 줄 (가로로 절반 넘게 겹침)
+            ov = min(a[2], b[2]) - max(a[1], b[1])
+            if ov > 0.5 * min(a[2] - a[1], b[2] - b[1]):
+                d.append(((a[0] + b[0]) / 2, b[0] - a[0]))
+                break
+    info = {"n_pitch": len(d), "mode": mode}
+    if len(d) < PITCH_MIN:
+        return None, info
+    d = np.array(d)
+    p0 = np.median(d[:, 1])
+    d = d[(d[:, 1] > 0.6 * p0) & (d[:, 1] < 1.4 * p0)]   # 문단 사이·제목은 뺀다
+    if len(d) < PITCH_MIN or np.ptp(d[:, 0]) < PITCH_SPAN * h:
+        info["reason"] = "few_or_narrow"
+        return None, info
+    vp = 2 * d[:, 0] / h - 1
+    cp, keep = _robust_line(vp, d[:, 1])
+    t = np.array([(r[0], r[3]) for r in st])
+    t0 = np.median(t[:, 1])
+    t = t[(t[:, 1] > 0.6 * t0) & (t[:, 1] < 1.5 * t0)]   # 제목(큰 글자)은 뺀다
+    if len(t) < PITCH_MIN:
+        if mode != "pitch":
+            info["reason"] = "few_heights"
+            return None, info
+        t = np.array([(r[0], r[3]) for r in st])
+    vt = 2 * t[:, 0] / h - 1
+    ct, _ = _robust_line(vt, t[:, 1])
+    lo, hi = max(vp.min(), vt.min()), min(vp.max(), vt.max())
+    gp = cp[0] / max(np.polyval(cp, 0.0), 1e-6)    # 높이 1(정규화 v 단위)당 상대 변화
+    gt = ct[0] / max(np.polyval(ct, 0.0), 1e-6)
+    rp = d[keep, 1] - np.polyval(cp, vp[keep])
+    info.update(slope_pitch=round(float(gp), 4), slope_height=round(float(gt), 4), n_used=int(keep.sum()),
+                n_kept=len(d), spread=round(float(1.4826 * np.median(np.abs(rp)) / p0), 4))
+    if info["spread"] > PITCH_MAX_SPREAD:
+        info["reason"] = "irregular_pitch"
+        return None, info
+    if mode == "pitch":
+        g, c, v = gp, cp, vp
+    elif mode == "height":
+        g, c, v = gt, ct, vt
+    else:
+        if gp * gt <= 0:
+            info["reason"] = "cues_disagree"
+            return None, info
+        g = gp if abs(gp) < abs(gt) else gt
+        c, v = np.array([g, 1.0]), np.clip(np.concatenate([vp, vt]), lo, hi) if hi > lo else vp
+    vv = np.clip(np.linspace(-1, 1, h), v.min(), v.max())   # 표본 밖은 끝값 유지
+    prof = np.polyval(c, vv)
+    if np.any(prof <= 0):
+        info["reason"] = "bad_fit"
+        return None, info
+    s = np.clip(np.median(prof) / prof, *PITCH_CLIP) ** strength
+    info["ratio"] = round(float(s.max() / s.min()), 3)
+    return s, info
+
+
+def stretch_map(s: np.ndarray, n: int) -> np.ndarray:
+    """늘림 배율 s (길이 n) -> 출력 좌표마다 읽을 원본 좌표. 전체 길이는 그대로."""
+    F = np.concatenate([[0.0], np.cumsum(s)[:-1]])
+    F = F * (n - 1) / F[-1]
+    return np.interp(np.arange(n), F, np.arange(n)).astype(np.float32)

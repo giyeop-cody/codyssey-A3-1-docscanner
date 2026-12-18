@@ -227,6 +227,7 @@ OUTLINE_MIN_AREA = 0.6     # (15차) 외곽 곡률 뒤 종이 면적이 이 비�
 KEEP_FLAT_ASPECT = True  # (29차) 외곽선·경계·곡면 단계가 바꾼 종횡비를 원근 보정(사영 추정)의 종횡비로 되돌린다
 ASPECT_TOL = 0.01         # 이 안의 차이는 그대로 둔다
 ASPECT_MAX_CHANGE = 0.2   # 이보다 크게 바뀌었으면 단계가 일부러 종이를 다시 잡은 것으로 보고 그대로 둔다
+PITCH_EVEN = True         # (31차) L4: 줄 간격을 y 방향으로 고른다 (dewarp.pitch_profile). 곡면 펴기 채택과 상관없이
 TRACE = None              # (29차) 평가용: dict 를 넣으면 단계별 중간 결과(줄인 영상)를 남긴다. 평소에는 None
 DEWARP_GAIN = 1.6         # flat_err / cv_err 비
 DEWARP_MIN_GAIN = 0.4     # flat_err - cv_err (높이 1000 기준 px)
@@ -487,6 +488,24 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                     if inphoto_w is not None:
                         inphoto_w = cv2.remap(inphoto_w, maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT)
         res.dewarp_info = info
+        if PITCH_EVEN:
+            try:
+                from .dewarp import pitch_profile, stretch_map
+                sy, pinfo = pitch_profile(binary)
+                if sy is not None:
+                    h, w = res.warped.shape[:2]
+                    mx, my = np.meshgrid(np.arange(w, dtype=np.float32), stretch_map(sy, h))
+                    rm = lambda m, it, bd: None if m is None else cv2.remap(m, mx, my, it, borderMode=bd)  # noqa: E731
+                    res.warped = rm(res.warped, IMAGE_INTERP, cv2.BORDER_REPLICATE)
+                    binary = scan_binarize(res.warped)
+                    paper_w = rm(paper_w, cv2.INTER_NEAREST, cv2.BORDER_REPLICATE)
+                    inphoto_w = rm(inphoto_w, cv2.INTER_NEAREST, cv2.BORDER_REPLICATE)
+                    dw_fill = rm(dw_fill, IMAGE_INTERP, cv2.BORDER_REPLICATE)
+                    pinfo["applied"] = True
+                res.dewarp_info["pitch"] = pinfo
+            except Exception as e:   # 단계 격리
+                res.dewarp_info["pitch"] = {"error": repr(e)}
+            _trace("pitch", res.warped)
     if KEEP_FLAT_ASPECT and level >= 2:
         # (29차) 펴기 단계들은 결과 크기를 다시 정한다(종이 외곽으로 자르기, 곡면 격자). DocUNet 정답 60장에서
         # 이것이 종횡비 8% 초과 오류를 12 -> 20 장으로 늘렸다. 넓이는 두고 비율만 원근 보정의 것으로 되돌린다.
