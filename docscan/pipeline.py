@@ -63,6 +63,12 @@ class ScanResult:
     candidates: list = field(default_factory=list)
 
 
+def _trace(key, img):
+    """(29차) TRACE 가 켜져 있으면 중간 결과를 긴 변 1000 px 로 줄여 남긴다 (단계별 정답 비교용)."""
+    if TRACE is not None and img is not None:
+        TRACE[key] = resize_max(img, 1000)[0].copy()
+
+
 def _paper_like_frame(small_bgr: np.ndarray, ring: float = 0.04, frac: float = 0.8) -> bool:
     """화면 테두리가 대부분 '밝고 채도 낮은' 종이 색인가? (배경 없이 문서만 찍힌 경우)"""
     h, w = small_bgr.shape[:2]
@@ -218,8 +224,15 @@ BOUNDARY_BOW_SLACK = 0.05  # 처짐 측정 잡음 (같은 이미지 재측정 �
 OUTLINE_MIN_AREA = 0.6     # (15차) 외곽 곡률 뒤 종이 면적이 이 비율 미만이면 파편이므로 채택하지 않는다
 # (10차) 곡면 dewarp 채택: 라인 단위 교차검증 오차(보지 않은 라인의 곧기)가 '펴지 않음'보다 이만큼 작을 때.
 # 처짐(bow, 라인마다 2차식)만 보면 물결처럼 요동치는 줄과 다단 편집의 짧은 줄은 거의 0 으로 재져 켜지지 않았다.
+KEEP_FLAT_ASPECT = True  # (29차) 외곽선·경계·곡면 단계가 바꾼 종횡비를 원근 보정(사영 추정)의 종횡비로 되돌린다
+ASPECT_TOL = 0.01         # 이 안의 차이는 그대로 둔다
+ASPECT_MAX_CHANGE = 0.2   # 이보다 크게 바뀌었으면 단계가 일부러 종이를 다시 잡은 것으로 보고 그대로 둔다
+TRACE = None              # (29차) 평가용: dict 를 넣으면 단계별 중간 결과(줄인 영상)를 남긴다. 평소에는 None
 DEWARP_GAIN = 1.6         # flat_err / cv_err 비
 DEWARP_MIN_GAIN = 0.4     # flat_err - cv_err (높이 1000 기준 px)
+DEWARP_MIN_FLAT_ERR = 1.5  # (29차) 펴기 전 라인 오차가 이보다 작으면(이미 거의 곧음) 펴지 않는다 (DocUNet 정답 비교로 정함)
+DEWARP_USE_BOW = True     # 자기 채점(처짐 감소)으로도 채택. (29차) DocUNet 에서 이 경로만으로 채택된 장은 1 장(50_2, 악화),
+                          # 과제 cv19_02(구겨짐)는 이 경로로 조금 나아져 둔다
 OUTLINE_LINES = True      # (11차) 곡면 맞춤에 종이 위/아래 외곽선을 더한다
 OUTLINE_PADDED = True     # (11차) 여백을 두고 펴고 종이 외곽으로 자른다
 
@@ -335,6 +348,8 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
     warped, _ = warp(image_bgr, quad, mode=aspect_mode)
     # 출력이 너무 크면 줄인다 (긴 변 2000px)
     wr, _ = resize_max(warped, 2000)
+    _trace("flat", wr)
+    flat_ratio = wr.shape[1] / wr.shape[0]
     paper_w = _paper_in_warped(image_bgr, s, quad, steps.get("paper_mask"), wr.shape, aspect_mode)
     inphoto_w = _inphoto_warped(image_bgr.shape, quad, wr.shape, aspect_mode)
     if level >= 2:
@@ -347,6 +362,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
             # 레벨 규칙: 한 단계는 '임시 결과' 를 만들고, 글자 줄로 재서 더 나빠지지 않았을 때만 아래 레벨 결과를
             # 바꾼다. 글자 줄이 없으면(그림·표) 비교할 수 없으므로 종이가 크게 줄지 않았는지로만 본다.
             cand, cp, ci = res.outline_info["img"], res.outline_info["paper_w"], res.outline_info["inphoto_w"]
+            _trace("outline", cand)
             ok, why = _outline_ok(wr, paper_w, cand, cp, res.outline_info)
             res.outline_info["accepted"] = ok
             if ok:
@@ -359,6 +375,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
         except Exception as e:   # (15차) 단계 격리: 경계 보정이 죽으면 아래 단계 결과를 그대로 쓴다
             wb, binfo = None, {"applied": False, "error": repr(e)}
         if binfo.get("applied"):
+            _trace("boundary", wb)
             # 텍스트 라인으로 잴 수 있으면 처짐이 커지지 않을 때만 채택한다 (d08, d14 에서 경계 보정이 처짐을 키웠다).
             b0 = straightness(scan_binarize(wr))["bow"]
             b1 = straightness(scan_binarize(wb))["bow"]
@@ -388,6 +405,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
         bmask = binfo.pop("mask_full", None)
         res.boundary_info = binfo
     res.warped = wr
+    _trace("pre_dewarp", wr)
     dw_fill = None
     binary = scan_binarize(wr)
     res.straight_before = straightness(binary)
@@ -444,6 +462,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                 dw = cv2.remap(image_bgr, mx[y0:y1, x0:x1], my[y0:y1, x0:x1], IMAGE_INTERP,
                                borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
                 pd, ipd = pd[y0:y1, x0:x1], ipd[y0:y1, x0:x1]
+            _trace("dewarp", dw)
             b2 = scan_binarize(dw)
             after = straightness(b2)
             # 예전 기준: 처짐이 크고 (straight_thr) 펴서 줄어들면 채택.
@@ -451,8 +470,11 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                       and after["bow"] is not None and after["bow"] < sb["bow"])
             # '펴고 나서 처짐이 커지면 버림' 은 넣지 않는다: 펴면 기울었던 라인이 새로 잡혀 라인 집합이 달라지므로
             # 전후 처짐을 비교할 수 없다 (cv19_10: 라인 11 → 19 개, 처짐 0.37 → 1.12 인데 눈으로는 곧아졌다).
-            info.update(cv_gain=round(e0 - e1, 3), cv_ok=bool(cv_ok), bow_ok=bool(bow_ok))
-            info["accepted"] = bool(cv_ok or bow_ok)
+            # (29차) 정답(DocUNet 스캔)과 비교하면 이미 거의 곧은 장(flat_err < 1.5)을 펴면 오히려 나빠졌다
+            # (33_1 +7.7 px, 57_1 +1.5 px). 문턱은 쪽 단위 교차검증에서 모든 겹이 1.5 를 골랐다.
+            flat_ok = e0 >= DEWARP_MIN_FLAT_ERR
+            info.update(cv_gain=round(e0 - e1, 3), cv_ok=bool(cv_ok), bow_ok=bool(bow_ok), flat_ok=bool(flat_ok))
+            info["accepted"] = bool((cv_ok and flat_ok) or (DEWARP_USE_BOW and bow_ok))
             if info["accepted"]:
                 res.warped, binary = dw, b2
                 if pv is not None:
@@ -465,6 +487,18 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                     if inphoto_w is not None:
                         inphoto_w = cv2.remap(inphoto_w, maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT)
         res.dewarp_info = info
+    if KEEP_FLAT_ASPECT and level >= 2:
+        # (29차) 펴기 단계들은 결과 크기를 다시 정한다(종이 외곽으로 자르기, 곡면 격자). DocUNet 정답 60장에서
+        # 이것이 종횡비 8% 초과 오류를 12 -> 20 장으로 늘렸다. 넓이는 두고 비율만 원근 보정의 것으로 되돌린다.
+        h, w = res.warped.shape[:2]
+        if ASPECT_TOL < abs((w / h) / flat_ratio - 1) < ASPECT_MAX_CHANGE:
+            nw, nh = max(1, round((h * w * flat_ratio) ** 0.5)), max(1, round((h * w / flat_ratio) ** 0.5))
+            res.warped = cv2.resize(res.warped, (nw, nh), interpolation=cv2.INTER_CUBIC)
+            binary = scan_binarize(res.warped)
+            near = lambda m: None if m is None else cv2.resize(m, (nw, nh), interpolation=cv2.INTER_NEAREST)  # noqa: E731
+            paper_w, inphoto_w, dw_fill = near(paper_w), near(inphoto_w), \
+                (None if dw_fill is None else cv2.resize(dw_fill, (nw, nh), interpolation=cv2.INTER_CUBIC))
+            res.orient_info["aspect_restored"] = [round(w / h, 4), round(flat_ratio, 4)]
     res.straight_after = straightness(binary)
     res.scan = binary
     res.paper_warped, res.inphoto_warped = paper_w, inphoto_w

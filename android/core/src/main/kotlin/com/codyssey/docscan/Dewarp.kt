@@ -28,6 +28,8 @@ object Dewarp {
     const val FLOW_MIN_LINES = 10
     const val GAIN = 1.6          // pipeline.DEWARP_GAIN
     const val MIN_GAIN = 0.4      // pipeline.DEWARP_MIN_GAIN (높이 1000 기준 px)
+    const val MIN_FLAT_ERR = 1.5  // pipeline.DEWARP_MIN_FLAT_ERR (29차: 이미 거의 곧으면 펴지 않음)
+    const val USE_BOW = true      // pipeline.DEWARP_USE_BOW
     const val STRAIGHT_THR = 2.0
 
     class Line(val xs: DoubleArray, val ys: DoubleArray)
@@ -310,7 +312,7 @@ object Dewarp {
         val (outSmall, _) = Pre.resizeMax(out, WORK)
         val after = bow(Pre.scanBinarize(outSmall))
         val bowOk = before != null && before > STRAIGHT_THR && after != null && after < before
-        val acc = cvOk || bowOk
+        val acc = (cvOk && e0 >= MIN_FLAT_ERR) || (USE_BOW && bowOk)
         val info = Info(lines.size, intArrayOf(f.P, f.Q), e1, e0, true, acc, before, after, dropped, if (acc) "ok" else "no_gain")
         return if (acc) Triple(out, Pair(mx, my), info) else Triple(null, null, info)
     }
