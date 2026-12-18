@@ -28,7 +28,7 @@ object Dewarp {
     const val FLOW_MIN_LINES = 10
     const val GAIN = 1.6          // pipeline.DEWARP_GAIN
     const val MIN_GAIN = 0.4      // pipeline.DEWARP_MIN_GAIN (높이 1000 기준 px)
-    const val MIN_FLAT_ERR = 1.5  // pipeline.DEWARP_MIN_FLAT_ERR (29차: 이미 거의 곧으면 펴지 않음)
+    const val MIN_FLAT_ERR = 0.0  // pipeline.DEWARP_MIN_FLAT_ERR (29차: 시험했으나 끔)
     const val USE_BOW = true      // pipeline.DEWARP_USE_BOW
     const val STRAIGHT_THR = 2.0
 

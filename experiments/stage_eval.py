@@ -3,6 +3,7 @@
     .venv/bin/python experiments/stage_eval.py run      # 기하가 맞은 장을 Level 4 로 다시 돌리며 단계별 중간 결과를 남긴다
     .venv/bin/python experiments/stage_eval.py run_b    # (선택) 두 번째 작업자: 뒤에서부터
     .venv/bin/python experiments/stage_eval.py score    # 단계별 res·종횡비 -> results/stage_eval.csv
+    .venv/bin/python experiments/stage_eval.py gate     # 펴기 관문 변형을 정답 res 로 모의 (쪽 단위 한 쪽 빼기 교차검증)
     STAGE_TAG=v30 .venv/bin/python experiments/stage_eval.py run|score   # 다른 폴더·csv 에 (규칙을 바꾼 뒤 다시 잴 때)
 
 29차 결과: results/stage_eval.csv 는 규칙 3·4 를 넣기 전, results/stage_eval_v30.csv 는 넣은 뒤다.
@@ -131,5 +132,43 @@ def score():
         w.writerows(rows)
 
 
+def gate():
+    """펴기 관문 변형 모의: 채택이면 res_dewarp, 아니면 res_pre_dewarp 를 쓴다 (results/stage_eval.csv, 29차 이전 실행).
+    오차는 높이 1000 기준으로 맞춘다 (cv_gain = (flat_err - cv_err) * 1000 / 높이 에서 비율을 되찾는다)."""
+    import collections
+    done, R = _done(), []
+    for r in csv.DictReader(open(CSV)):
+        d = done[r["id"]]["dewarp"]
+        if not d.get("applied") or r.get("res_dewarp", "") == "":
+            continue
+        k = d["cv_gain"] / (d["flat_err"] - d["cv_err"]) if d["flat_err"] != d["cv_err"] else 1.0
+        R.append(dict(id=r["id"], pre=float(r["res_pre_dewarp"]), dw=float(r["res_dewarp"]), acc=d["accepted"],
+                      cv=d["cv_ok"], bow=d["bow_ok"], e0=d["flat_err"] * k, e1=d["cv_err"] * k, n=d["n_lines"]))
+
+    def ev(g, rows=R):
+        v = [x["dw"] if g(x) else x["pre"] for x in rows]
+        return (round(float(np.mean(v)), 3), sum(map(g, rows)), sum(a - x["pre"] < -1 for a, x in zip(v, rows)),
+                sum(a - x["pre"] > 1 for a, x in zip(v, rows)))
+
+    print(len(R), "장 (평균 res, 채택, 1 px 넘게 나아짐, 1 px 넘게 나빠짐)")
+    print("펴지 않음", ev(lambda x: False))
+    print("정답을 아는 관문(상한)", ev(lambda x: x["dw"] < x["pre"]))
+    print("지금 (cv or bow)", ev(lambda x: x["acc"]))
+    print("cv 만", ev(lambda x: x["cv"]))
+    for T in (0.5, 1.0, 1.5, 2.0):
+        print(f"cv and e0>={T} or bow", ev(lambda x: (x["cv"] and x["e0"] >= T) or x["bow"]))
+    feats = ("e0", "e1", "n")
+    cands = [(f, t, s) for f in feats for t in sorted({x[f] for x in R}) for s in (1, -1)]
+    mk = lambda c: (lambda x: x["cv"]) if c is None else (lambda x: x["cv"] and x[c[0]] * c[2] >= c[1] * c[2])  # noqa: E731
+    pages = sorted({x["id"].split("_")[0] for x in R})
+    out, picks = [], []
+    for p in pages:
+        tr = [x for x in R if x["id"].split("_")[0] != p]
+        best = min(cands + [None], key=lambda c: ev(mk(c), tr)[0])
+        picks.append(best if best is None else best[0])
+        out += [x["dw"] if mk(best)(x) else x["pre"] for x in R if x["id"].split("_")[0] == p]
+    print("특징 하나 문턱 (한 쪽 빼기 교차검증)", round(float(np.mean(out)), 3), collections.Counter(picks).most_common(3))
+
+
 if __name__ == "__main__":
-    {"run": run, "run_b": lambda: run(True), "score": score}[sys.argv[1] if len(sys.argv) > 1 else "run"]()
+    {"run": run, "run_b": lambda: run(True), "score": score, "gate": gate}[sys.argv[1] if len(sys.argv) > 1 else "run"]()

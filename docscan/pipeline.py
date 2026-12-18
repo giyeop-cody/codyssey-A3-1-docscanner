@@ -230,7 +230,7 @@ ASPECT_MAX_CHANGE = 0.2   # 이보다 크게 바뀌었으면 단계가 일부러
 TRACE = None              # (29차) 평가용: dict 를 넣으면 단계별 중간 결과(줄인 영상)를 남긴다. 평소에는 None
 DEWARP_GAIN = 1.6         # flat_err / cv_err 비
 DEWARP_MIN_GAIN = 0.4     # flat_err - cv_err (높이 1000 기준 px)
-DEWARP_MIN_FLAT_ERR = 1.5  # (29차) 펴기 전 라인 오차가 이보다 작으면(이미 거의 곧음) 펴지 않는다 (DocUNet 정답 비교로 정함)
+DEWARP_MIN_FLAT_ERR = 0.0  # (29차) 펴기 전 라인 오차 하한(높이 1000 기준). 재 보니 정답과 가까워지는 문턱이 없어 끔 (README 6.8)
 DEWARP_USE_BOW = True     # 자기 채점(처짐 감소)으로도 채택. (29차) DocUNet 에서 이 경로만으로 채택된 장은 1 장(50_2, 악화),
                           # 과제 cv19_02(구겨짐)는 이 경로로 조금 나아져 둔다
 OUTLINE_LINES = True      # (11차) 곡면 맞춤에 종이 위/아래 외곽선을 더한다
@@ -470,8 +470,8 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                       and after["bow"] is not None and after["bow"] < sb["bow"])
             # '펴고 나서 처짐이 커지면 버림' 은 넣지 않는다: 펴면 기울었던 라인이 새로 잡혀 라인 집합이 달라지므로
             # 전후 처짐을 비교할 수 없다 (cv19_10: 라인 11 → 19 개, 처짐 0.37 → 1.12 인데 눈으로는 곧아졌다).
-            # (29차) 정답(DocUNet 스캔)과 비교하면 이미 거의 곧은 장(flat_err < 1.5)을 펴면 오히려 나빠졌다
-            # (33_1 +7.7 px, 57_1 +1.5 px). 문턱은 쪽 단위 교차검증에서 모든 겹이 1.5 를 골랐다.
+            # (29차) 이미 거의 곧은 장을 펴면 나빠진 예(33_1, 57_1)가 있어 하한을 시험했으나, 같은 범위에
+            # 펴서 나아진 장(59_2, 12_1, 34_2, 26_1)이 섞여 쪽 단위 교차검증에서 오히려 나빴다. 기본 0 (끔).
             flat_ok = e0 >= DEWARP_MIN_FLAT_ERR
             info.update(cv_gain=round(e0 - e1, 3), cv_ok=bool(cv_ok), bow_ok=bool(bow_ok), flat_ok=bool(flat_ok))
             info["accepted"] = bool((cv_ok and flat_ok) or (DEWARP_USE_BOW and bow_ok))

@@ -147,12 +147,10 @@ def crop_quad(small, pad=0.8, min_side=0.12, grow=1.5, tries=3):
 
 
 def line_count(small, quad):
-    """사각형으로 편 영상(높이 1000)의 글줄 수와 길이 합."""
+    """사각형으로 편 영상(작업 해상도 그대로, 키우지 않음: 글줄 높이 필터가 3..12 px)의 글줄 수와 길이 합."""
     if quad is None:
         return 0, 0
-    w = warp(small, np.asarray(quad, np.float32).reshape(4, 2))
-    s = 1000.0 / w.shape[0]
-    w = cv2.resize(w, None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC if s > 1 else cv2.INTER_AREA)
+    w = warp(small, np.asarray(quad, np.float32).reshape(4, 2))[0]
     ok, lab, st, M, D = _lines_at(_ink(w), 0)
     return int(ok.sum()), int(st[ok, 2].sum())
 
