@@ -570,9 +570,25 @@ x·y 로 나눴다 (`experiments/pitch_eval.py decomp`).
   - 합성: 정방향 0.571 → 0.563 (24장 중 17장 나빠짐). 반대로 걸면 0.589 로 오히려 조금 낫다.
   - 글자 비율이 추세에서 40~70% 흩어진다 ('i' 와 'm', 붙은 글자). 1000 px 사진에서는 글자가 작아 이웃 글자와 한 성분으로 붙는다.
     눌린 쪽에서 더 잘 붙어 폭이 오히려 커 보이는 것이 반대 방향이 나은 이유로 보인다 (확인은 안 함).
-- x 는 3차 곡면(cubic sheet)처럼 3D 모양에서 호 길이를 구하는 쪽이 맞는 길로 보인다 (지금은 잘 뽑히지 않는다, 4.2).
+- **한글 음절 주기 (32차)** (`experiments/xstretch_eval.py`): 한글은 음절 폭이 거의 같다. 줄 띠의 잉크 단면을 창마다
+  자기상관해 글자 반복 간격을 재고, 좁은 쪽을 늘렸다. 과제 서식 20장을 평평하게 편 결과를 정답 쪽으로 두고 합성 휨을 입혀 쟀다 (60경우).
+  - 방향은 맞다. 처음 설정에서 12경우에 걸려 잉크 IoU 0.674 → 0.689, 반대로 걸면 0.646 (나아짐 6 / 나빠짐 2).
+  - 효과가 작고 걸리는 장이 적다. 문턱을 낮춰 37경우에 걸리게 하면 0.656 → 0.661 로 거의 사라진다. 자모를 이은 음절 폭/높이 비는 0.644 → 0.646.
+  - 정답 있는 실제 한글 사진이 없어 합성(평면 안의 휨)에서만 확인했다. 그래서 넣지 않았다.
+- **3차 곡면 호 길이 (32차)**: DocUNet 에서 3차 곡면을 강제로 쓰게 했다 (기울기·잘림 한도까지 풂, `xstretch_eval.py cubic`).
 
-남은 것 (6.10 기준 상한): 정답을 아는 매끈한 2D 보정이면 x·y 각각 3분의 1 을 더 줄일 수 있다. 단서가 필요한 것은 x 쪽이다.
+  | DocUNet 58장 | 남은 휨 | 가로 \|x\| | 세로 \|y\| |
+  |---|---|---|---|
+  | 지금 (2D 곡면) | **7.46** | **4.49** | **4.50** |
+  | 3차 곡면 강제 (+2D) | 9.60 | 5.73 | 6.06 |
+  | 3차 곡면만 | 11.60 | 6.76 | 7.64 |
+
+  - 모델이 바뀐 36장에서 가로 휨이 4.52 → 6.53 으로 늘었다 (나아짐 4 / 나빠짐 23). 지금 한도가 나쁜 맞춤을 제대로 막고 있다.
+  - 막히는 이유는 대부분 가로축 기울기(0.2~0.35)가 한도 0.12 를 넘는 것이다. 여럿이 회전 한도 0.35 에 붙어 있어, 실제 기울기라기보다
+    맞춤이 한도에 걸린 것으로 보인다. 원근을 이미 편 영상에 카메라 투영을 다시 가정하는 모델이라 잘 맞지 않는 것으로 보인다 (확인은 안 함).
+
+남은 것: 가로 휨은 이번에 본 단서(획 밀도, 글자 폭, 음절 주기, 3차 곡면) 어느 것으로도 실제 사진에서 줄이지 못했다.
+정답을 아는 매끈한 2D 보정이면 x 를 3분의 1 더 줄일 수 있지만(상한), 그 x 를 재는 단서가 아직 없다.
 
 ---
 
@@ -733,6 +749,7 @@ tests/                   단위 테스트
 .venv/bin/python experiments/stage_eval.py gate   # 6.8절 4. 펴기 관문 모의
 .venv/bin/python experiments/textseed_eval.py run && .venv/bin/python experiments/textseed_eval.py score   # 6.8절 1. 글줄 후보
 .venv/bin/python experiments/pitch_eval.py decomp|run|score|synth   # 6.10절 남은 휨 방향, 줄 간격 고르기
+.venv/bin/python experiments/xstretch_eval.py cubic|ko_pages|ko_cache|ko_sweep   # 6.10절 가로 눌림 (3차 곡면, 한글 음절 주기)
 .venv/bin/python experiments/detect_rank_eval.py collect && .venv/bin/python experiments/detect_rank_eval.py report   # 6.6·6.8절 후보 순위
 .venv/bin/python scripts/score_pairs.py --dataset docunet --all --conds gt,L1   # DocUNet 채점 (rapidocr 필요)
 .venv/bin/python experiments/bonus.py             # 보너스 1~3
