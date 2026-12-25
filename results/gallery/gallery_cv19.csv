@@ -1,28 +1,28 @@
 set,image,panel,stage,valid,reason,dewarp,types,sec,bow,corner_error,success,corner_error_fixed,success_fixed
-cv19,cv19_01,1,L1:grabcut,True,ok,"[1, 1]","shadow,crease,background,fills",11.8,0.56,,False,,False
-cv19,cv19_02,1,L1:grabcut+refit,True,ok,fusion:text,"shadow,crease,object,background,fills",62.4,0.89,,False,,False
-cv19,cv19_03,1,L1:grabcut,True,ok,fusion:fused,"crease,object,background",113.1,0.54,0.0128,True,0.0128,True
-cv19,cv19_04,1,L1:hough+refit,True,ok,"[1, 1]","crease,background,fills",21.0,0.94,0.0227,False,0.0102,True
-cv19,cv19_05,1,L0:contour,True,ok,"[1, 1]","crease,fills",18.3,0.33,0.001,True,0.001,True
-cv19,cv19_06,1,L1:grabcut,True,ok,"[1, 1]",,8.3,0.68,0.0077,True,0.0067,True
-cv19,cv19_07,1,L1:grabcut,True,ok,"[1, 1]","shadow,background",5.5,0.5,0.0011,True,0.0011,True
-cv19,cv19_08,1,L1:contour_ref+refit,True,ok,"[1, 1]",background,7.0,0.53,0.0044,True,0.0044,True
-cv19,cv19_09,1,L1:grabcut+refit,True,ok,"[1, 0]","shadow,crease,background,fills",8.2,1.33,0.0496,False,0.0036,True
-cv19,cv19_10,1,L1:hough+refit+expand,True,ok,fusion:fused,"shadow,crease,object,background",48.6,0.37,,False,,False
-cv19,cv19_11,1,L0:contour,True,ok,"[1, 1]",fills,17.2,0.58,0.0012,True,0.0012,True
-cv19,cv19_12,1,L0:contour,True,ok,"[1, 1]",,7.6,0.23,0.0018,True,0.0018,True
-cv19,cv19_13,1,L1:grabcut+refit,True,ok,"[1, 1]","shadow,crease,background,fills",13.2,0.9,0.0535,False,0.0021,True
-cv19,cv19_14,1,L1:grabcut,True,ok,fusion:plain,"crease,background",9.1,1.75,0.0097,True,0.0046,True
-cv19,cv19_15,1,L1:contour_flatA+refit,True,ok,fusion:text,"crease,background,fills",27.3,1.07,0.0204,False,0.0069,True
-cv19,cv19_16,1,L1:grabcut,True,ok,"[1, 0]","shadow,background,fills",9.0,0.57,0.0278,False,0.006,True
-cv19,cv19_17,1,L1:full_frame,True,paper_fills_frame,"[1, 0]",fills,16.6,0.16,0.0003,True,0.0003,True
-cv19,cv19_18,1,L1:grabcut,True,ok,"[1, 1]","shadow,fills",11.8,0.25,0.0536,False,0.0008,True
-cv19,cv19_19,1,L0:contour,True,ok,"[1, 0]",fills,10.6,0.38,0.0014,True,0.0014,True
-cv19,cv19_20,1,L1:grabcut,True,ok,"[1, 0]","crease,background,fills",1.8,0.53,,,,
-cv19,cv19_20,2,L1:mask_otsu:approx(eps=0.01),True,ok,"[1, 1]","shadow,crease,object,background",2.5,0.95,,,,
-cv19,cv19_20,3,L1:grabcut,True,ok,fusion:fused,"crease,background",4.9,1.11,,,,
-cv19,cv19_20,4,L1:grabcut,True,ok,fusion:text,background,2.9,0.89,,,,
-cv19,cv19_20,5,L1:lsd,True,ok,"[1, 0]","crease,background",2.7,0.91,,,,
-cv19,cv19_20,6,L1:grabcut+refit,True,ok,"[1, 0]","crease,background",3.1,0.76,,,,
-cv19,cv19_20,7,L1:lsd(below_gate)+expand,False,below_gate,surface,"shadow,crease,object,background",4.2,,,,,
-cv19,cv19_20,8,L1:lsd+expand,True,fills_frame_sides,"[4, 2]","shadow,crease,background,fills",5.4,2.04,,,,
+cv19,cv19_01,1,L1:grabcut,True,ok,"[1, 1]","shadow,crease,background,fills",15.3,0.56,,False,,False
+cv19,cv19_02,1,L1:grabcut+refit,True,ok,fusion:text,"shadow,crease,object,background,fills",92.8,0.89,,False,,False
+cv19,cv19_03,1,L1:grabcut,True,ok,fusion:fused,"object,background",133.4,0.54,0.0128,True,0.0128,True
+cv19,cv19_04,1,L1:hough+refit,True,ok,"[1, 1]","crease,background,fills",18.2,0.94,0.0227,False,0.0102,True
+cv19,cv19_05,1,L0:contour,True,ok,"[1, 1]","crease,fills",13.0,0.33,0.001,True,0.001,True
+cv19,cv19_06,1,L1:grabcut,True,ok,"[1, 1]",,8.6,0.68,0.0077,True,0.0067,True
+cv19,cv19_07,1,L1:grabcut,True,ok,"[1, 1]","shadow,background",6.8,0.5,0.0011,True,0.0011,True
+cv19,cv19_08,1,L1:contour_ref+refit,True,ok,"[1, 1]",background,6.9,0.53,0.0044,True,0.0044,True
+cv19,cv19_09,1,L1:grabcut+refit,True,ok,"[1, 0]","shadow,crease,background,fills",8.1,1.33,0.0496,False,0.0036,True
+cv19,cv19_10,1,L1:hough+refit+expand,True,ok,fusion:fused,"shadow,crease,object,background",46.8,0.37,,False,,False
+cv19,cv19_11,1,L0:contour,True,ok,"[1, 1]",fills,15.6,0.58,0.0012,True,0.0012,True
+cv19,cv19_12,1,L0:contour,True,ok,"[1, 1]",,7.4,0.23,0.0018,True,0.0018,True
+cv19,cv19_13,1,L1:grabcut+refit,True,ok,"[1, 1]","shadow,crease,background,fills",12.5,0.9,0.0535,False,0.0021,True
+cv19,cv19_14,1,L1:grabcut,True,ok,fusion:plain,"crease,background",9.3,1.75,0.0097,True,0.0046,True
+cv19,cv19_15,1,L1:contour_flatA+refit,True,ok,fusion:text,"crease,background,fills",23.4,1.07,0.0204,False,0.0069,True
+cv19,cv19_16,1,L1:grabcut,True,ok,"[1, 0]","shadow,background,fills",6.8,0.57,0.0278,False,0.006,True
+cv19,cv19_17,1,L1:full_frame,True,paper_fills_frame,"[1, 0]",fills,12.8,0.16,0.0003,True,0.0003,True
+cv19,cv19_18,1,L1:grabcut,True,ok,"[1, 1]","shadow,fills",7.0,0.25,0.0536,False,0.0008,True
+cv19,cv19_19,1,L0:contour,True,ok,"[1, 0]",fills,6.3,0.38,0.0014,True,0.0014,True
+cv19,cv19_20,1,L1:grabcut,True,ok,"[1, 0]","crease,background,fills",1.4,0.53,,,,
+cv19,cv19_20,2,L1:mask_otsu:approx(eps=0.01),True,ok,"[1, 1]","shadow,crease,object,background",1.9,0.95,,,,
+cv19,cv19_20,3,L1:grabcut,True,ok,fusion:fused,"crease,background",4.3,1.11,,,,
+cv19,cv19_20,4,L1:grabcut,True,ok,fusion:text,background,2.1,0.89,,,,
+cv19,cv19_20,5,L1:lsd,True,ok,"[1, 0]",background,1.9,0.91,,,,
+cv19,cv19_20,6,L1:grabcut+refit,True,ok,"[1, 0]",background,2.2,0.76,,,,
+cv19,cv19_20,7,L1:lsd(below_gate)+expand,False,below_gate,surface,"shadow,crease,object,background",2.9,,,,,
+cv19,cv19_20,8,L1:lsd+expand,True,fills_frame_sides,"[4, 2]","shadow,crease,background,fills",3.8,2.04,,,,

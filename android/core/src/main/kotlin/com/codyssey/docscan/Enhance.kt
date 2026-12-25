@@ -89,6 +89,9 @@ object Enhance {
     // (34차 이식) 작은·가는 글자를 구김으로 지우지 않기 (enhance.py 와 같은 값). var: 검증에서 끄고 비교한다.
     @JvmField var SEED_HYST = true      // 씨앗이 닿은 약한 성분이 글자 크기면 통째로 남긴다
     @JvmField var HYST_REL = 0.12       // 씨앗 근처에서 국소 종이보다 이만큼 어두우면 히스테리시스 후보
+    @JvmField var RULE_KEEP = true      // (36차) 가로·세로로 곧고 가는 옅은 선(표 괘선)은 씨앗이 없어도 남긴다
+    const val RULE_LEN = 0.03           // 괘선으로 볼 최소 길이 (긴 변 비율)
+    const val RULE_CONTRAST = 0.06      // 괘선 조각의 양쪽 대비 평균 하한. 구김은 넓고 얕아 이보다 작다
     @JvmField var HAIRLINE = 0.08       // 가는 획(헤어라인) 대비 하한. 0 이면 끔
     @JvmField var RESTORE_KEPT = 0.5    // 입력 이진화의 글자 성분 중 결과에 이 비율보다 적게 남은 것을 되살린다. 0 이면 끔
     const val RESTORE_SPAN = 0.5        // 되살린 성분: 국소 종이보다 이만큼 아래를 검정으로 두고 잰다
@@ -174,6 +177,56 @@ object Enhance {
         val out = Mat(); Core.addWeighted(img, 1 + amt, blur, -amt, 0.0, out)
         return out
     }
+    /**
+     * (36차) 표 괘선 (enhance._rule_lines): 가로·세로로 길고(긴 변의 RULE_LEN 이상) 가는 옅은 선.
+     * 옅은 회색 괘선은 진한 글자 씨앗이 근처에 없어 구김으로 지워졌다 (cv19_01 표 안쪽 선).
+     * 조각마다 양쪽 대비(두 옆 종이 중 어두운 쪽 - 선) 평균이 RULE_CONTRAST 이상이어야 한다:
+     * 종이 가장자리·그림자 경계는 한쪽이 배경이라 걸러진다.
+     */
+    private fun ruleLines(lum: FloatArray, lumM: Mat, faint: BooleanArray, sw: Double, L: Int, h: Int, w: Int): BooleanArray {
+        val n = h * w
+        val k = max(15, (RULE_LEN * L).toInt())
+        val t = max(4, (2.5 * sw).roundToInt() + 1)
+        val npM = Mat(); Imgproc.dilate(lumM, npM, ellipse(2 * t + 1))
+        val np = MatIO.floats(npM)
+        val f = ByteArray(n) { if (faint[it] || (lum[it] < 0.93f && min(np[it], 1f) - lum[it] > 0.04f)) 1 else 0 }
+        val fM = MatIO.u8(f, h, w)
+        val out = BooleanArray(n)
+        fun rect(a: Int, b: Int) = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(a.toDouble(), b.toDouble()))
+        for (horiz in listOf(true, false)) {
+            val fb = Mat(); Imgproc.dilate(fM, fb, if (horiz) rect(1, 3) else rect(3, 1))
+            val lnM = Mat(); Imgproc.morphologyEx(fb, lnM, Imgproc.MORPH_OPEN, if (horiz) rect(k, 1) else rect(1, k))
+            val lb = MatIO.bytes(lnM)
+            val ln = ByteArray(n) { if (lb[it].toInt() != 0 && f[it].toInt() != 0) 1 else 0 }
+            val fatM = Mat(); Imgproc.morphologyEx(MatIO.u8(ln, h, w), fatM, Imgproc.MORPH_OPEN, if (horiz) rect(1, t) else rect(t, 1))
+            val fatD = Mat(); Imgproc.dilate(fatM, fatD, rect(3, 3))
+            val fd = MatIO.bytes(fatD)
+            for (i in 0 until n) if (fd[i].toInt() != 0) ln[i] = 0
+            val lab = Mat()
+            val nc = Imgproc.connectedComponents(MatIO.u8(ln, h, w), lab, 8, CvType.CV_32S)
+            if (nc <= 1) continue
+            val cc = IntArray(n); lab.get(0, 0, cc)
+            val cnt = IntArray(nc); val sum = DoubleArray(nc)
+            for (y in 0 until h) for (x in 0 until w) {
+                val i = y * w + x; val c = cc[i]
+                if (c == 0) continue
+                // 선에 수직인 양쪽 2..t+1 px 의 최댓값(옆 종이) 중 어두운 쪽 - 선
+                var a = 0f; var b = 0f
+                for (d in 2..t + 1) {
+                    if (horiz) {
+                        a = max(a, lum[min(h - 1, y + d) * w + x]); b = max(b, lum[max(0, y - d) * w + x])
+                    } else {
+                        a = max(a, lum[y * w + min(w - 1, x + d)]); b = max(b, lum[y * w + max(0, x - d)])
+                    }
+                }
+                cnt[c]++; sum[c] += (min(min(a, b), 1f) - lum[i]).toDouble()
+            }
+            for (i in 0 until n) { val c = cc[i]; if (c != 0 && sum[c] / cnt[c] >= RULE_CONTRAST) out[i] = true }
+        }
+        for (i in 0 until n) if (!faint[i]) out[i] = false
+        return out
+    }
+
     private fun ellipse(k: Int) = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(k.toDouble(), k.toDouble()))
     private fun sz(w: Int, h: Int) = Size(w.toDouble(), h.toDouble())
 
@@ -812,6 +865,18 @@ object Enhance {
         } else null
         val ghH = max(gh0, 4 * sw)
         var thickTouch: ByteArray? = null
+        val rules = if (RULE_KEEP) ruleLines(lum, lumM, faint, sw, L, h, w) else BooleanArray(n)
+        if (zone != null && rules.any { it }) {
+            // 글자 씨앗과 같은 규칙: 배경 띠에 닿는 선은 종이 가장자리·접힘 그늘이다 (cv19_04)
+            val labR = Mat()
+            val nR = Imgproc.connectedComponents(MatIO.u8(ByteArray(n) { if (rules[it]) 1 else 0 }, h, w), labR, 8, CvType.CV_32S)
+            val ccR = IntArray(n); labR.get(0, 0, ccR)
+            val touch = BooleanArray(nR)
+            for (i in 0 until n) if (zone[i].toInt() != 0) touch[ccR[i]] = true
+            touch[0] = false
+            for (i in 0 until n) if (touch[ccR[i]]) rules[i] = false
+        }
+        if (rules.any { it }) info.notes.add("rules kept: ${"%.2f".format(100.0 * rules.count { it } / n)}% px")
         for ((inkCore, deep) in listOf(INK_CORE to DEPTH, (INK_CORE + RELAX_CORE) to DEPTH * deepRelax)) {
             val fz = fillZone
             val c0 = ByteArray(n) {
@@ -843,7 +908,7 @@ object Enhance {
             val nb = MatIO.bytes(nearM)
             var crease = 0
             keep = BooleanArray(n) {
-                val near = nb[it].toInt() != 0 || thick[it] || colorful[it]
+                val near = nb[it].toInt() != 0 || thick[it] || colorful[it] || rules[it]
                 if (faint[it] && !near) crease++
                 faint[it] && near
             }

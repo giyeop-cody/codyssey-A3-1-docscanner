@@ -53,6 +53,9 @@ RESTORE_CONTRAST = 0.12   # 되살릴 성분은 국소 종이보다 이만큼 �
 HYST_REL = 0.12     # (34차) 씨앗 근처에서 국소 종이보다 이만큼 어두우면 히스테리시스 후보 (구김 대비 0.05~0.1 보다 커야)
 HAIRLINE = 0.08     # (34차) 가는 획(헤어라인) 대비 하한. 0 이면 끔
 SEED_HYST = True     # (34차) 씨앗이 닿은 약한 성분은 글자 크기면 통째로 남긴다
+RULE_KEEP = True     # (36차) 가로·세로로 곧고 가는 옅은 선(표 괘선)은 씨앗이 없어도 남긴다
+RULE_LEN = 0.03      # 괘선으로 볼 최소 길이 (긴 변 비율)
+RULE_CONTRAST = 0.06 # 괘선 조각의 국소 대비(옆 종이 - 선) 중앙값 하한. 구김은 넓고 얕아 이보다 작다
 SPECKLE = 0.0015     # 한 변이 이보다 작은(긴 변 비율, 1700px 에서 약 2.5px) 씨앗 덩어리는 점 노이즈로 본다
 SHARPEN = 0.6        # 언샤프 마스크 세기
 NOISE_SPECKLE = 1.5  # 잡음으로 진단되면 점 노이즈 크기 배율
@@ -926,6 +929,51 @@ def _restore_glyphs(img, r, lum, out, keepout, L, speckle=SPECKLE):
     return m
 
 
+def _rule_lines(lum, faint, sw, L):
+    """(36차) 표 괘선: 펴진 영상에서 가로·세로로 곧게 길고(긴 변의 RULE_LEN 이상) 가는(획 두께 수준) 옅은 선.
+
+    옅은 회색 괘선(반사율 0.75~0.85)은 진한 글자 씨앗이 근처에 없어 구김 자국으로 지워졌다 (cv19_01 표 안쪽 선).
+    구김과의 차이: 괘선은 축에 나란하고, 폭이 1~3 px 로 좁아 옆 종이와의 국소 대비가 크다.
+    구김은 기울어 있고 넓고 얕다. 조각마다 양쪽 대비(두 옆 종이 중 어두운 쪽 - 선)의 평균이 RULE_CONTRAST 이상인
+    것만 괘선으로 본다: 종이 가장자리·그림자 경계는 한쪽이 배경이라 걸러진다 (cv19_03·04 의 종이 테두리)."""
+    k = max(15, int(RULE_LEN * L))
+    t = max(4, int(round(2.5 * sw)) + 1)       # 이보다 두꺼우면 괘선이 아니라 면·굵은 내용
+    near_paper = cv2.dilate(lum, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * t + 1, 2 * t + 1)))
+    contrast = np.minimum(near_paper, 1.0) - lum
+
+    def two_sided(axis):
+        # 인쇄 괘선은 양쪽이 모두 종이다. 종이 가장자리·그림자 경계는 한쪽이 배경이라 한쪽 대비만 크다.
+        sides = []
+        for sgn in (1, -1):
+            m = np.zeros_like(lum)
+            n_ = lum.shape[axis]
+            for d in range(2, t + 2):
+                idx = np.clip(np.arange(n_) - sgn * d, 0, n_ - 1)   # 가장자리는 끝값 (앱과 같게)
+                m = np.maximum(m, np.take(lum, idx, axis=axis))
+            sides.append(m)
+        return np.minimum(np.minimum(sides[0], sides[1]), 1.0) - lum
+    # 후보는 FAINT 보다 조금 밝은 선 가장자리까지 (괘선 이음이 끊기지 않게). 남기는 것은 아래에서 faint 와 겹친 곳만.
+    f = (faint | ((lum < 0.93) & (contrast > 0.04))).astype(np.uint8)
+    out = np.zeros(lum.shape, bool)
+    for line_k, thick_k, tol, ax in (((k, 1), (1, t), (1, 3), 0), ((1, k), (t, 1), (3, 1), 1)):
+        # 펴진 영상에도 1~2 px 기울기가 남는다: 선에 수직으로 3 px 묶은 뒤 길이로 열고, 원래 후보와 겹친 곳만 쓴다
+        fb = cv2.dilate(f, cv2.getStructuringElement(cv2.MORPH_RECT, tol))
+        ln = cv2.morphologyEx(fb, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, line_k)) & f
+        fat = cv2.morphologyEx(ln, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, thick_k))
+        ln = (ln > 0) & ~(cv2.dilate(fat, np.ones((3, 3), np.uint8)) > 0)
+        n, cc = cv2.connectedComponents(ln.astype(np.uint8), connectivity=8)
+        if n <= 1:
+            continue
+        idx = cc.ravel()
+        cnt = np.bincount(idx, minlength=n)
+        csum = np.bincount(idx, weights=two_sided(ax).ravel(), minlength=n)
+        mean_c = csum / np.maximum(cnt, 1)        # 중앙값 대신 평균 (조각마다 빠르게)
+        ok = mean_c >= RULE_CONTRAST
+        ok[0] = False
+        out |= ok[cc]
+    return out & faint
+
+
 def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: bool = True,
             remove_border: bool = True, remove_crease: bool = True,
             sharpen: bool = True, keep_fills: bool = True, adaptive: bool = True) -> tuple[np.ndarray, np.ndarray, EnhanceInfo]:
@@ -1117,6 +1165,17 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     # (9차) 자기 점검: 씨앗 없이 지운 약한 픽셀이 종이의 FAINT_TEXT 를 넘으면 구김이 아니라 흐린 글씨다
     # (구김은 0.01~1%, 흐린 작은 글씨 페이지 DocUNet 11_2 는 15%). 씨앗 기준을 완화해 한 번 더 가른다.
     hyst_add = np.zeros((h, w), bool)
+    rules = _rule_lines(lum, faint, sw, L) if (RULE_KEEP and remove_crease) else np.zeros((h, w), bool)
+    if rules.any() and border.any():
+        # 글자 씨앗과 같은 규칙: 배경 띠에 닿는 선은 종이 가장자리·접힘 그늘이다 (cv19_04 왼쪽 접힘선)
+        zone_r = cv2.dilate(border, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3 * kg - 2, 3 * kg - 2))) > 0
+        n_r, cc_r = cv2.connectedComponents(rules.astype(np.uint8), connectivity=8)
+        touch_r = np.zeros(n_r, bool)
+        touch_r[cc_r[zone_r]] = True
+        touch_r[0] = False
+        rules &= ~touch_r[cc_r]
+    if rules.any():
+        info.notes.append(f"rules kept: {rules.mean():.2%} px")
     for ink_core, deep in ((INK_CORE, DEPTH), (INK_CORE + RELAX_CORE, DEPTH * (0.35 if blurry else RELAX_DEPTH))):
         core = ((lum < ink_core) | ((depth > deep) & (lum < FAINT))).astype(np.uint8)
         # (14차) 면 위 글자는 국소 대비가 작아 전역 DEPTH(0.22)로는 씨앗이 되지 못한다. 면 안에서는
@@ -1145,7 +1204,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         near = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (reach, reach))) > 0
         # 씨앗이 없어도 지우면 안 되는 것: 굵은 면(사진, 음영 상자)과 색이 있는 픽셀(색 글씨, 도표).
         # 구김 자국은 가늘고 무채색이다.
-        near = near | thick | colorful
+        near = near | thick | colorful | rules
         keep = faint & near
         if SEED_HYST:
             # (34차) 히스테리시스: 작은 글자의 가는 획(세리프 'a' 의 둥근 부분)은 씨앗에서 reach(1px)보다 멀어 지워졌다.
