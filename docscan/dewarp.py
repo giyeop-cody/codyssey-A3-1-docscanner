@@ -305,6 +305,23 @@ def surface_dewarp_maps(shape, lines):
     return (xs.astype(np.float32), Y.astype(np.float32)), info
 
 
+def linear_dewarp_maps(shape, lines):
+    """(35차) 단순 모델: y = t_j + a·u + b·u·v (+ 라인 방향 1차·세로 1차까지). 기울기와 원근의 사다리꼴 어긋남만
+    고친다. 곧은 선은 곧게 남으므로(가로선은 u 의 1차, 세로선은 v 의 1차) 외삽을 막지 않는다."""
+    h, w = shape[:2]
+    fy = fit_surface_cv(lines, (w, h), max_P=1, max_Q=1)
+    if fy is None:
+        return None, {}
+    cy, (Py, Qy), ey, e0 = fy
+    xs, ys = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
+    un = (2 * xs / w - 1).ravel()
+    Y = ys.copy()
+    for _ in range(4):
+        Y = ys + (_basis(un, (2 * Y / h - 1).ravel(), Py, Qy) @ cy).reshape(h, w)
+    return (xs.astype(np.float32), Y.astype(np.float32)), {"model": [Py, Qy], "cv_err": round(ey, 3),
+                                                          "flat_err": round(e0, 3)}
+
+
 def _support(lines, h, w, bins: int = 24):
     """라인 표본이 덮는 범위: 행마다 x 의 [lo, hi], 전체 y 의 [y0, y1].
 
@@ -367,6 +384,10 @@ def paper_outlines(paper: np.ndarray, inphoto: np.ndarray | None = None, step: i
 
 
 CUBIC_SHEET = True     # (11차) 3차 곡면(cubic sheet, page_dewarp) 모델도 맞추고 교차검증 오차로 고른다
+FLAT_LINEAR = False    # (35차, 검증 중이라 기본 끔) 단순 모델(기울기·사다리꼴)이 곡면만큼 맞으면 단순 모델로 편다
+FLAT_LIN_RATIO = 1.25  # 단순 모델 교차검증 오차 <= 이 배 × 곡면 오차 + FLAT_LIN_PX (높이 1000 기준 px)
+FLAT_LIN_PX = 0.15
+FLAT_LIN_MAX = 1.0    # 단순 모델 오차 자체가 이보다 크면(구겨짐: 어느 매끈한 모델도 줄을 곧게 못 함) 쓰지 않는다
 FUSION = True          # (15차) 조합 정합(글자 줄 + 종이 실루엣) 을 켠다 (docscan.fusion)
 CUBIC_PREFER = 1.15    # 3차 곡면 오차가 2D 곡면의 이 배 이하면 3차 곡면 (가로 눌림까지 펴고, 전역 모델이라 여백에서 안정적)
 CUBIC_FOLDS = 3
@@ -601,6 +622,25 @@ def dewarp_surface(warped_bgr: np.ndarray, min_lines: int = 4, interp=IMAGE_INTE
     if len(lines) < min_lines:
         info["reason"] = "text_lines_insufficient"
         return (warped_bgr, info, None) if return_maps else (warped_bgr, info)
+    if FLAT_LINEAR:
+        # (35차) 평평한 종이: 원근 보정 뒤 남은 어긋남이 기울기·사다리꼴뿐이면 곧은 선을 지키는 단순 모델로 고친다.
+        # 높은 차수 곡면은 글줄이 없는 가장자리(인쇄 테두리, 표 바깥)에서 외삽하며 곧은 선을 꺾었다 (cv19_01·13·18).
+        # 단순 모델의 보지 않은 글줄 오차가 최선 곡면(글자 줄만)의 오차와 거의 같으면 단순 모델을 쓴다.
+        h_, w_ = warped_bgr.shape[:2]
+        lin = fit_surface_cv(lines, (w_, h_), max_P=1, max_Q=1)
+        full = fit_surface_cv(lines, (w_, h_))
+        if lin is not None and full is not None:
+            k_ = 1000.0 / h_
+            e_l, e_f = lin[2] * k_, full[2] * k_
+            info["linear"] = {"cv_err": round(e_l, 3), "surface_cv_err": round(e_f, 3), "model": list(full[1])}
+            if e_l <= FLAT_LIN_RATIO * e_f + FLAT_LIN_PX and e_l <= FLAT_LIN_MAX:
+                maps, more = linear_dewarp_maps(warped_bgr.shape, lines)
+                if maps is not None:
+                    info.update(more)
+                    info.update(applied=True, method="linear")
+                    out = cv2.remap(warped_bgr, maps[0], maps[1], interp, borderMode=cv2.BORDER_REPLICATE)
+                    info["max_delta"] = float(np.abs(maps[1] - np.arange(maps[1].shape[0])[:, None]).max())
+                    return (out, info, maps) if return_maps else (out, info)
     if outlines:
         outlines, info["outline_check"] = check_outlines(lines, outlines, warped_bgr.shape)
         info["n_outlines"] = len(outlines)
