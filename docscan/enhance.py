@@ -1150,6 +1150,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         if SEED_HYST:
             # (34차) 히스테리시스: 작은 글자의 가는 획(세리프 'a' 의 둥근 부분)은 씨앗에서 reach(1px)보다 멀어 지워졌다.
             # 씨앗이 닿은 약한 성분이 글자 크기면 통째로 남긴다 (DocUNet 20_1 "matches" → "m tch s").
+            fc = faint & ~thick
             if HYST_REL > 0:
                 # 씨앗 근처(글자 높이 안)에서는 절대 문턱(FAINT) 대신 국소 종이보다 HYST_REL 이상 어두운 것도 후보
                 pl = np.minimum(cv2.dilate(lum, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (lk + 2, lk + 2))), 1.0)
