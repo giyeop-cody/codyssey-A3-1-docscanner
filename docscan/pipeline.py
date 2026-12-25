@@ -227,6 +227,7 @@ def _boundary_step(image_bgr, small, s, quad, mask_small, wr):
 
 BOUNDARY_MIN_IOU = 0.85
 BOUNDARY_BOW_SLACK = 0.05  # 처짐 측정 잡음 (같은 이미지 재측정 차이 수준)
+FLAT_BEND = 0.01           # (35차) 종이 변·외곽의 휨이 종이 크기의 이 비율 미만이면 평평한 종이로 보고 L3 경계 보정(과, 검출이 유효하면 L2 외곽 곡률)을 하지 않는다
 OUTLINE_MIN_AREA = 0.6     # (15차) 외곽 곡률 뒤 종이 면적이 이 비율 미만이면 파편이므로 채택하지 않는다
 # (10차) 곡면 dewarp 채택: 라인 단위 교차검증 오차(보지 않은 라인의 곧기)가 '펴지 않음'보다 이만큼 작을 때.
 # 처짐(bow, 라인마다 2차식)만 보면 물결처럼 요동치는 줄과 다단 편집의 짧은 줄은 거의 0 으로 재져 켜지지 않았다.
@@ -370,7 +371,7 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
             # 바꾼다. 글자 줄이 없으면(그림·표) 비교할 수 없으므로 종이가 크게 줄지 않았는지로만 본다.
             cand, cp, ci = res.outline_info["img"], res.outline_info["paper_w"], res.outline_info["inphoto_w"]
             _trace("outline", cand)
-            ok, why = _outline_ok(wr, paper_w, cand, cp, res.outline_info)
+            ok, why = _outline_ok(wr, paper_w, cand, cp, res.outline_info, flat_gate=res.valid)
             res.outline_info["accepted"] = ok
             if ok:
                 wr, paper_w, inphoto_w = cand, cp, ci
@@ -387,8 +388,15 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
             b0 = straightness(scan_binarize(wr))["bow"]
             b1 = straightness(scan_binarize(wb))["bow"]
             binfo.update(bow_before=b0, bow_after=b1)
+            bends = [binfo[k]["bend"] for k in ("top", "bottom", "left", "right")
+                     if isinstance(binfo.get(k), dict) and binfo[k].get("used") and binfo[k].get("bend") is not None]
+            binfo["max_bend"] = round(max(bends) / min(wr.shape[:2]), 4) if bends else 0.0
             if b0 is not None and b1 is not None and b1 > b0 + BOUNDARY_BOW_SLACK:
                 binfo["accepted"] = False
+            elif binfo["max_bend"] < FLAT_BEND:
+                # (35차) 변이 모두 곧으면(평평한 종이) 경계 보정을 하지 않는다. Coons 혼합은 곧은 변에서도 쌍선형이라
+                # 원근의 직선을 휘고, 화면 밖 구간은 끝값을 유지해 꺾였다 (cv19_01 왼쪽 아래).
+                binfo["accepted"], binfo["reason"] = False, "flat_sides"
             else:
                 binfo["accepted"] = True
                 wr = wb
@@ -401,7 +409,8 @@ def scan(image_bgr: np.ndarray, level: int = 4, blur_k: int = 5, low: int = 50, 
                     if o2.get("applied"):
                         # (15차) 경계 보정 위에 다시 놓을 때도 같은 관문을 지난다. 예전에는 검증 없이 바로
                         # 바꿔 넣어, 644×883 페이지가 293×589 파편으로 바뀌어도 채택됐다.
-                        ok2, why2 = _outline_ok(wr, paper_w, o2["img"], o2["paper_w"], res.outline_info)
+                        ok2, why2 = _outline_ok(wr, paper_w, o2["img"], o2["paper_w"], res.outline_info,
+                                               flat_gate=res.valid)
                         res.outline_info["after_boundary"] = bool(ok2)
                         if ok2:
                             wr = o2.pop("img"); paper_w = o2.pop("paper_w"); inphoto_w = o2.pop("inphoto_w")
@@ -629,7 +638,7 @@ def _paper_from_photo(img: np.ndarray, inphoto: np.ndarray) -> np.ndarray | None
     return cv2.morphologyEx(keep, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
 
 
-def _outline_ok(before_img, before_paper, cand, cand_paper, info):
+def _outline_ok(before_img, before_paper, cand, cand_paper, info, flat_gate=False):
     """(15차) 외곽 곡률 결과를 채택해도 되는가.
 
     세 가지를 본다: ① 글자 줄이 더 나빠지지 않았나 ② 검증할 글자 줄이 있는가 ③ 종이가 크게 줄지 않았나.
@@ -640,7 +649,11 @@ def _outline_ok(before_img, before_paper, cand, cand_paper, info):
     info.update(bow_before=b0, bow_after=b1)
     if b1 is not None and b0 is not None and b1 > b0 + BOUNDARY_BOW_SLACK:
         return False, "bow_worse"
-    shallow = max(info.get("d_top", 0.0) or 0.0, info.get("d_bot", 0.0) or 0.0) < 2.0
+    # (35차) 검출이 유효하면 문턱을 종이 크기에 비례하게: 평평한 종이(외곽 휨 < 1%)는 외곽 곡률로 펴지 않는다
+    # (DocUNet 15_1·53_1·63_1 이 나아짐). 검출이 틀린 장(관문 아래·종이 아님)은 외곽으로 자르는 것이 도와
+    # (36_2·58_1) 예전 문턱(2 px)을 둔다.
+    thr = max(2.0, FLAT_BEND * before_img.shape[1]) if flat_gate else 2.0
+    shallow = max(info.get("d_top", 0.0) or 0.0, info.get("d_bot", 0.0) or 0.0) < thr
     if shallow:
         return False, "too_flat"
     # 종이 마스크가 없는 경우(여백 좌표를 만들 수 없었던 경우)에는 비교할 수 없으므로 생략한다.

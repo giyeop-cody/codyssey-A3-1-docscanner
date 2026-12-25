@@ -384,7 +384,7 @@ def paper_outlines(paper: np.ndarray, inphoto: np.ndarray | None = None, step: i
 
 
 CUBIC_SHEET = True     # (11차) 3차 곡면(cubic sheet, page_dewarp) 모델도 맞추고 교차검증 오차로 고른다
-FLAT_LINEAR = False    # (35차, 검증 중이라 기본 끔) 단순 모델(기울기·사다리꼴)이 곡면만큼 맞으면 단순 모델로 편다
+FLAT_LINEAR = True     # (35차) 단순 모델(기울기·사다리꼴)이 곡면만큼 맞으면 단순 모델로 편다
 FLAT_LIN_RATIO = 1.25  # 단순 모델 교차검증 오차 <= 이 배 × 곡면 오차 + FLAT_LIN_PX (높이 1000 기준 px)
 FLAT_LIN_PX = 0.15
 FLAT_LIN_MAX = 1.0    # 단순 모델 오차 자체가 이보다 크면(구겨짐: 어느 매끈한 모델도 줄을 곧게 못 함) 쓰지 않는다

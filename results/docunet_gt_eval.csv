@@ -1,14 +1,14 @@
 id,page,stage,valid,dewarp,outline,types,quad_none,corner_d,rot,rot_margin,aspect_err,ld,res,aff_inl,ssim,inliers,scale,rot_flat,rot_margin_flat,aspect_err_flat,ld_flat,res_flat,aff_inl_flat,ssim_flat,inliers_flat,scale_flat,cause
 1_1,1,L1:hough(below_gate),False,fusion:text:1,0,"shadow,crease,object,background",False,0.1795,0,0.0,0.737,21.31,1.87,534,0.7202,234,1.826,0,0.0,0.731,18.41,2.77,402,0.6619,217,1.823,꼭짓점 오류(다른 물체·일부)
 1_2,1,L1:hough+refit(below_gate),False,fusion:text:1,1,"shadow,crease,object,background",False,0.2181,0,0.0,1.354,26.89,15.36,317,0.5096,54,1.711,0,0.0,1.36,25.48,13.88,293,0.4754,53,1.776,꼭짓점 오류(다른 물체·일부)
-2_1,2,L1:grabcut+refit+expand,True,fusion:fused:1,0,"shadow,crease,blur,background",False,,0,0.0,-0.591,6.61,5.72,107,0.3961,64,1.517,0,0.0,-0.591,5.67,5.52,113,0.3975,61,1.51,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
+2_1,2,L1:grabcut+refit+expand,True,fusion:text:1,0,"shadow,crease,blur,background",False,,0,0.0,-0.591,5.66,5.6,110,0.4036,75,1.518,0,0.0,-0.591,5.67,5.52,113,0.3975,61,1.51,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 2_2,2,L1:grabcut+refit,True,fusion:text:1,1,"shadow,object,background",False,,0,0.0,-0.087,11.47,5.54,331,0.455,159,0.88,0,0.0,-0.093,10.36,5.56,333,0.4242,117,0.944,종횡비 오류
-3_1,3,L0:contour,True,fusion:text:1,1,"crease,object,background",False,0.0059,0,0.0,0.282,14.24,7.21,308,0.464,99,1.28,0,0.0,0.282,18.01,11.19,297,0.4797,94,1.282,종횡비 오류
+3_1,3,L0:contour,True,linear:1,1,"crease,object,background",False,0.0059,0,0.0,0.282,14.24,7.21,308,0.464,99,1.28,0,0.0,0.282,18.01,11.19,297,0.4797,94,1.282,종횡비 오류
 3_2,3,L1:lsd(below_gate),False,fusion:text:1,1,"object,background",False,0.121,0,0.0,1.126,30.49,8.35,393,0.5507,74,2.042,0,0.0,1.126,39.38,9.07,373,0.5142,64,2.106,꼭짓점 오류(다른 물체·일부)
-4_1,4,L1:lsd+refit(below_gate),False,fusion:text:1,0,"object,background",False,0.2513,0,0.0,-0.615,9.67,7.61,158,0.5146,45,0.561,0,0.0,-0.615,9.67,8.42,151,0.5081,38,0.564,꼭짓점 오류(다른 물체·일부)
+4_1,4,L1:lsd(below_gate),False,linear:1,1,"crease,object,background",False,0.1221,0,0.0,-0.21,9.31,2.79,67,0.5675,12,1.322,0,0.0,-0.205,8.19,7.29,24,,5,,꼭짓점 오류(다른 물체·일부)
 4_2,4,L1:hough+refit(below_gate)+expand,False,fusion:text:1,0,"shadow,crease,object,background",False,2.9293,90,0.058,-0.661,9.28,,5,,0,,90,0.058,-0.661,6.76,,9,,0,,꼭짓점 오류(다른 물체·일부)
 5_1,5,L1:lsd,True,fusion:fused:1,0,"shadow,crease,background",False,0.0062,0,0.0,-0.069,14.29,3.31,545,0.7015,345,0.936,0,0.0,-0.069,16.15,3.57,577,0.7066,384,0.936,맞음
-5_2,5,L1:lsd+refit,True,fusion:text:1,1,"crease,background",False,0.0054,0,0.0,-0.016,10.04,4.1,568,0.6832,250,1.044,0,0.0,-0.016,4.89,3.16,644,0.5917,223,0.964,맞음
+5_2,5,L1:lsd+refit,True,linear:1,1,"crease,background",False,0.0054,0,0.0,-0.016,10.04,4.1,568,0.6832,250,1.044,0,0.0,-0.016,4.89,3.16,644,0.5917,223,0.964,맞음
 6_1,6,L1:lsd+refit(below_gate)+expand,False,surface:1,1,"shadow,crease,blur",False,0.379,270,0.477,-0.616,24.71,40.68,57,0.2709,25,2.108,270,0.477,-0.616,24.83,35.78,46,0.2511,23,2.102,꼭짓점 오류(다른 물체·일부)
 6_2,6,L1:lsd+refit,True,fusion:text:1,1,"shadow,crease,blur,object,background",False,0.3578,0,0.0,-0.485,50.18,20.16,187,0.2673,59,1.305,0,0.0,-0.485,57.82,17.94,194,0.237,46,1.306,꼭짓점 오류(다른 물체·일부)
 7_1,7,L1:lsd(not_paper),False,surface:0,0,"blur,graphic",False,,90,0.057,4.096,8.91,,8,,3,,90,0.057,4.096,9.0,,5,,0,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
@@ -17,63 +17,63 @@ id,page,stage,valid,dewarp,outline,types,quad_none,corner_d,rot,rot_margin,aspec
 8_2,8,L1:hough+refit(below_gate)+expand,False,surface:0,1,"shadow,crease,object,background,fills",False,0.3491,90,0.152,-0.662,43.65,,7,,0,,90,0.144,-0.662,43.31,,6,,0,,꼭짓점 오류(다른 물체·일부)
 9_1,9,L1:grabcut,True,fusion:fused:1,1,,False,,0,0.0,-0.014,6.79,2.26,1421,0.8593,1339,1.037,0,0.0,-0.02,7.0,2.52,1520,0.8085,1125,1.04,맞음
 9_2,9,L1:grabcut+refit,True,fusion:text:1,1,background,False,0.0054,0,0.0,0.17,24.42,8.6,736,0.4674,278,0.798,0,0.0,0.177,25.8,10.7,718,0.4465,344,0.775,종횡비 오류
-10_1,10,L1:lsd+refit(below_gate)+expand,False,fusion:text:1,0,"shadow,crease,blur,object,background,fills",False,0.5574,0,0.0,1.465,20.55,14.28,90,0.3024,29,1.967,180,0.126,1.467,24.53,11.04,94,0.2417,22,2.013,꼭짓점 오류(다른 물체·일부)
+10_1,10,L1:mask_otsu:approx(eps=0.015)(below_gate),False,fusion:text:1,1,"shadow,crease,blur,object,background",False,0.3655,270,0.13,0.685,11.72,17.71,46,0.2597,17,1.815,180,0.174,1.34,30.39,13.38,65,0.2555,20,1.654,꼭짓점 오류(다른 물체·일부)
 10_2,10,L1:lsd(not_paper),False,surface:0,0,"shadow,crease,blur,object,background",False,,180,0.124,0.911,32.77,,4,,0,,180,0.124,0.911,32.77,,4,,0,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 11_1,11,L1:grabcut+refit,True,fusion:plain:1,1,crease,False,0.0051,0,0.0,-0.117,11.16,8.03,1278,0.2203,95,1.076,0,0.0,-0.116,11.29,8.43,1293,0.2399,94,1.07,종횡비 오류
 11_2,11,L1:grabcut+refit,True,fusion:plain:1,1,"crease,blur,background",False,0.0055,0,0.0,-0.024,33.42,15.78,286,0.2076,38,0.912,270,0.036,0.031,20.87,22.2,251,0.1842,34,0.879,펴기 잔여(휨·구김)
-12_1,12,L1:grabcut,True,fusion:text:1,1,"shadow,crease,object,background",False,,0,0.0,0.035,10.07,4.09,1787,0.5024,953,0.991,0,0.0,0.026,10.81,5.24,1445,0.4664,844,0.996,맞음
+12_1,12,L1:grabcut,True,linear:1,1,"shadow,crease,object,background",False,,0,0.0,0.026,11.2,5.13,1534,0.484,846,0.999,0,0.0,0.026,10.81,5.24,1445,0.4664,844,0.996,맞음
 12_2,12,L1:grabcut,True,fusion:fused:1,1,"crease,background",False,0.0055,0,0.0,-0.03,4.36,3.25,1621,0.4596,829,0.987,0,0.0,-0.033,5.04,4.19,1363,0.4295,707,0.98,맞음
-13_1,13,L1:lsd+refit(not_paper),False,surface:0,1,"blur,background,graphic",False,,0,0.0,-0.617,28.1,2.88,408,0.246,90,0.954,0,0.0,-0.741,29.92,2.05,599,0.4219,425,1.119,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
+13_1,13,L1:lsd+refit(not_paper),False,surface:0,1,"blur,background,graphic",False,,0,0.0,-0.741,25.75,3.07,360,0.2697,61,1.155,0,0.0,-0.741,29.92,2.05,599,0.4219,425,1.119,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 13_2,13,L1:hough(not_paper),False,fusion:fused:1,0,"shadow,crease,blur,background",False,,0,0.0,-0.358,35.77,8.26,360,0.3801,211,1.486,0,0.0,-0.358,35.79,8.56,400,0.3888,206,1.484,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
-14_1,14,L1:grabcut,True,fusion:text:1,0,"blur,graphic",False,,0,0.0,0.071,7.7,5.57,814,0.457,492,1.008,0,0.0,0.071,12.2,11.18,715,0.37,530,0.968,맞음
+14_1,14,L1:grabcut,True,linear:1,0,"blur,graphic",False,,0,0.0,0.071,7.7,5.57,814,0.457,492,1.008,0,0.0,0.071,12.2,11.18,715,0.37,530,0.968,맞음
 14_2,14,L1:grabcut+refit(below_gate),False,fusion:text:1,0,"background,graphic",False,0.1232,0,0.0,-0.224,33.04,15.01,52,0.2715,29,0.85,0,0.0,-0.224,32.85,17.09,47,0.2636,24,0.898,꼭짓점 오류(다른 물체·일부)
-15_1,15,L1:grabcut,True,cubic+surface:1,1,"crease,object,background",False,0.0047,0,0.0,-0.004,14.18,1.47,1909,0.4284,597,1.013,0,0.0,-0.004,3.37,0.75,2023,0.8346,1580,1.009,맞음
-15_2,15,L1:hough(below_gate),False,surface:1,0,"shadow,crease,object,background",False,0.1378,90,0.024,0.243,25.19,19.21,44,0.2591,32,0.518,0,0.0,-0.516,54.31,20.56,43,0.2484,36,0.493,꼭짓점 오류(다른 물체·일부)
-16_1,16,L1:grabcut+refit,True,fusion:text:1,1,"shadow,crease,object,background,fills",False,0.0072,0,0.0,-0.208,30.11,3.05,531,0.2201,35,1.011,0,0.0,-0.205,29.72,5.21,368,0.2138,33,0.937,종횡비 오류
+15_1,15,L1:grabcut,True,linear:1,1,crease,False,0.0047,0,0.0,-0.004,3.64,0.81,2000,0.8471,1783,1.01,0,0.0,-0.004,3.37,0.75,2023,0.8346,1580,1.009,맞음
+15_2,15,L1:grabcut(below_gate),False,fusion:fused:1,1,"shadow,crease,object,background",False,0.1542,0,0.0,-0.216,17.78,21.68,61,0.2448,26,0.711,0,0.0,-0.215,18.26,21.2,73,0.256,37,0.784,꼭짓점 오류(다른 물체·일부)
+16_1,16,L1:grabcut+refit,True,linear:1,1,"shadow,crease,object,background",False,0.0072,0,0.0,-0.208,30.06,3.09,545,0.2194,40,1.01,0,0.0,-0.205,29.72,5.21,368,0.2138,33,0.937,종횡비 오류
 16_2,16,L0:contour,True,surface:0,0,"shadow,crease,blur,object,background",False,,0,0.0,0.039,22.24,13.62,62,0.3256,26,2.718,0,0.0,0.039,22.24,11.45,70,0.2862,27,2.702,펴기가 망침
 17_1,17,L1:grabcut,True,fusion:text:1,1,"shadow,crease,background",False,0.0065,0,0.0,-0.23,27.62,4.79,920,0.227,83,0.803,0,0.0,-0.23,31.57,6.09,993,0.2251,84,0.794,종횡비 오류
 17_2,17,L1:grabcut,True,fusion:fused:1,1,"crease,object,background",False,0.0076,0,0.0,0.007,35.12,14.42,260,0.22,71,1.058,0,0.0,0.007,35.12,14.42,260,0.22,71,1.058,펴기 잔여(휨·구김)
-18_1,18,L1:grabcut+refit,True,fusion:plain:1,1,"shadow,crease,object,background",False,0.0064,0,0.0,-0.014,13.23,8.41,1145,0.4208,394,1.03,0,0.0,-0.014,14.17,9.09,1189,0.3381,314,0.975,맞음
+18_1,18,L1:grabcut+refit,True,fusion:plain:1,1,"shadow,crease,object,background",False,0.0064,0,0.0,-0.014,13.23,8.41,1145,0.4208,394,1.03,0,0.0,-0.014,14.17,9.09,1189,0.3381,314,0.975,펴기 잔여(휨·구김)
 18_2,18,L1:grabcut+refit,True,fusion:text:1,1,"crease,object,background",False,0.0055,0,0.0,-0.022,18.93,5.18,773,0.2641,189,1.001,0,0.0,-0.023,13.66,4.1,1088,0.2957,217,0.957,펴기가 망침
-19_1,19,L1:grabcut,True,cubic+surface:1,1,"shadow,crease",False,0.0155,0,0.0,-0.029,7.21,8.77,959,0.5075,458,0.99,0,0.0,-0.029,7.69,5.5,1082,0.5397,455,0.986,펴기가 망침
-19_2,19,L1:grabcut+refit,True,fusion:fused:1,1,"shadow,crease,background",False,0.0236,0,0.0,-0.054,19.59,10.09,788,0.38,329,0.953,0,0.0,-0.054,20.93,10.34,486,0.3947,269,0.949,꼭짓점 오류(다른 물체·일부)
-20_1,20,L1:grabcut,True,fusion:text:1,1,"crease,background",False,0.0105,0,0.0,-0.012,4.54,1.42,1436,0.5434,586,0.993,0,0.0,-0.013,9.03,3.42,1183,0.6104,535,1.012,맞음
-20_2,20,L1:grabcut+refit,True,fusion:text:1,1,"shadow,crease,object,background",False,0.0182,0,0.0,-0.067,28.81,20.88,1083,0.6159,464,1.008,0,0.0,-0.059,29.57,23.77,794,0.3711,239,1.02,펴기 잔여(휨·구김)
+19_1,19,L1:grabcut,True,linear:1,1,"shadow,crease",False,0.0155,0,0.0,-0.029,7.21,8.77,959,0.5075,458,0.99,0,0.0,-0.029,7.69,5.5,1082,0.5397,455,0.986,펴기가 망침
+19_2,19,L1:grabcut+refit,True,linear:1,1,"shadow,crease,background",False,0.0236,0,0.0,-0.054,19.59,10.09,788,0.38,329,0.953,0,0.0,-0.054,20.93,10.34,486,0.3947,269,0.949,꼭짓점 오류(다른 물체·일부)
+20_1,20,L1:grabcut,True,linear:1,1,"crease,background",False,0.0105,0,0.0,-0.012,4.77,1.53,1431,0.5506,668,0.993,0,0.0,-0.013,9.03,3.42,1183,0.6104,535,1.012,맞음
+20_2,20,L1:grabcut+refit,True,fusion:text:1,1,"shadow,crease,object,background",False,0.0182,0,0.0,-0.068,29.25,21.79,935,0.6133,534,1.008,0,0.0,-0.059,29.57,23.77,794,0.3711,239,1.02,펴기 잔여(휨·구김)
 21_1,21,L1:hough(below_gate),False,surface:0,0,"blur,background,graphic",False,0.2673,0,0.0,-0.58,27.06,55.23,35,0.2842,13,1.219,0,0.0,-0.58,27.06,55.23,35,0.2842,13,1.219,꼭짓점 오류(다른 물체·일부)
 21_2,21,L1:lsd(not_paper),False,surface:0,0,"shadow,blur,background,graphic",False,,180,-0.087,-0.359,31.51,,4,,0,,180,-0.087,-0.359,31.51,,4,,0,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 22_1,22,L1:grabcut(not_paper),False,fusion:text:1,1,"crease,background",False,,0,0.0,0.007,7.11,3.21,1431,0.6939,664,1.013,0,0.0,0.009,10.28,5.2,1235,0.4302,256,1.024,맞음
 22_2,22,L1:mask_whiteness:approx(eps=0.015),True,surface:0,1,"crease,object,background",False,0.392,0,0.0,-0.351,27.38,,7,,4,,270,0.027,-0.166,26.21,,6,,4,,꼭짓점 오류(다른 물체·일부)
-23_1,23,L0:contour,True,fusion:fused:1,1,crease,False,0.0052,0,0.0,0.026,11.85,2.73,1059,0.5892,438,1.051,0,0.0,0.026,15.68,4.06,805,0.4946,199,1.038,맞음
+23_1,23,L0:contour,True,fusion:plain:1,1,crease,False,0.0052,0,0.0,0.022,11.84,2.64,1109,0.6064,522,1.051,0,0.0,0.026,15.68,4.06,805,0.4946,199,1.038,맞음
 23_2,23,L1:lsd,True,surface:1,1,"blur,background,graphic",False,,0,0.0,-0.277,32.81,10.65,77,0.4227,42,1.608,0,0.0,-0.277,31.59,17.2,126,0.3754,42,1.539,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
-24_1,24,L1:hough+refit(below_gate)+expand,False,surface:1,1,"shadow,crease,blur,object,background",False,0.3477,0,0.0,0.028,16.4,13.28,86,0.3385,38,3.199,0,0.0,0.028,16.91,16.75,99,0.4032,73,2.963,꼭짓점 오류(다른 물체·일부)
-24_2,24,L1:grabcut+expand,True,surface:0,0,"shadow,crease,blur,background",False,,90,0.129,-0.269,19.0,,4,,2,,180,0.08,-0.23,26.53,,4,,3,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
+24_1,24,L1:hough+refit(below_gate)+expand,False,linear:1,1,"shadow,crease,blur,object,background",False,0.3477,0,0.0,0.028,16.23,14.24,98,0.3725,40,3.146,0,0.0,0.028,16.91,16.75,99,0.4032,73,2.963,꼭짓점 오류(다른 물체·일부)
+24_2,24,L1:grabcut+expand,True,surface:0,0,"shadow,crease,blur,object,background",False,,180,0.079,-0.23,26.52,,5,,3,,180,0.08,-0.23,26.53,,4,,3,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 25_1,25,L1:lsd+refit(below_gate),False,fusion:fused:1,0,"shadow,crease,object,background",False,0.194,0,0.0,-0.566,46.52,26.89,322,0.2942,101,1.721,0,0.0,-0.566,39.98,27.47,374,0.3141,136,1.713,꼭짓점 오류(다른 물체·일부)
-25_2,25,L0:contour,True,fusion:fused:1,1,"shadow,crease",False,0.0058,0,0.0,-0.001,2.99,0.68,2813,0.8976,2883,1.01,0,0.0,-0.001,2.61,0.67,2863,0.9184,2902,1.008,맞음
+25_2,25,L0:contour,True,linear:1,1,"shadow,crease,object,background",False,0.0058,0,0.0,-0.001,2.16,0.64,2818,0.9192,2813,1.009,0,0.0,-0.001,2.61,0.67,2863,0.9184,2902,1.008,맞음
 26_1,26,L1:grabcut+refit,True,fusion:text:1,1,"shadow,crease",False,0.009,0,0.0,-0.046,6.49,3.33,884,0.5558,195,1.01,0,0.0,-0.045,8.48,5.56,677,0.4788,117,1.027,맞음
 26_2,26,L1:grabcut+refit,True,fusion:text:1,1,"shadow,crease,blur,object,background",False,0.0061,0,0.0,0.095,9.58,11.35,433,0.4936,260,1.008,0,0.0,0.096,9.4,11.51,417,0.4947,238,1.03,종횡비 오류
 27_1,27,L0:contour,True,fusion:fused:1,1,"crease,object,background",False,0.0065,0,0.0,0.004,9.07,8.97,550,0.4246,269,0.984,0,0.0,0.004,12.77,11.32,509,0.4286,351,1.014,펴기 잔여(휨·구김)
 27_2,27,L1:grabcut,True,fusion:text:1,1,crease,False,0.0058,0,0.0,-0.054,17.3,6.45,616,0.5488,261,0.953,0,0.0,-0.054,13.52,11.42,381,0.4215,163,0.934,맞음
-28_1,28,L1:mask_otsu:approx(eps=0.01),True,surface:0,1,"shadow,crease,background",False,,0,0.0,-0.304,11.4,6.37,112,0.3143,44,2.364,0,0.0,-0.304,11.39,5.84,138,0.3176,54,2.399,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
-28_2,28,L0:contour,True,surface:0,1,"shadow,crease",False,,90,0.034,1.294,26.8,,4,,2,,90,0.036,1.294,27.16,,4,,3,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
-29_1,29,L1:contour_flatA+refit(not_paper),False,surface:0,0,"shadow,crease",False,,270,0.018,1.213,21.51,,4,,3,,270,0.01,1.213,21.15,,4,,2,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
+28_1,28,L1:mask_otsu:approx(eps=0.01),True,surface:0,1,"shadow,crease,blur",False,,0,0.0,-0.304,11.35,6.4,134,0.3168,46,2.406,0,0.0,-0.304,11.39,5.84,138,0.3176,54,2.399,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
+28_2,28,L0:contour,True,surface:0,1,"shadow,crease,object,background",False,,90,0.036,1.294,27.08,,6,,3,,90,0.036,1.294,27.16,,4,,3,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
+29_1,29,L1:contour_flatA+refit(not_paper),False,surface:0,0,"shadow,crease,background",False,,270,0.01,1.213,21.1,,4,,3,,270,0.01,1.213,21.15,,4,,2,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 29_2,29,L1:mask_otsu:approx(eps=0.01),True,surface:0,1,"crease,blur,background",False,,270,0.092,-0.314,36.62,25.54,34,0.2087,22,2.148,0,0.0,-0.175,15.79,32.13,218,0.2882,76,2.127,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 30_1,30,L1:grabcut+refit,True,fusion:text:1,1,"crease,object,background",False,0.0062,0,0.0,0.034,7.76,3.18,2477,0.6691,1288,1.034,0,0.0,0.034,10.49,4.66,2299,0.5078,817,1.029,맞음
-30_2,30,L1:grabcut,True,fusion:plain:1,1,crease,False,0.0062,0,0.0,-0.017,4.32,1.07,2737,0.6277,1081,1.001,0,0.0,-0.021,4.98,1.1,2816,0.5491,925,1.005,맞음
+30_2,30,L1:grabcut,True,fusion:text:1,1,crease,False,0.0062,0,0.0,-0.02,4.31,0.98,2839,0.6897,1024,1.022,0,0.0,-0.021,4.98,1.1,2816,0.5491,925,1.005,맞음
 31_1,31,L1:grabcut+refit,True,fusion:text:1,1,"shadow,crease,blur,object,background",False,0.1716,0,0.0,-0.269,41.41,23.02,912,0.3187,210,1.074,0,0.0,-0.269,32.82,18.04,951,0.2967,159,1.177,꼭짓점 오류(다른 물체·일부)
-31_2,31,L1:grabcut+refit,True,cubic+surface:1,1,crease,False,0.0051,0,0.0,0.052,8.12,3.16,2370,0.3454,299,1.003,0,0.0,0.052,11.23,5.28,2040,0.4056,300,1.0,맞음
+31_2,31,L1:grabcut+refit,True,linear:1,1,crease,False,0.0051,0,0.0,0.052,8.12,3.16,2370,0.3454,299,1.003,0,0.0,0.052,11.23,5.28,2040,0.4056,300,1.0,맞음
 32_1,32,L1:grabcut+refit+expand,True,surface:0,0,"shadow,crease,object,background",False,,0,0.0,0.096,20.75,6.7,568,0.3376,79,1.243,0,0.0,0.096,21.4,5.97,676,0.3945,80,1.355,종횡비 오류
 32_2,32,L1:grabcut+refit,True,fusion:fused:1,1,"crease,object,background",False,0.0135,0,0.0,-0.078,12.76,5.43,863,0.5522,392,0.912,0,0.0,-0.074,10.5,5.63,773,0.476,251,0.906,맞음
 33_1,33,L1:grabcut+refit,True,cubic+surface:1,1,"crease,blur,object,background",False,0.0111,0,0.0,-0.21,11.1,8.56,468,0.3226,81,0.858,0,0.0,-0.209,11.16,8.25,449,0.3287,56,0.825,종횡비 오류
 33_2,33,L1:grabcut,True,fusion:text:1,0,"object,background",False,0.0057,0,0.0,-0.024,22.61,9.56,1157,0.3899,317,0.955,0,0.0,-0.033,29.28,12.54,867,0.3899,227,0.953,펴기 잔여(휨·구김)
-34_1,34,L1:grabcut+refit,True,fusion:text:1,1,"shadow,crease,blur,object,background",False,0.0062,0,0.0,0.061,25.67,11.16,707,0.307,194,0.997,0,0.0,0.061,32.57,17.39,571,0.341,244,0.898,펴기 잔여(휨·구김)
+34_1,34,L1:grabcut+refit,True,fusion:fused:1,1,"shadow,crease,blur,object,background",False,0.0062,0,0.0,0.062,23.54,11.36,807,0.3294,192,0.99,0,0.0,0.061,32.57,17.39,571,0.341,244,0.898,펴기 잔여(휨·구김)
 34_2,34,L1:grabcut+refit+expand,True,fusion:text:1,1,"shadow,crease,object,background",False,0.0051,0,0.0,0.049,10.85,4.33,1731,0.498,591,1.045,0,0.0,0.049,13.68,6.02,1713,0.4915,708,1.045,맞음
-35_1,35,L1:grabcut,True,fusion:fused:1,1,"crease,object,background",False,0.0059,0,0.0,0.021,12.68,4.17,605,0.6022,144,1.082,0,0.0,0.021,10.57,7.2,623,0.7326,417,1.049,맞음
-35_2,35,L1:grabcut,True,fusion:fused:1,1,crease,False,0.0058,0,0.0,0.071,8.32,3.26,896,0.5803,266,1.057,0,0.0,0.071,12.46,6.7,805,0.5585,267,1.06,맞음
-36_1,36,L0:contour,True,fusion:text:1,1,"crease,object,background",False,0.0062,0,0.0,-0.029,6.0,4.25,1482,0.5053,421,1.004,0,0.0,-0.029,5.95,4.6,1266,0.4436,420,0.99,맞음
+35_1,35,L1:grabcut,True,linear:1,1,"crease,object,background",False,0.0059,0,0.0,0.021,12.68,4.17,605,0.6022,144,1.082,0,0.0,0.021,10.57,7.2,623,0.7326,417,1.049,맞음
+35_2,35,L1:grabcut,True,linear:1,1,"crease,fills",False,0.0058,0,0.0,0.071,8.3,3.32,882,0.5694,272,1.066,0,0.0,0.071,12.46,6.7,805,0.5585,267,1.06,맞음
+36_1,36,L0:contour,True,fusion:text:1,1,"crease,object,background",False,0.0062,0,0.0,-0.029,6.24,4.5,1343,0.4873,361,0.994,0,0.0,-0.029,5.95,4.6,1266,0.4436,420,0.99,맞음
 36_2,36,L1:lsd+refit(below_gate),False,surface:0,1,"crease,object,background",False,0.1872,270,0.114,-0.264,18.44,22.61,40,,4,,270,0.026,-0.072,30.72,57.08,73,0.2649,18,0.886,꼭짓점 오류(다른 물체·일부)
-37_1,37,L0:contour,True,cubic+surface:1,1,crease,False,0.0056,0,0.0,0.01,2.5,0.63,3138,0.8022,2220,1.015,0,0.0,0.01,2.21,0.53,3188,0.8564,2577,1.013,맞음
+37_1,37,L0:contour,True,linear:1,1,"object,background",False,0.0056,0,0.0,0.01,2.14,0.54,3164,0.8485,2581,1.014,0,0.0,0.01,2.21,0.53,3188,0.8564,2577,1.013,맞음
 37_2,37,L1:grabcut,True,fusion:text:1,1,"crease,background",False,0.0702,0,0.0,-0.202,39.93,12.93,1192,0.3577,308,0.776,0,0.0,-0.203,35.32,13.85,1112,0.4005,283,0.774,꼭짓점 오류(다른 물체·일부)
-38_1,38,L1:grabcut+refit,True,fusion:fused:1,1,"shadow,crease",False,0.0078,0,0.0,-0.17,4.58,3.73,1049,0.4053,140,0.843,0,0.0,-0.172,10.76,12.68,1009,0.4065,148,0.845,종횡비 오류
+38_1,38,L1:grabcut+refit,True,linear:1,1,"shadow,crease,object,background",False,0.0078,0,0.0,-0.17,4.6,4.69,1013,0.415,165,0.845,0,0.0,-0.172,10.76,12.68,1009,0.4065,148,0.845,종횡비 오류
 38_2,38,L1:grabcut+refit,True,fusion:text:1,1,"crease,blur,background",False,0.0062,0,0.0,0.019,6.29,2.21,1161,0.6084,614,1.04,0,0.0,0.013,8.8,4.11,958,0.5628,518,1.044,맞음
 39_1,39,L1:grabcut,True,fusion:text:1,1,"shadow,blur,background",False,0.0075,0,0.0,-0.077,25.84,5.94,1287,0.4668,639,0.928,0,0.0,-0.077,24.67,6.96,1283,0.3859,393,0.942,맞음
 39_2,39,L1:grabcut,True,fusion:text:1,1,"shadow,crease,blur,object,background",False,0.0459,0,0.0,-0.042,6.29,6.06,859,0.3776,434,0.984,0,0.0,-0.04,10.66,9.03,750,0.3703,266,1.019,꼭짓점 오류(가장자리 어긋남)
@@ -81,51 +81,51 @@ id,page,stage,valid,dewarp,outline,types,quad_none,corner_d,rot,rot_margin,aspec
 40_2,40,L1:grabcut+refit,True,fusion:text:1,1,"crease,object,background",False,0.0052,0,0.0,0.067,10.56,7.27,602,0.5203,286,1.018,0,0.0,0.067,15.2,18.13,509,0.3608,233,1.011,맞음
 41_1,41,L1:grabcut,True,fusion:text:1,1,"crease,object,background,fills",False,0.0069,0,0.0,0.103,9.9,6.91,1115,0.4183,368,1.036,0,0.0,0.096,13.34,6.38,1029,0.4143,409,1.018,종횡비 오류
 41_2,41,L1:grabcut,True,fusion:fused:1,1,"crease,object,background",False,0.153,0,0.0,-0.16,7.06,1.47,1458,0.4017,76,0.862,0,0.0,-0.16,10.89,7.27,1128,0.3542,63,0.869,꼭짓점 오류(다른 물체·일부)
-42_1,42,L1:lsd+refit(not_paper),False,fusion:text:1,1,"shadow,crease,background",False,,0,0.0,-0.036,10.27,2.07,1598,0.5047,499,0.979,0,0.0,-0.038,14.21,3.08,1256,0.5403,540,0.942,맞음
+42_1,42,L1:lsd+refit(not_paper),False,linear:1,1,"shadow,crease,background",False,,0,0.0,-0.037,10.46,2.09,1579,0.5121,541,0.979,0,0.0,-0.038,14.21,3.08,1256,0.5403,540,0.942,맞음
 42_2,42,L1:grabcut+refit+expand,True,fusion:text:1,0,"crease,object,background",False,0.0145,0,0.0,-0.257,29.08,6.27,500,0.3655,88,0.84,0,0.0,-0.255,20.64,10.28,541,0.3656,76,0.931,종횡비 오류
 43_1,43,L1:grabcut,True,fusion:fused:1,1,"shadow,crease,object,background",False,0.0293,0,0.0,-0.027,17.74,13.5,1085,0.4257,463,0.941,0,0.0,-0.027,16.54,13.0,1086,0.4202,329,0.92,꼭짓점 오류(가장자리 어긋남)
 43_2,43,L1:grabcut+refit,True,surface:0,1,"shadow,crease,blur,object,background",False,0.0048,0,0.0,0.022,26.63,14.1,797,0.3712,292,0.965,0,0.0,0.022,26.94,18.01,1000,0.3757,444,0.948,펴기 잔여(휨·구김)
-44_1,44,L1:lsd+refit(below_gate),False,surface:1,1,"object,background",False,0.02,0,0.0,0.034,11.21,8.22,789,0.4883,381,1.044,0,0.0,0.034,16.48,6.86,702,0.4741,326,1.043,펴기가 망침
+44_1,44,L1:lsd+refit(below_gate),False,linear:1,1,"object,background",False,0.02,0,0.0,0.034,11.21,8.22,789,0.4883,381,1.044,0,0.0,0.034,16.48,6.86,702,0.4741,326,1.043,펴기가 망침
 44_2,44,L1:grabcut,True,fusion:text:1,1,,False,0.0064,0,0.0,0.144,8.75,3.48,894,0.5987,222,1.008,0,0.0,0.144,9.81,6.18,747,0.4013,241,1.05,종횡비 오류
 45_1,45,L1:lsd(below_gate),False,fusion:fused:1,1,"shadow,crease,object,background",False,0.2234,270,0.08,-0.607,29.89,28.68,124,0.3022,38,1.484,270,0.083,-0.608,29.07,24.2,129,0.307,42,1.48,꼭짓점 오류(다른 물체·일부)
-45_2,45,L1:lsd(below_gate),False,surface:1,0,"crease,blur,object,background",False,0.2648,180,0.112,-0.673,34.68,20.08,24,,10,,180,0.103,-0.673,35.64,26.75,24,0.324,12,1.715,꼭짓점 오류(다른 물체·일부)
-46_1,46,L1:hough,True,surface:0,1,"object,background",False,,90,0.039,-0.665,26.28,,5,,4,,90,0.02,-0.665,22.31,,6,,4,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
+45_2,45,L1:grabcut+refit(below_gate)+expand,False,linear:1,0,"shadow,crease,blur,object,background",False,0.2062,180,0.226,-0.17,31.35,,4,,3,,180,0.21,-0.169,24.84,,7,,3,,꼭짓점 오류(다른 물체·일부)
+46_1,46,L1:hough,True,surface:0,1,"object,background",False,,90,0.02,-0.665,22.25,,5,,3,,90,0.02,-0.665,22.31,,6,,4,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 46_2,46,L1:grabcut,True,fusion:text:1,1,background,False,0.005,0,0.0,-0.196,12.73,7.01,179,0.4972,50,0.749,0,0.0,-0.195,13.16,8.98,143,0.551,33,0.724,종횡비 오류
-47_1,47,L1:grabcut,True,fusion:text:1,1,"shadow,crease,object,background",False,0.1602,0,0.0,-0.173,23.72,0.38,908,0.4573,246,1.499,0,0.0,-0.171,22.05,0.42,954,0.8109,508,1.508,꼭짓점 오류(다른 물체·일부)
-47_2,47,L0:contour,True,fusion:text:1,1,"shadow,object,background",False,0.0056,0,0.0,-0.018,17.44,2.92,995,0.5848,503,0.979,0,0.0,-0.017,20.72,4.36,836,0.5721,578,0.989,맞음
+47_1,47,L1:grabcut,True,linear:1,1,"shadow,crease,object,background",False,0.1602,0,0.0,-0.169,23.88,0.4,979,0.4498,257,1.471,0,0.0,-0.171,22.05,0.42,954,0.8109,508,1.508,꼭짓점 오류(다른 물체·일부)
+47_2,47,L0:contour,True,fusion:text:1,1,"shadow,object,background",False,0.0056,0,0.0,-0.017,15.84,2.76,972,0.5803,500,0.984,0,0.0,-0.017,20.72,4.36,836,0.5721,578,0.989,맞음
 48_1,48,L1:grabcut+refit,True,fusion:fused:1,0,"crease,background,fills",False,,0,0.0,-0.025,26.71,11.23,854,0.389,355,1.016,0,0.0,-0.031,31.46,14.07,761,0.3142,108,1.039,펴기 잔여(휨·구김)
 48_2,48,L1:grabcut+refit,True,fusion:text:1,1,"crease,object,background",False,0.0117,0,0.0,-0.051,13.32,7.58,1122,0.404,385,0.971,0,0.0,-0.052,6.54,6.71,922,0.317,231,0.917,맞음
 49_1,49,L1:grabcut+refit,True,fusion:text:1,1,"blur,background,graphic",False,0.0319,0,0.0,0.07,22.19,15.01,515,0.376,174,1.013,0,0.0,0.064,21.37,19.51,394,0.3075,158,0.983,꼭짓점 오류(다른 물체·일부)
 49_2,49,L0:contour,True,fusion:text:1,1,"crease,background",False,0.0894,0,0.0,-0.114,6.81,4.19,1128,0.3077,140,0.949,0,0.0,-0.114,8.97,5.89,1218,0.3456,190,0.93,꼭짓점 오류(다른 물체·일부)
-50_1,50,L1:lsd,True,fusion:fused:1,0,"shadow,crease",False,0.2124,0,0.0,0.129,37.82,2.23,763,0.7267,331,1.598,0,0.0,0.13,33.09,2.39,567,0.6741,278,1.594,꼭짓점 오류(다른 물체·일부)
+50_1,50,L1:lsd,True,fusion:text:1,0,"shadow,crease",False,0.2124,0,0.0,0.129,36.33,2.12,599,0.7219,374,1.59,0,0.0,0.13,33.09,2.39,567,0.6741,278,1.594,꼭짓점 오류(다른 물체·일부)
 50_2,50,L0:contour,True,fusion:plain:1,1,"crease,background",False,0.0044,0,0.0,-0.047,9.09,5.66,298,0.6852,102,1.022,0,0.0,-0.047,7.99,4.93,314,0.6611,125,1.031,맞음
-51_1,51,L1:hough(below_gate),False,surface:1,1,"shadow,crease,background",False,0.2014,0,0.0,-0.123,36.65,13.2,818,0.6378,407,1.288,0,0.0,-0.123,34.83,14.04,693,0.6449,540,1.27,꼭짓점 오류(다른 물체·일부)
+51_1,51,L1:hough(below_gate),False,linear:1,1,"shadow,crease,object,background",False,0.1603,0,0.0,-0.228,36.08,17.34,817,0.6257,383,1.135,0,0.0,-0.228,34.6,10.92,892,0.6446,556,1.12,꼭짓점 오류(다른 물체·일부)
 51_2,51,L1:grabcut,True,fusion:text:1,0,"crease,blur,object,background",False,0.0105,0,0.0,0.02,21.2,4.73,674,0.6563,298,0.945,0,0.0,0.02,24.72,6.15,635,0.6026,209,0.969,맞음
 52_1,52,L1:hough+refit(below_gate),False,surface:1,1,"crease,object,background",False,0.1821,0,0.0,0.216,15.28,9.23,331,0.5985,146,1.314,0,0.0,0.216,16.3,7.69,366,0.6411,122,1.11,꼭짓점 오류(다른 물체·일부)
-52_2,52,L1:lsd+refit(below_gate),False,surface:0,0,"shadow,crease,object,background",False,0.5176,270,0.0,-0.662,14.26,,4,,3,,270,0.0,-0.662,14.15,,4,,4,,꼭짓점 오류(다른 물체·일부)
-53_1,53,L1:grabcut,True,fusion:text:1,1,"crease,object,background",False,0.0054,0,0.0,0.022,19.39,7.11,449,0.7567,229,1.052,0,0.0,0.022,4.86,1.17,485,0.8151,352,1.012,펴기가 망침
-53_2,53,L0:contour,True,fusion:text:1,1,crease,False,0.0054,0,0.0,-0.035,5.29,1.58,390,0.8232,249,0.968,0,0.0,-0.027,4.25,1.49,438,0.7716,264,0.979,맞음
+52_2,52,L1:lsd+refit(below_gate),False,surface:1,0,"shadow,crease,blur,object,background",False,0.5177,0,0.0,2.445,19.71,3.99,214,0.6804,30,3.5,0,0.0,2.445,19.85,6.55,183,0.68,34,3.495,꼭짓점 오류(다른 물체·일부)
+53_1,53,L1:grabcut,True,linear:1,1,"crease,object",False,0.0054,0,0.0,0.022,6.08,1.59,497,0.8092,304,1.023,0,0.0,0.022,4.86,1.17,485,0.8151,352,1.012,맞음
+53_2,53,L0:contour,True,fusion:text:1,1,crease,False,0.0054,0,0.0,-0.025,5.29,1.28,482,0.8229,272,0.97,0,0.0,-0.027,4.25,1.49,438,0.7716,264,0.979,맞음
 54_1,54,L1:lsd,True,fusion:fused:1,1,"shadow,crease,object,background,fills",False,0.0101,0,0.0,-0.046,32.28,12.77,61,0.4088,20,1.557,0,0.0,-0.046,24.52,11.67,147,0.3923,57,1.49,펴기가 망침
 54_2,54,L1:grabcut+refit,True,fusion:fused:1,1,"crease,object,background",False,0.0091,0,0.0,-0.019,13.82,10.42,141,0.4266,68,1.03,0,0.0,-0.019,10.18,8.36,143,0.4266,69,0.931,펴기가 망침
 55_1,55,L1:grabcut+refit+expand,True,fusion:fused:1,0,"shadow,crease,object,background",False,0.3255,0,0.0,-0.214,18.07,17.94,84,0.4341,34,1.341,0,0.0,-0.214,19.36,17.53,85,0.4353,36,1.336,꼭짓점 오류(다른 물체·일부)
 55_2,55,L1:grabcut,True,fusion:text:1,1,"shadow,crease,blur,object,background",False,0.0434,0,0.0,0.161,25.83,3.82,782,0.5184,206,1.126,0,0.0,0.161,22.36,3.85,800,0.5447,165,1.126,꼭짓점 오류(다른 물체·일부)
 56_1,56,L1:hough+refit,True,fusion:fused:1,1,"crease,blur,object,background",False,0.0067,0,0.0,-0.015,8.25,5.21,764,0.6259,265,0.996,0,0.0,-0.012,11.06,7.8,646,0.6207,220,0.993,맞음
-56_2,56,L1:grabcut+refit,True,fusion:text:1,1,"crease,blur,object,background",False,0.0063,0,0.0,0.087,8.53,8.73,574,0.6008,314,0.986,0,0.0,0.081,7.67,6.8,574,0.6052,203,0.992,종횡비 오류
-57_1,57,L1:grabcut,True,fusion:text:1,1,"shadow,crease,object,background",False,0.0141,0,0.0,-0.028,16.94,2.7,1764,0.3292,277,0.946,0,0.0,-0.025,5.05,0.94,2266,0.8439,1670,0.977,펴기가 망침
+56_2,56,L1:grabcut+refit,True,fusion:text:1,1,"crease,blur,object,background",False,0.0063,0,0.0,0.082,8.58,8.38,565,0.5911,297,0.982,0,0.0,0.081,7.67,6.8,574,0.6052,203,0.992,종횡비 오류
+57_1,57,L1:grabcut,True,linear:1,1,"shadow,crease,background,fills",False,0.0141,0,0.0,-0.024,16.17,0.87,2013,0.427,509,0.968,0,0.0,-0.025,5.05,0.94,2266,0.8439,1670,0.977,맞음
 57_2,57,L1:grabcut+refit(not_paper)+expand,False,surface:0,1,"crease,blur,object,background",False,,0,0.0,-0.513,39.11,9.68,34,0.1198,36,0.882,0,0.0,-0.513,31.41,10.03,30,0.1176,37,0.885,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 58_1,58,L1:lsd+refit(not_paper),False,surface:0,1,"shadow,blur,background,graphic",False,,270,0.006,0.717,16.62,,3,,4,,0,0.0,-0.762,37.8,,3,,3,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 58_2,58,L1:grabcut+refit,True,fusion:fused:1,0,"blur,background,graphic",False,0.1317,0,0.0,0.152,56.96,25.57,462,0.3079,114,1.104,0,0.0,0.152,56.96,25.57,462,0.3079,114,1.104,꼭짓점 오류(다른 물체·일부)
-59_1,59,L1:grabcut+refit,True,fusion:text:1,1,"shadow,crease,fills",False,0.0249,0,0.0,-0.028,3.81,2.23,2118,0.3646,689,0.976,0,0.0,-0.028,5.33,3.35,2023,0.3765,741,1.002,꼭짓점 오류(가장자리 어긋남)
-59_2,59,L1:contour+refit,True,fusion:text:1,1,"shadow,crease,object,background,fills",False,0.0055,0,0.0,0.057,37.13,16.74,621,0.2668,200,0.796,0,0.0,0.057,41.55,14.42,537,0.31,277,0.796,펴기가 망침
+59_1,59,L1:grabcut+refit,True,linear:1,1,"shadow,crease,fills",False,0.0249,0,0.0,-0.028,3.81,2.23,2118,0.3646,689,0.976,0,0.0,-0.028,5.33,3.35,2023,0.3765,741,1.002,꼭짓점 오류(가장자리 어긋남)
+59_2,59,L1:contour+refit,True,linear:1,1,"shadow,crease,object,background,fills",False,0.0055,0,0.0,0.057,39.37,17.53,595,0.2834,219,0.793,0,0.0,0.057,41.55,14.42,537,0.31,277,0.796,펴기가 망침
 60_1,60,L1:grabcut+refit,True,fusion:fused:1,1,"blur,background,graphic",False,0.0069,0,0.0,0.22,40.59,21.77,398,0.3151,197,1.025,0,0.0,0.22,40.57,21.78,422,0.315,214,1.017,종횡비 오류
-60_2,60,L1:grabcut+refit,True,fusion:fused:1,1,"shadow,crease,object,background,fills",False,,0,0.0,-0.034,26.65,12.2,504,0.3503,194,0.933,0,0.0,-0.027,21.28,14.88,555,0.3583,261,0.856,펴기 잔여(휨·구김)
+60_2,60,L1:grabcut+refit,True,linear:1,1,"shadow,crease,object,background,fills",False,,0,0.0,-0.034,24.71,12.74,630,0.3102,186,0.907,0,0.0,-0.027,21.28,14.88,555,0.3583,261,0.856,펴기 잔여(휨·구김)
 61_1,61,L1:hough+refit,True,fusion:text:1,0,"shadow,crease,object,background,fills",False,0.0272,0,0.0,0.193,35.67,10.05,706,0.5025,175,1.123,0,0.0,0.193,35.55,10.77,728,0.4602,155,1.129,꼭짓점 오류(다른 물체·일부)
-61_2,61,L1:grabcut,True,fusion:text:1,1,"shadow,crease,object,background",False,0.0089,0,0.0,-0.031,10.32,6.19,734,0.4388,299,0.996,0,0.0,-0.031,12.39,11.06,723,0.4463,268,0.982,맞음
+61_2,61,L1:grabcut,True,linear:1,1,"shadow,crease,object,background",False,0.0089,0,0.0,-0.031,10.32,6.19,734,0.4388,299,0.996,0,0.0,-0.031,12.39,11.06,723,0.4463,268,0.982,맞음
 62_1,62,L1:grabcut(not_paper),False,surface:0,0,"shadow,crease,background",False,,0,0.0,-0.499,27.15,5.3,719,0.3944,312,0.692,0,0.0,-0.499,25.92,12.1,709,0.3937,337,0.69,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
 62_2,62,L1:grabcut,True,surface:0,1,"shadow,crease,object,background",False,0.0475,0,0.0,-0.583,27.96,5.31,906,0.48,296,0.863,0,0.0,-0.583,22.7,8.4,776,0.4505,316,0.819,꼭짓점 오류(다른 물체·일부)
-63_1,63,L1:lsd,True,fusion:plain:1,1,"shadow,crease,object,background",False,0.0216,0,0.0,-0.211,34.74,13.37,408,0.3548,168,1.107,0,0.0,-0.212,25.79,12.63,543,0.4059,284,0.992,꼭짓점 오류(다른 물체·일부)
+63_1,63,L1:lsd,True,cubic+surface:1,1,"shadow,crease,blur,object,background",False,0.0216,0,0.0,-0.212,25.84,12.33,556,0.4053,301,0.994,0,0.0,-0.212,25.79,12.63,543,0.4059,284,0.992,꼭짓점 오류(다른 물체·일부)
 63_2,63,L1:grabcut,True,fusion:text:1,1,"crease,object,background",False,0.1796,0,0.0,0.079,23.36,6.72,398,0.397,88,1.205,0,0.0,0.079,13.42,10.69,495,0.4122,137,1.086,꼭짓점 오류(다른 물체·일부)
-64_1,64,L1:lsd+refit(below_gate),False,fusion:text:1,0,"shadow,crease,object,background,fills",False,0.227,180,-0.005,-0.31,24.8,16.05,79,0.3428,46,0.918,180,-0.005,-0.31,24.75,26.64,75,0.3474,47,0.904,꼭짓점 오류(다른 물체·일부)
+64_1,64,L1:lsd+refit(below_gate),False,fusion:text:1,1,"shadow,crease,background,fills",False,0.2983,0,0.0,-0.354,22.14,24.6,34,0.3083,15,1.349,0,0.0,-0.354,22.52,26.64,41,0.2983,13,1.407,꼭짓점 오류(다른 물체·일부)
 64_2,64,L1:mask_otsu:approx(eps=0.01),True,fusion:fused:1,0,"shadow,crease,blur,background",False,,0,0.0,-0.6,17.75,,4,,0,,270,0.006,0.492,7.5,,9,,2,,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"
-65_1,65,L1:grabcut,True,fusion:plain:1,0,"shadow,crease,background",False,0.0068,0,0.0,-0.002,10.7,1.67,723,0.7766,531,0.971,0,0.0,-0.002,10.1,1.66,820,0.7688,517,0.969,맞음
+65_1,65,L1:grabcut,True,linear:1,0,"shadow,crease,background",False,0.0068,0,0.0,-0.002,10.7,1.67,723,0.7766,531,0.971,0,0.0,-0.002,10.1,1.66,820,0.7688,517,0.969,맞음
 65_2,65,L1:grabcut(not_paper),False,fusion:text:1,1,"shadow,crease",False,,0,0.0,-0.685,5.64,6.31,206,0.459,86,1.191,0,0.0,-0.686,5.73,7.31,177,0.5071,92,1.195,"꼭짓점 오류(정답 꼭짓점 없음, 결과로 추정)"

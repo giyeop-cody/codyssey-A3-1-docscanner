@@ -208,7 +208,11 @@ def boundary_maps(image_shape, quad, mask_full: np.ndarray, size, pad_ratio: flo
         # 관측 구간 밖(화면 밖, 잘린 모서리)은 곡선을 외삽하지 않고 끝값을 유지한다.
         curve = model(np.clip(tt, tmin, tmax))
         curves[which] = np.clip(curve, -cap, cap)
-        info[which] = {"used": True, "deg": name, "valid": round(float(ok.mean()), 2),
+        # (35차) 곧은 선에서 벗어난 정도: 관측 구간에서 곡선 - 1차 맞춤의 최대 |차|. 평평한 종이는 변이 곧다.
+        to = np.linspace(tmin, tmax, 64)
+        co = model(to)
+        bend = float(np.abs(co - np.polyval(np.polyfit(to, co, 1), to)).max())
+        info[which] = {"used": True, "deg": name, "bend": round(bend, 2), "valid": round(float(ok.mean()), 2),
                        "inlier": round(float(keep.mean()), 2), "max_abs": round(float(np.abs(curve).max()), 1),
                        "knots": [round(float(k), 2) for k in model.knots]}
 
