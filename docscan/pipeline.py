@@ -84,11 +84,17 @@ ALL_RULES = ("flatten", "mask", "hough", "lsd", "region", "full_frame", "expand"
              "paper_fill")
 PAPER_MIN_FILL = 0.25    # 사각형 안쪽 중 '밝고 채도 낮은 종이 색' 의 최소 비율
 SELECT_FILL = 0.50       # 이 비율 이상이면 종이로 믿고 점수를 깎지 않는다
+# (33차) 게이트를 넘은 후보가 없을 때 GrabCut 영역 IoU 를 이 비율만큼 섞는다. 0 이면 17차 규칙 (경계만).
+# 45_2: 기어 몰딩 직선(경계 0.79, 영역 낮음) 대신 종이 GrabCut 후보를 고른다. 0.5 는 영역 마스크가 틀린 14_2 를 망쳤다.
+SELECT_REGION_W = 0.25
 
 
 def _select_key(c) -> float:
-    """(17차) 후보를 고르는 기준: 경계 점수 × 종이 색 신뢰."""
-    return c.quality * (1.0 if c.fill >= SELECT_FILL else 0.5)
+    """(17차) 후보를 고르는 기준: 경계 점수 × 종이 색 신뢰. (33차) 영역 증거를 조금 섞는다."""
+    b = c.quality
+    if SELECT_REGION_W > 0 and c.region is not None:
+        b = (1 - SELECT_REGION_W) * c.quality + SELECT_REGION_W * c.region
+    return b * (1.0 if c.fill >= SELECT_FILL else 0.5)
 
 
 def paper_fill(image_bgr: np.ndarray, quad, s_max: int = 70, v_min: int = 110,

@@ -1,0 +1,10 @@
+id,grade_before,grade,pass,crop,warp,orient_ok,notes,regraded
+10_1,1,1,False,wrong,strong,False,"검출 실패, 책상·물병 배경 전체 출력, 문서 작고 기울어 판독 불가",
+15_2,1,2,False,cut,strong,True,"원근 미보정으로 우측 열 잘림, 상단 배경 포함, 좌상단 문단 흐려 판독 어려움",
+45_2,1,1,False,wrong,strong,False,"자동차 배경 대량 포함, 문서가 옆으로 누운 채 기울어짐",
+4_1,1,2,False,extra_bg,none,True,글자는 반듯하나 상단 약 1/4이 나무 배경,
+4_2,1,1,False,wrong,strong,False,"책상 배경 전체, 영수증은 작고 기울어 판독 불가",
+51_1,1,1,False,wrong,none,True,"문서 크롭 실패, 원본 사진 전체 출력",True
+52_2,1,1,False,wrong,strong,True,"잘못된 영역, 문서는 우하단 귀퉁이에 작게만 보여 판독 불가",True
+64_1,1,1,False,extra_bg,strong,False,"피아노 배경 포함, 악보 기울고 뒤집힘(거울), 원근 미보정",
+6_1,1,1,False,wrong,strong,False,"배경 대부분, 문서 작고 뒤집혀 판독 불가 (v32와 동일)",

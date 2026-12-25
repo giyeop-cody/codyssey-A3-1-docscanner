@@ -127,7 +127,33 @@ def _area_resize(img, area=LD_AREA, shape=None):
     return cv2.resize(img, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)
 
 
-def best_rotation(sub_gray, gt_gray):
+def _sift_rotation(sub_gray, gt_gray, min_inliers=30):
+    """SIFT 특징 대응 + RANSAC 닮은변환으로 회전각을 재고 90도 단위로 반올림한다. 믿을 만하지 않으면 None.
+
+    (33차) 영상 전체 상관(아래 _corr_rotation)은 글줄이 많은 쪽에서 180도·90도를 자주 틀렸다
+    (130장 중 31장, 대부분 이미 바로 선 결과를 뒤집음). 대응점이 충분하면 이쪽을 쓴다."""
+    def prep(g):
+        s = 1000 / max(g.shape)
+        return cv2.resize(g, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    sift = cv2.SIFT_create(4000)
+    ka, da = sift.detectAndCompute(prep(sub_gray), None)
+    kb, db = sift.detectAndCompute(prep(gt_gray), None)
+    if da is None or db is None or len(ka) < 8 or len(kb) < 8:
+        return None
+    m = cv2.BFMatcher().knnMatch(da, db, k=2)
+    good = [x[0] for x in m if len(x) == 2 and x[0].distance < 0.75 * x[1].distance]
+    if len(good) < min_inliers:
+        return None
+    pa = np.float32([ka[g.queryIdx].pt for g in good])
+    pb = np.float32([kb[g.trainIdx].pt for g in good])
+    M, inl = cv2.estimateAffinePartial2D(pa, pb, ransacReprojThreshold=8)
+    if M is None or int(inl.sum()) < min_inliers:
+        return None
+    ang = np.degrees(np.arctan2(M[1, 0], M[0, 0]))
+    return int(round(-ang / 90)) % 4 * 90
+
+
+def _corr_rotation(sub_gray, gt_gray):
     """0/90/180/270 중 정답과 가장 닮은 회전 (작게 줄인 이진 영상의 상관)."""
     g = _area_resize(gt_gray, 60000).astype(np.float32)
     g = (g - g.mean()) / (g.std() + 1e-6)
@@ -138,6 +164,18 @@ def best_rotation(sub_gray, gt_gray):
         s = (s - s.mean()) / (s.std() + 1e-6)
         scores[k * 90] = float((s * g).mean())
     best = max(scores, key=scores.get)
+    return best, scores
+
+
+
+
+def best_rotation(sub_gray, gt_gray):
+    """0/90/180/270 중 정답과 맞는 회전 (시계 방향). SIFT 대응이 충분하면 그것, 아니면 영상 상관."""
+    best, scores = _corr_rotation(sub_gray, gt_gray)
+    r = _sift_rotation(sub_gray, gt_gray)
+    if r is not None:
+        scores = dict(scores, sift=r)
+        best = r
     return best, scores
 
 

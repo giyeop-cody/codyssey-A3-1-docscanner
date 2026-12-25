@@ -718,3 +718,15 @@ def test_vote_rotation_never_flips_180():
     from docscan.pipeline import _vote_rotation
     # 거꾸로 문서는 180도에서 글줄이 같게 잡힌다. 180도는 후보가 아니므로 0 또는 90도다.
     assert _vote_rotation(np.rot90(_bars_page(), 2)) in (0, 1, 3)
+
+
+def test_select_key_mixes_region_evidence():
+    """(33차) 게이트를 넘은 후보가 없을 때 GrabCut 영역 IoU 를 1/4 섞는다 (45_2: 몰딩 직선 대신 종이)."""
+    from docscan.detect import Candidate
+    from docscan.pipeline import _select_key
+    lines = Candidate(np.zeros((4, 2), np.float32), "lsd")
+    lines.support, lines.contrast, lines.fill, lines.region = 0.85, 0.73, 0.51, 0.27
+    paper = Candidate(np.zeros((4, 2), np.float32), "grabcut")
+    paper.support, paper.contrast, paper.fill, paper.region = 0.69, 0.69, 0.93, 0.76
+    assert lines.quality > paper.quality            # 경계만 보면 직선 사각형이 이긴다
+    assert _select_key(paper) > _select_key(lines)  # 영역을 섞으면 종이가 이긴다
