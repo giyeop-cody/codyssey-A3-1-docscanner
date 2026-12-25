@@ -186,7 +186,10 @@ object Pipeline {
                 // 채택됐다 (15차).
                 val b0 = Dewarp.bow(Pre.scanBinarize(wr)); val b1 = Dewarp.bow(Pre.scanBinarize(r.out))
                 val worse = b0 != null && b1 != null && b1 > b0 + BOW_SLACK
-                val shallow = max((r.info["d_top"] as? Float) ?: 0f, (r.info["d_bot"] as? Float) ?: 0f) < 2f
+                // (35차) 검출이 유효하면 문턱을 폭의 1% 로: 평평한 종이는 외곽 곡률로 펴지 않는다.
+                // 검출이 틀린 장은 외곽으로 자르는 것이 도와 예전 문턱(2 px)을 둔다 (pipeline._outline_ok flat_gate).
+                val thr = if (det.valid) max(2.0, Boundary.FLAT_BEND * wr.cols()).toFloat() else 2f
+                val shallow = max((r.info["d_top"] as? Float) ?: 0f, (r.info["d_bot"] as? Float) ?: 0f) < thr
                 val n0 = paperW!!.count { it.toInt() != 0 }
                 val n1 = r.paper!!.count { it.toInt() != 0 }
                 val shrink = n0 > 0 && n1 < OUTLINE_MIN_AREA * n0

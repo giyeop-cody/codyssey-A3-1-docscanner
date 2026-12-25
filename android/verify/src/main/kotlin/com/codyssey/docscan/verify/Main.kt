@@ -2,6 +2,8 @@ package com.codyssey.docscan.verify
 
 import com.codyssey.docscan.MatIO
 import com.codyssey.docscan.Pipeline
+import com.codyssey.docscan.Dewarp
+import com.codyssey.docscan.Boundary
 import com.codyssey.docscan.Enhance
 import org.opencv.imgcodecs.Imgcodecs
 import java.io.File
@@ -17,7 +19,12 @@ fun main(args: Array<String>) {
     if (args[0] == "--enhance") { enhanceOnly(args.drop(1)); return }
     // --parity: 후처리 비교용 (흐린 글씨 완화 끔, 펴진 영상·종이 마스크도 저장)
     val parity = args[0] == "--parity"
-    val a = if (parity) args.drop(1) else args.toList()
+    var a = if (parity) args.drop(1) else args.toList()
+    // --flat-off: 35차 평평한 종이 규칙을 끈 비교 (단순 모델, 경계·외곽 평평 판정)
+    if (a[0] == "--flat-off") { Dewarp.FLAT_LINEAR = false; Boundary.FLAT_BEND = 0.0; a = a.drop(1) }
+    // --l4: 앱의 Level 4 (외곽 곡률 + 경계 보정 + 글줄 펴기)
+    var level = 1
+    if (a[0] == "--l4") { level = 4; a = a.drop(1) }
     val outJson = File(a[0])
     val outDir = a[1].takeIf { it != "-" }?.let { File(it).apply { mkdirs() } }
     outJson.parentFile?.mkdirs()
@@ -26,13 +33,17 @@ fun main(args: Array<String>) {
             val img = Imgcodecs.imread(path)
             val id = File(path).nameWithoutExtension
             val t0 = System.nanoTime()
-            val r = Pipeline.scan(img, relaxFaint = !parity)
+            val r = Pipeline.scan(img, level = level, relaxFaint = !parity)
             val ms = (System.nanoTime() - t0) / 1_000_000
             val q = r.quad?.joinToString(",", "[", "]") { "[%.2f,%.2f]".format(it.x, it.y) } ?: "null"
             val tm = r.timings.entries.joinToString(",", "{", "}") { "\"${it.key}\":${it.value}" }
             wr.write("{\"id\":\"$id\",\"stage\":\"${r.detection.stage}\",\"valid\":${r.detection.valid}," +
                     "\"quality\":${"%.4f".format(r.detection.quality)},\"refined\":${r.refine?.refined ?: false}," +
-                    "\"quad\":$q,\"ms\":$ms,\"timings\":$tm}\n")
+                    "\"quad\":$q,\"ms\":$ms,\"timings\":$tm," +
+                    "\"dewarp\":\"${r.dewarp?.method ?: ""}:${r.dewarp?.accepted ?: false}\"," +
+                    "\"lin_err\":${r.dewarp?.linErr ?: "null"},\"surf_err\":${r.dewarp?.surfErr ?: "null"}," +
+                    "\"boundary\":\"${r.boundary?.reason ?: ""}\",\"bend\":${r.boundary?.maxBend ?: "null"}," +
+                    "\"outline\":\"${r.outline?.get("reason") ?: r.outline?.get("applied") ?: ""}\"}\n")
             println("$id  ${r.detection.stage}  q=${"%.3f".format(r.detection.quality)}  ${ms}ms")
             if (outDir != null) {
                 val ext = if (parity) "png" else "jpg"

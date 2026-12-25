@@ -19,15 +19,18 @@ import kotlin.math.min
  * 펴진 뒤 글줄이 오히려 더 휘면(처짐이 BOW_SLACK 넘게 커지면) 원본을 그대로 돌려준다.
  */
 object Boundary {
-    class Info(val applied: Boolean, val reason: String, val maxOffset: Double, val used: List<String>)
+    class Info(val applied: Boolean, val reason: String, val maxOffset: Double, val used: List<String>, val maxBend: Double = 0.0)
 
     class Result(val out: Mat?, val maps: Pair<Mat, Mat>?, val info: Info)
 
     private const val MAX_OFFSET = 0.06     // 한 변이 민 최대 거리 (짧은 변 비율)
     private const val MIN_VALID = 0.3       // 변마다 유효 표본 비율
     private const val BOW_SLACK = 0.05      // pipeline.BOUNDARY_BOW_SLACK
+    // (35차) 쓰인 변의 휨(곡선 − 직선의 최대 차)이 모두 짧은 변의 이 비율 미만이면 평평한 종이로 보고 하지 않는다.
+    // Coons 혼합은 곧은 변에서도 원근의 직선을 휜다 (pipeline.FLAT_BEND).
+    @JvmField var FLAT_BEND = 0.01
 
-    private class Side(val used: Boolean, val curve: DoubleArray, val valid: Double, val reason: String)
+    private class Side(val used: Boolean, val curve: DoubleArray, val valid: Double, val reason: String, val bend: Double = 0.0)
 
     private fun side(paper: ByteArray, h: Int, w: Int, which: Int, cap: Double): Side {
         val along = if (which < 2) w else h          // 변을 따라가는 길이
@@ -73,7 +76,14 @@ object Boundary {
         if (keep.count { it } < 8) return Side(false, DoubleArray(along), valid, "few_inliers")
         coef = Lin.polyfit(ts, ds, 3, keep)
         val curve = DoubleArray(along) { Lin.polyval(coef, ts[it]).coerceIn(-cap, cap) }
-        return Side(true, curve, valid, "ok")
+        // 곧은 선에서 벗어난 정도: 관측 구간에서 곡선과 그 1차 맞춤의 최대 차 (boundary.py 의 bend)
+        val kt = ts.filterIndexed { i, _ -> keep[i] }
+        val t0 = kt.min(); val t1 = kt.max()
+        val to = DoubleArray(64) { t0 + (t1 - t0) * it / 63.0 }
+        val co = DoubleArray(64) { Lin.polyval(coef, to[it]) }
+        val lc = Lin.polyfit(to, co, 1, BooleanArray(64) { true })
+        val bend = (0 until 64).maxOf { abs(co[it] - Lin.polyval(lc, to[it])) }
+        return Side(true, curve, valid, "ok", bend)
     }
 
     /** wr: 펴진 영상, paper: 같은 크기의 종이 마스크(0/1). 편 영상과 지도(원본 좌표)를 돌려준다. */
@@ -87,6 +97,8 @@ object Boundary {
         val used = names.filterIndexed { i, _ -> sides[i].used }
         if (used.isEmpty()) return Result(null, null, Info(false, "no_side", 0.0, used))
         val maxOff = sides.filter { it.used }.maxOf { s -> s.curve.maxOf { abs(it) } }
+        val maxBend = sides.filter { it.used }.maxOf { it.bend } / min(h, w)
+        if (maxBend < FLAT_BEND) return Result(null, null, Info(false, "flat_sides", maxOff, used, maxBend))
         // 관측되지 않은 변은 0 (그대로)
         val top = if (sides[0].used) sides[0].curve else DoubleArray(w)
         val bottom = if (sides[1].used) sides[1].curve else DoubleArray(w)
@@ -111,7 +123,7 @@ object Boundary {
         val before = Dewarp.bow(Pre.scanBinarize(wr))
         val after = Dewarp.bow(Pre.scanBinarize(out))
         if (before != null && after != null && after > before + BOW_SLACK)
-            return Result(null, null, Info(false, "bow_worse ${"%.2f".format(before)}->${"%.2f".format(after)}", maxOff, used))
-        return Result(out, maps, Info(true, "ok", maxOff, used))
+            return Result(null, null, Info(false, "bow_worse ${"%.2f".format(before)}->${"%.2f".format(after)}", maxOff, used, maxBend))
+        return Result(out, maps, Info(true, "ok", maxOff, used, maxBend))
     }
 }

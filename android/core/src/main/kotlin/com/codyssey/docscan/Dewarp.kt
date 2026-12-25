@@ -31,11 +31,21 @@ object Dewarp {
     const val MIN_FLAT_ERR = 0.0  // pipeline.DEWARP_MIN_FLAT_ERR (29차: 시험했으나 끔)
     const val USE_BOW = true      // pipeline.DEWARP_USE_BOW
     const val STRAIGHT_THR = 2.0
+    // (35차) 평평한 종이: 기울기·사다리꼴만 고치는 단순 모델(P≤1, Q≤1)이 곡면만큼 맞으면 단순 모델로 편다.
+    // 높은 차수 곡면은 글줄 없는 가장자리에서 외삽하며 인쇄 테두리·표 선을 꺾었다 (dewarp.py FLAT_LINEAR).
+    @JvmField var FLAT_LINEAR = true
+    const val FLAT_LIN_RATIO = 1.25   // 단순 모델 교차검증 오차 <= 이 배 × 곡면 오차 + FLAT_LIN_PX (높이 1000 기준 px)
+    const val FLAT_LIN_PX = 0.15
+    const val FLAT_LIN_MAX = 1.0      // 단순 모델 오차가 이보다 크면(구겨짐) 쓰지 않는다
+    // (35차, 앱만) 오차 차이가 이 이하여도 단순 모델. 앱은 줄인 해상도의 글자 줄만으로 곡면을 맞춰 곡면 오차가
+    // Python 보다 작게 나와(cv19_01: 0.50 대 0.77) 비율 기준에서 떨어졌다. 0.45 px(높이 1000) 차이는 눈에 띄지 않는다.
+    const val FLAT_LIN_GAP = 0.45
 
     class Line(val xs: DoubleArray, val ys: DoubleArray)
 
     class Info(val nLines: Int, val model: IntArray?, val cvErr: Double, val flatErr: Double, val applied: Boolean,
-               val accepted: Boolean, val bowBefore: Double?, val bowAfter: Double?, val dropped: Int, val reason: String)
+               val accepted: Boolean, val bowBefore: Double?, val bowAfter: Double?, val dropped: Int, val reason: String,
+               val method: String = "surface", val linErr: Double? = null, val surfErr: Double? = null)
 
     /** 글자(검정) 이진 영상에서 줄 중심선 표본. */
     fun textLines(binary: Mat, minWidthRatio: Double = 0.2, step: Int = 6): List<Line> {
@@ -204,13 +214,13 @@ object Dewarp {
     class Fit(val c: DoubleArray, val P: Int, val Q: Int, val cvErr: Double, val flatErr: Double)
 
     /** 곡면 차수 (P, Q) 를 줄 단위 교차검증으로 고르고 전체로 다시 맞춘다. */
-    fun fitSurfaceCv(curves: List<Line>, L: Double, A: Double): Fit? {
+    @JvmOverloads fun fitSurfaceCv(curves: List<Line>, L: Double, A: Double, maxP: Int = MAX_P, maxQ: Int = MAX_Q): Fit? {
         val n = curves.size
         if (n < 3) return null
         val s = samples(curves, L, A)
         val flat = curves.map { c -> val md = Lin.median(c.ys); Lin.median(DoubleArray(c.ys.size) { abs(c.ys[it] - md) }) }.average()
         var best: Triple<Double, Int, Int>? = null
-        for (P in 1..MAX_P) for (Q in 0..MAX_Q) {
+        for (P in 1..maxP) for (Q in 0..maxQ) {
             if (P * (Q + 1) > 0.5 * n * 3) continue
             val e = cvLineErrs(s, n, P, Q).filter { !it.isNaN() }
             if (e.isEmpty()) continue
@@ -232,6 +242,23 @@ object Dewarp {
         val keep = lines.filterIndexed { i, _ -> e[i] <= lim }
         if (keep.size < minKeep) return Pair(lines, 0)
         return Pair(keep, lines.size - keep.size)
+    }
+
+    /** (35차) 단순 모델의 변위: Y = y + g(x, Y) 를 그대로 푼다. 곧은 선이 곧게 남으므로 외삽을 막지 않는다. */
+    fun displacementLinear(f: Fit, w: Int, h: Int): FloatArray {
+        val B = DoubleArray(f.P * (f.Q + 1))
+        val out = FloatArray(h * w)
+        for (yy in 0 until h) for (xx in 0 until w) {
+            val u = 2.0 * xx / w - 1
+            var Y = yy.toDouble(); var gv = 0.0
+            repeat(4) {
+                basis(u, 2 * Y / h - 1, f.P, f.Q, B)
+                gv = 0.0; for (a in B.indices) gv += B[a] * f.c[a]
+                Y = yy + gv
+            }
+            out[yy * w + xx] = gv.toFloat()
+        }
+        return out
     }
 
     /** 원본 Y = y + g 의 변위 g (h×w, 작업 해상도). 라인이 덮지 않는 곳의 외삽은 줄 위 변화폭까지만. */
@@ -295,9 +322,18 @@ object Dewarp {
         var lines = textLines(bin)
         val (kept, dropped) = rejectFlowOutliers(lines, w, h, minLines); lines = kept
         if (lines.size < minLines) return Triple(null, null, Info(lines.size, null, 0.0, 0.0, false, false, before, null, dropped, "text_lines_insufficient"))
-        val f = fitSurfaceCv(lines, w.toDouble(), h.toDouble())
+        val full = fitSurfaceCv(lines, w.toDouble(), h.toDouble())
             ?: return Triple(null, null, Info(lines.size, null, 0.0, 0.0, false, false, before, null, dropped, "fit_failed"))
-        val g = displacement(f, lines, w, h)
+        var f = full; var method = "surface"; var eLin: Double? = null
+        if (FLAT_LINEAR) {
+            val lin = fitSurfaceCv(lines, w.toDouble(), h.toDouble(), 1, 1)
+            if (lin != null) {
+                val el = lin.cvErr * 1000.0 / h; val ef = full.cvErr * 1000.0 / h
+                eLin = el
+                if ((el <= FLAT_LIN_RATIO * ef + FLAT_LIN_PX || el - ef <= FLAT_LIN_GAP) && el <= FLAT_LIN_MAX) { f = lin; method = "linear" }
+            }
+        }
+        val g = if (method == "linear") displacementLinear(f, w, h) else displacement(f, lines, w, h)
         // 변위를 원래 크기로 키우고 (값도 배율만큼), 원본 좌표 지도를 만든다
         val gm = MatIO.f32(g, h, w)
         val gup = Mat(); Imgproc.resize(gm, gup, Size(W.toDouble(), H.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
@@ -313,7 +349,8 @@ object Dewarp {
         val after = bow(Pre.scanBinarize(outSmall))
         val bowOk = before != null && before > STRAIGHT_THR && after != null && after < before
         val acc = (cvOk && e0 >= MIN_FLAT_ERR) || (USE_BOW && bowOk)
-        val info = Info(lines.size, intArrayOf(f.P, f.Q), e1, e0, true, acc, before, after, dropped, if (acc) "ok" else "no_gain")
+        val info = Info(lines.size, intArrayOf(f.P, f.Q), e1, e0, true, acc, before, after, dropped, if (acc) "ok" else "no_gain",
+                        method, eLin, full.cvErr * 1000.0 / h)
         return if (acc) Triple(out, Pair(mx, my), info) else Triple(null, null, info)
     }
 }

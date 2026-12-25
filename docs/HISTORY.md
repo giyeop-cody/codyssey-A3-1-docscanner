@@ -3435,4 +3435,9 @@ Level 1 의 `geometry.warp` 는 `BORDER_REPLICATE` 라 같은 자리가 종이 �
   - GrabCut 종이 마스크가 악보가 아니라 흰 천·건반·보면대를 덮는다. 영역 점수가 틀린 마스크에 맞는 큰 사각형을 고른다.
   - 악보를 감싸는 후보가 아예 없다(가장 좋은 후보 IoU 0.43). 엣지에 맞춘 악보 사각형도 품질 0.57 로 틀린 것(0.575)과 비긴다.
   - 마스크 특징(테두리 닿음, 볼록도, 면적)으로 규칙이 이긴 5장과 진 장(64_1, 10_1)을 가르지 못했다.
-- 앱에는 아직 옮기지 않았다.
+- 앱 0.8.17 (versionCode 26) 에 옮겼다:
+  - `Dewarp.kt`: `fitSurfaceCv(maxP, maxQ)`, 단순 모델 변위(`displacementLinear`, 외삽 제한 없음), 판정 정보(method, linErr, surfErr).
+  - `Boundary.kt`: 변마다 휨(bend)을 재고 모두 1% 미만이면 `flat_sides`.
+  - `Pipeline.kt`: 검출이 유효하면 외곽 곡률 문턱 max(2 px, 폭의 1%).
+  - 앱만의 조건 `FLAT_LIN_GAP = 0.45`: 앱의 곡면 오차가 Python 보다 작아(cv19_01 0.50 대 0.77) 비율 기준에서 떨어졌다.
+  - `verify` 에 `--l4`(Level 4), `--flat-off`(35차 규칙 끔) 와 판정 칸을 더했다.
