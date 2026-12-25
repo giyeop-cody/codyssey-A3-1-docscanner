@@ -2,6 +2,7 @@ package com.codyssey.docscan.verify
 
 import com.codyssey.docscan.MatIO
 import com.codyssey.docscan.Pipeline
+import com.codyssey.docscan.Enhance
 import org.opencv.imgcodecs.Imgcodecs
 import java.io.File
 
@@ -13,6 +14,7 @@ import java.io.File
 fun main(args: Array<String>) {
     nu.pattern.OpenCV.loadLocally()
     if (args[0] == "--debug") { args.drop(1).forEach { Debug.run(it) }; return }
+    if (args[0] == "--enhance") { enhanceOnly(args.drop(1)); return }
     // --parity: 후처리 비교용 (흐린 글씨 완화 끔, 펴진 영상·종이 마스크도 저장)
     val parity = args[0] == "--parity"
     val a = if (parity) args.drop(1) else args.toList()
@@ -42,6 +44,37 @@ fun main(args: Array<String>) {
                 }
                 r.scan?.let { Imgcodecs.imwrite(File(outDir, "${id}_scan.png").path, it) }
             }
+        }
+    }
+}
+
+/**
+ * (34차) 후처리만 비교: 펴진 영상 <id>_w.png (옆에 <id>_pm.png 종이 마스크가 있으면 함께)를 Enhance.enhance 에 넣는다.
+ *   gradle :verify:run --args="--enhance <출력 폴더> [--old] <id>_w.png ..."
+ * <출력>/<id>_clean.png, <id>_bin.png 와 info.jsonl. --old 는 34차 규칙(히스테리시스·헤어라인·되살리기)을 끈다.
+ */
+fun enhanceOnly(a: List<String>) {
+    val outDir = File(a[0]).apply { mkdirs() }
+    val old = a.getOrNull(1) == "--old"
+    if (old) { Enhance.SEED_HYST = false; Enhance.HAIRLINE = 0.0; Enhance.RESTORE_KEPT = 0.0 }
+    File(outDir, "info.jsonl").bufferedWriter().use { wr ->
+        for (path in a.drop(if (old) 2 else 1)) {
+            val f = File(path)
+            val id = f.name.removeSuffix("_w.png")
+            val img = Imgcodecs.imread(path)
+            val pmF = File(f.parentFile, "${id}_pm.png")
+            val pm = if (pmF.exists()) MatIO.bytes(Imgcodecs.imread(pmF.path, Imgcodecs.IMREAD_GRAYSCALE)).let { b ->
+                ByteArray(b.size) { if (b[it].toInt() != 0) 1 else 0 } } else null
+            val t0 = System.nanoTime()
+            val r = Enhance.enhance(img, pm)
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            Imgcodecs.imwrite(File(outDir, "${id}_clean.png").path, r.clean)
+            Imgcodecs.imwrite(File(outDir, "${id}_bin.png").path, r.binary)
+            val notes = r.info.notes.joinToString(",", "[", "]") { "\"" + it.replace("\"", "'") + "\"" }
+            wr.write("{\"id\":\"$id\",\"rejected\":${r.info.rejected},\"ink_in\":${"%.4f".format(r.info.inkIn)}," +
+                "\"ink_out\":${"%.4f".format(r.info.inkOut)},\"ms\":$ms,\"notes\":$notes}\n")
+            wr.flush()
+            println("$id ${ms}ms rejected=${r.info.rejected} ${r.info.notes}")
         }
     }
 }

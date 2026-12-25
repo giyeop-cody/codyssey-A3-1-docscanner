@@ -3381,4 +3381,14 @@ Level 1 의 `geometry.warp` 는 `BORDER_REPLICATE` 라 같은 자리가 종이 �
   표는 README 6.12. 합성 평가(enhance/wedge/mtf/faint)는 HEAD worktree 에서 돌린 기준과 비교했다.
   - 커밋된 enhance_eval.csv 는 지난 라운드 결과라 지금 코드와 달라, 이번에는 고치지 않았다.
   - 이번 실행에 Kotlin 행이 없어서 results 의 평가 CSV 는 갱신하지 않았다.
-- 앱 포팅은 하지 않았다.
+- 앱 이식(같은 34차, 사용자 요청 "앱 Enhance.kt에도 포팅해줘"): README 6.12 끝.
+  - `Enhance.kt`: SEED_HYST/HYST_REL, HAIRLINE(흐림이면 끔), restoreGlyphs(잡음이면 끔), 채택 점검에서 더한 픽셀 빼기.
+  - 새로 옮긴 보조: `noiseSigma`, 글자 높이를 함께 돌려주는 `strokeScale`.
+  - 버그 수정: 채택 점검이 입력·결과 잉크를 부호 있는 바이트로 세어 둘 다 늘 100% 였다 (15차부터 잉크 점검이 앱에서 안 걸림).
+    - 결과 쪽 수를 고치다 입력 쪽만 남아 모든 페이지가 되돌려지면서 드러났다.
+    - 이제 Python 과 같은 6장(43장 중)을 되돌린다.
+  - `verify --enhance <출력> [--old] <id>_w.png...`: 후처리만 돌려 clean/bin/info.jsonl 을 쓴다. `--old` 는 34차 규칙을 끈다.
+  - 43장 비교: 이진 일치 0.9997(14_1 제외), 되돌림 판정 43장 모두 같음, OCR Kotlin 0.823 → 0.865 (Python 0.820 → 0.862).
+    - 14_1 의 0.888 은 종전 규칙끼리도 같은 차이(종전부터 있던 차이)라 따로 보지 않았다.
+  - 앱 단위 테스트 26개 통과.
+  - Python 의 잡음 시 점 크기 키우기(NOISE_SPECKLE)는 앱에 여전히 없다.

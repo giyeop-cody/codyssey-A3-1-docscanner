@@ -86,6 +86,14 @@ object Enhance {
     const val INK_MIN = 0.005      // (15차) 입력 잉크가 이 비율 미만이면 글자 보존 점검을 하지 않는다
     const val INK_KEEP = 0.5       // (15차) 결과 잉크가 입력의 이 비율 미만으로 줄면 후처리를 되돌린다
     const val AREA_KEEP = 0.25     // (15차) 결과 면적이 입력 종이 면적의 이 비율 미만이면 되돌린다
+    // (34차 이식) 작은·가는 글자를 구김으로 지우지 않기 (enhance.py 와 같은 값). var: 검증에서 끄고 비교한다.
+    @JvmField var SEED_HYST = true      // 씨앗이 닿은 약한 성분이 글자 크기면 통째로 남긴다
+    @JvmField var HYST_REL = 0.12       // 씨앗 근처에서 국소 종이보다 이만큼 어두우면 히스테리시스 후보
+    @JvmField var HAIRLINE = 0.08       // 가는 획(헤어라인) 대비 하한. 0 이면 끔
+    @JvmField var RESTORE_KEPT = 0.5    // 입력 이진화의 글자 성분 중 결과에 이 비율보다 적게 남은 것을 되살린다. 0 이면 끔
+    const val RESTORE_SPAN = 0.5        // 되살린 성분: 국소 종이보다 이만큼 아래를 검정으로 두고 잰다
+    const val RESTORE_CONTRAST = 0.12   // 되살릴 성분은 국소 종이보다 이만큼 어두워야 한다
+    const val NOISE_SIGMA = 4.0         // (diagnose.py) 3x3 중앙값 잔차의 MAD x 1.48. 넘으면 잡음: 되살리기를 끈다
 
     class Info {
         var borderFrac = 0.0
@@ -107,14 +115,14 @@ object Enhance {
 
     private fun kodd(k: Double): Int { val kk = max(3, k.toInt()); return if (kk % 2 == 1) kk else kk + 1 }
 
-    /** (획 두께 px) 어두운 픽셀의 연결 성분마다 거리 변환 최댓값으로 잰다. 낮은 분위(15%)를 써서
+    /** (획 두께, 글자 높이) px. 어두운 픽셀의 연결 성분마다 거리 변환 최댓값으로 잰다. 낮은 분위(15%)를 써서
      *  크기가 섞인 페이지에서 작은 글씨 쪽에 맞춘다. 잉크가 거의 없으면 0. */
-    private fun strokeWidth(lum: FloatArray, border: ByteArray, h: Int, w: Int): Double {
+    private fun strokeScale(lum: FloatArray, border: ByteArray, h: Int, w: Int): Pair<Double, Double> {
         var cnt = 0
         val ink = ByteArray(h * w)
         for (i in 0 until h * w)
             if (border[i].toInt() == 0 && lum[i] < 0.5 * (INK_CORE + FAINT)) { ink[i] = 1; cnt++ }
-        if (cnt < 64) return 0.0
+        if (cnt < 64) return 0.0 to 0.0
         val src = MatIO.u8(ink, h, w)
         val dt = Mat(); Imgproc.distanceTransform(src, dt, DIST_L2, 5)
         val dtf = MatIO.floats(dt)
@@ -123,6 +131,7 @@ object Enhance {
         val lbl = IntArray(h * w); lab.get(0, 0, lbl)
         val sta = IntArray(n * 5); st.get(0, 0, sta)
         val widths = ArrayList<Float>()
+        val heights = ArrayList<Float>()
         for (i in 1 until n) {
             val x = sta[i * 5]; val y = sta[i * 5 + 1]; val bw = sta[i * 5 + 2]; val bh = sta[i * 5 + 3]
             if (sta[i * 5 + 4] < 4) continue
@@ -132,8 +141,10 @@ object Enhance {
                 for (xx in x until x + bw) if (lbl[row + xx] == i && dtf[row + xx] > mx) mx = dtf[row + xx]
             }
             widths.add(2f * mx)
+            heights.add(bh.toFloat())
         }
-        return if (widths.isEmpty()) 0.0 else Stats.percentile(widths.toFloatArray(), 15.0)
+        return if (widths.isEmpty()) 0.0 to 0.0
+        else Stats.percentile(widths.toFloatArray(), 15.0) to Stats.percentile(heights.toFloatArray(), 15.0)
     }
 
     /** (12차) 흐림 진단: 반사율 밝기의 기울기 상위 0.5% / 글자 대비. 계단 경계 폭(px)의 역수에 비례한다. */
@@ -532,6 +543,70 @@ object Enhance {
     }
 
     /** (깨끗한 컬러, 이진 스캔본, 정보). paperMask: 펴진 좌표 종이 마스크 (0/1), 없으면 null. */
+    /** (34차 이식, diagnose.noise_sigma) 흰 종이(반사율 평균 > 0.85) 위에서 (영상 - 3x3 중앙값) 의 MAD x 1.4826. */
+    private fun noiseSigma(img: Mat, r: FloatArray, m: ByteArray, n: Int): Double {
+        val g = Mat(); Imgproc.cvtColor(img, g, Imgproc.COLOR_BGR2GRAY)
+        val md = Mat(); Imgproc.medianBlur(g, md, 3)
+        val gb = MatIO.bytes(g); val mb = MatIO.bytes(md)
+        val res = ArrayList<Float>()
+        for (i in 0 until n) {
+            if (m[i].toInt() == 0) continue
+            val mean = (r[3 * i].coerceIn(0f, 2f) + r[3 * i + 1].coerceIn(0f, 2f) + r[3 * i + 2].coerceIn(0f, 2f)) / 3f
+            if (mean > 0.85f) res.add(abs(gb[i].u() - mb[i].u()).toFloat())
+        }
+        return if (res.isEmpty()) 0.0 else 1.4826 * Stats.median(res.toFloatArray())
+    }
+
+    /** (34차 이식, enhance._restore_glyphs) 지운 글자 되살리기. 입력의 적응형 이진화로 찾은 글자 크기 성분이 결과에서
+     *  RESTORE_KEPT 보다 적게 남았으면 국소 대비로 다시 그린다 (out 을 제자리에서 고친다). 되살린 픽셀 마스크를 돌려준다. */
+    private fun restoreGlyphs(img: Mat, r: FloatArray, lum: FloatArray, lumM: Mat, out: ByteArray, keepout: ByteArray,
+                              border: ByteArray, L: Int, h: Int, w: Int): BooleanArray {
+        val n = h * w
+        val res = BooleanArray(n)
+        val ib = MatIO.bytes(Pre.scanBinarize(img))
+        val g = ByteArray(n) { if (ib[it].u() < 128 && keepout[it].toInt() == 0 && border[it].toInt() == 0) 1 else 0 }
+        val lab = Mat(); val st = Mat(); val cen = Mat()
+        val m = Imgproc.connectedComponentsWithStats(MatIO.u8(g, h, w), lab, st, cen, 8, CvType.CV_32S)
+        if (m <= 1) return res
+        val cc = IntArray(n); lab.get(0, 0, cc)
+        val sa = IntArray(m * 5); st.get(0, 0, sa)
+        val k = kodd(0.01 * L)
+        val bigM = Mat(); Imgproc.dilate(lumM, bigM, ellipse(k))
+        val paper = MatIO.floats(bigM).also { for (i in it.indices) it[i] = min(it[i], 1f) }
+        val keptN = DoubleArray(m); val lsum = DoubleArray(m); val psum = DoubleArray(m)
+        val cmin = FloatArray(m) { 2f }
+        for (i in 0 until n) {
+            val l = cc[i]
+            if (l == 0) continue
+            if ((out[3 * i].u() + out[3 * i + 1].u() + out[3 * i + 2].u()) / (3.0 * 255) < 0.8) keptN[l] += 1.0
+            lsum[l] += lum[i]; psum[l] += paper[i]
+            if (lum[i] < cmin[l]) cmin[l] = lum[i]
+        }
+        val minA = max(6.0, (SPECKLE * L) * (SPECKLE * L))
+        val ok = BooleanArray(m)
+        val lo = FloatArray(m)
+        for (l in 1 until m) {
+            val area = sa[5 * l + 4].toDouble()
+            val ext = max(sa[5 * l + 2], sa[5 * l + 3])
+            val pm = psum[l] / area; val lm = lsum[l] / area
+            ok[l] = keptN[l] / area < RESTORE_KEPT && area >= minA && ext <= 0.04 * L &&
+                pm - cmin[l] > 2 * RESTORE_CONTRAST && pm - lm > RESTORE_CONTRAST
+            lo[l] = min(cmin[l].toDouble(), pm - RESTORE_SPAN).toFloat()
+        }
+        for (i in 0 until n) {
+            val l = cc[i]
+            if (l == 0 || !ok[l]) continue
+            res[i] = true
+            val v = ((lum[i] - lo[l]) / max(paper[i] - lo[l], 0.05f)).coerceIn(0f, 1f)
+            val sc = v / max(lum[i], 1e-3f)
+            for (c in 0 until 3) {
+                val gv = floor((r[3 * i + c] * sc).coerceIn(0f, 1f) * 255.0).toInt()
+                if (gv < out[3 * i + c].u()) out[3 * i + c] = gv.toByte()
+            }
+        }
+        return res
+    }
+
     fun enhance(img: Mat, paperMask0: ByteArray?, crop: Boolean = true, sharpen: Boolean = true,
                 relaxFaint: Boolean = true): Result {
         val info = Info()
@@ -654,6 +729,9 @@ object Enhance {
         val dm = ByteArray(n) { if (border[it].toInt() == 0) 1 else 0 }
         val dmUse = if (dm.count { it.toInt() != 0 } >= 0.05 * n) dm else ByteArray(n) { 1 }
         val blurry = sharpness(r0, dmUse, h, w) < BLUR_SHARP
+        // (34차 이식) 잡음 진단은 되살리기를 끄는 데만 쓴다 (잡음 점이 글자 크기 성분으로 되살아난다)
+        val noisy = RESTORE_KEPT > 0 && noiseSigma(img, r0, dmUse, n) > NOISE_SIGMA
+        if (noisy) info.notes.add("noise: glyph restore off")
         if (blurry) info.notes.add("blur: unsharp x2, ink threshold -$BLUR_INK")
         val sharpenAmt = if (blurry) SHARPEN * 2 else SHARPEN
         var inkMid = 0.5 * (INK_CORE + FAINT)
@@ -666,8 +744,9 @@ object Enhance {
         val lumM = MatIO.f32(lum, h, w)
         // (10차) 커널은 페이지 크기가 아니라 획 두께에 맞춘다: 작은 글씨(획 1~2px)에 긴 변 0.8% 닫힘과
         // 0.4% 씨앗 확장을 걸면 옆 글자·구멍이 붙어 더 알아보기 어려워진다.
-        val sw0 = strokeWidth(lum, border, h, w)
+        val (sw0, gh0) = strokeScale(lum, border, h, w)
         val sw = max(1.0, if (sw0 > 0) sw0 else STROKE * L)
+        val lk = kodd(min(max(2.2 * sw, 3.0), LOCAL_INK * L))
         // 국소 깊이 (작은 닫힘 - 원래): 좁고 깊은 획 = 글자
         val sk = kodd(min(max(1.6 * sw, 3.0), STROKE * L))
         var reach = kodd(min(max(1.6 * sw, 3.0), 2 * CORE_REACH * L + 1))
@@ -726,6 +805,13 @@ object Enhance {
             MatIO.bytes(zM)
         } else null
         val deepRelax = if (blurry) 0.35 else RELAX_DEPTH
+        var hystAdd = BooleanArray(n)
+        // (34차 이식) 히스테리시스 후보에 쓰는 국소 종이 (씨앗과 무관해 한 번만 잰다)
+        val plH = if (SEED_HYST && HYST_REL > 0) {
+            val pM = Mat(); Imgproc.dilate(lumM, pM, ellipse(lk + 2)); MatIO.floats(pM)
+        } else null
+        val ghH = max(gh0, 4 * sw)
+        var thickTouch: ByteArray? = null
         for ((inkCore, deep) in listOf(INK_CORE to DEPTH, (INK_CORE + RELAX_CORE) to DEPTH * deepRelax)) {
             val fz = fillZone
             val c0 = ByteArray(n) {
@@ -761,6 +847,38 @@ object Enhance {
                 if (faint[it] && !near) crease++
                 faint[it] && near
             }
+            if (SEED_HYST) {
+                // (34차 이식) 히스테리시스: 작은 글자의 가는 획(세리프 'a' 의 둥근 부분)은 씨앗에서 reach 보다 멀어 지워졌다.
+                // 씨앗이 닿은 약한 성분이 글자 크기면 통째로 남긴다. 씨앗 근처(글자 높이 안)에서는 절대 문턱(FAINT) 대신
+                // 국소 종이보다 HYST_REL 이상 어두운 것도 후보. 굵은 덩어리에 붙은 성분은 그 덩어리의 옅은 끝이라 뺀다.
+                val ng = if (plH != null) {
+                    val nM = Mat(); Imgproc.dilate(MatIO.u8(core, h, w), nM, ellipse(kodd(max(3.0, ghH)))); MatIO.bytes(nM)
+                } else null
+                val fc = ByteArray(n) {
+                    val base = faint[it] && !thick[it]
+                    val rel = ng != null && ng[it].toInt() != 0 && lum[it] < min(plH!![it], 1f) - HYST_REL &&
+                        keepout[it].toInt() == 0 && !thick[it]
+                    if (base || rel) 1 else 0
+                }
+                val labF = Mat(); val stF = Mat(); val cenF = Mat()
+                val nF = Imgproc.connectedComponentsWithStats(MatIO.u8(fc, h, w), labF, stF, cenF, 8, CvType.CV_32S)
+                val ccF = IntArray(n); labF.get(0, 0, ccF)
+                val sF = IntArray(nF * 5); stF.get(0, 0, sF)
+                if (thickTouch == null) {
+                    val tM = Mat(); Imgproc.dilate(MatIO.u8(ByteArray(n) { if (thick[it]) 1 else 0 }, h, w), tM, Mat.ones(3, 3, CvType.CV_8U))
+                    thickTouch = MatIO.bytes(tM)
+                }
+                val hasSeed = BooleanArray(nF); val tt = BooleanArray(nF)
+                for (i in 0 until n) {
+                    if (core[i].toInt() != 0) hasSeed[ccF[i]] = true
+                    if (thickTouch!![i].toInt() != 0) tt[ccF[i]] = true
+                }
+                val whole = BooleanArray(nF) {
+                    it > 0 && hasSeed[it] && !tt[it] && sF[5 * it + 2] <= 3 * ghH && sF[5 * it + 3] <= 2 * ghH
+                }
+                hystAdd = BooleanArray(n) { whole[ccF[it]] && !keep[it] }
+                for (i in 0 until n) if (hystAdd[i]) keep[i] = true
+            }
             info.creaseFrac = crease.toDouble() / n
             if (info.creaseFrac <= FAINT_TEXT || !relaxFaint) break
             info.notes.add("faint text: ${"%.1f".format(info.creaseFrac * 100)}% faint pixels without seed -> relaxed seeds")
@@ -779,7 +897,6 @@ object Enhance {
         }
         // 대비 늘이기: 전역 [INK_CORE*0.5, FAINT] -> [0,1], 글자는 국소 최솟값(획 중심)을 검정으로
         val lo = INK_CORE * 0.5; val hi = FAINT
-        val lk = kodd(min(max(2.2 * sw, 3.0), LOCAL_INK * L))
         val er = Mat(); Imgproc.erode(lumM, er, ellipse(lk))
         Imgproc.GaussianBlur(er, er, Size(0.0, 0.0), lk / 2.0)
         val rmin = MatIO.floats(er)
@@ -794,6 +911,16 @@ object Enhance {
         val dl = MatIO.floats(dlM); val el = MatIO.floats(elM)
         val out = ByteArray(n * 3)
         val lightText = BooleanArray(n)
+        // (34차 이식) 헤어라인: 옆 줄기보다 옅은 가는 획은 국소 최솟값(rmin, 옆 줄기)으로 늘이면 거의 흰색이 된다.
+        // 자기 획 중심(3x3 최솟값)과 국소 종이 사이로 다시 늘인다. 흐림 진단이면 끈다 (번진 막대가 굵어진다).
+        val hair = BooleanArray(n)
+        val useHair = HAIRLINE > 0 && !blurry
+        var m3 = FloatArray(0); var paperL = FloatArray(0)
+        if (useHair) {
+            val e3 = Mat(); Imgproc.erode(lumM, e3, Mat.ones(3, 3, CvType.CV_8U)); m3 = MatIO.floats(e3)
+            val pM = Mat(); Imgproc.dilate(lumM, pM, ellipse(lk + 2))
+            paperL = MatIO.floats(pM).also { for (i in it.indices) it[i] = min(it[i], 1f) }
+        }
         val transfer = transferMask(r0, BooleanArray(n) { keep[it] || isFill[it] }, keepout, sw, h, w)
         info.transferFrac = transfer.count { it }.toDouble() / n
         for (i in 0 until n) {
@@ -817,6 +944,10 @@ object Enhance {
             val t = ((rmin[i] - LIGHT_CORE_LO) / (LIGHT_CORE_HI - LIGHT_CORE_LO)).coerceIn(0.0, 1.0)
             val light = t * t * (3 - 2 * t)
             lightText[i] = text && light > 0.5
+            val isHair = useHair && text && m3[i] > rmin[i] + 0.1f && paperL[i] - m3[i] > HAIRLINE &&
+                lum[i] < paperL[i] - HAIRLINE / 2
+            val h3 = if (isHair) ((lum[i] - m3[i]) / max(paperL[i] - m3[i], 0.05f)).coerceIn(0f, 1f) / max(lum[i], 1e-3f) else 0f
+            if (isHair) hair[i] = lum[i] < 0.5f * (m3[i] + paperL[i])
             val g = max(lum[i].toDouble(), 1e-3)
             val curvedG = ((g - lo) / (1 - lo)).coerceIn(0.0, 1.0).pow(LIGHT_GAMMA)
             val crisp = ((dl[i] - el[i] - THICK_SPAN) / 0.1).coerceIn(0.0, 1.0)
@@ -830,6 +961,7 @@ object Enhance {
                 if (pat > 0) s = (1 - pat) * s + pat * ((v - rmin[i]) / max(hiL - rmin[i], 0.05)).coerceIn(0.0, 1.0)
                 if (text) s = (1 - light) * s + light * (v * curvedG / g)
                 else s = (1 - crisp) * paperWhite(r, i, c) + crisp * s
+                if (isHair) s = min(s, h3 * v)
                 out[3 * i + c] = floor(s * 255).toInt().toByte()
             }
         }
@@ -838,14 +970,22 @@ object Enhance {
             val v = out[3 * i + c].u() * (tone[3 * i + c].u() / 255f)
             out[3 * i + c] = v.roundToInt().coerceIn(0, 255).toByte()
         }
+        // (34차 이식) 지운 글자 되살리기 (restoreGlyphs). 잡음 진단이면 끈다.
+        val restored = if (RESTORE_KEPT > 0 && !noisy) restoreGlyphs(img, r, lum, lumM, out, keepout, border, L, h, w) else BooleanArray(n)
+        val nRest = restored.count { it }
+        if (nRest > 0) info.notes.add("restored glyphs: ${"%.2f".format(100.0 * nRest / n)}% px")
         var clean = MatIO.u8(out, h, w, 3)
         if (sharpen) clean = unsharp(clean, L, sw, sharpenAmt)
         // (25차) 무채색 글자는 국소 최솟값과 최댓값의 가운데로 가른다: 흐린 가장자리가 50% 를 지나는 곳이 실제 경계
+        // (34차 이식) 이번에 더한 글자 픽셀(헤어라인·되살리기·히스테리시스): 채택 점검의 잉크 비율에서는 뺀다
+        val added = BooleanArray(n)
         val bin = ByteArray(n) {
-            val inkText = if (keep[it] && !(thick[it] || colorful[it]) && !lightText[it]) {
+            val inkText0 = if (keep[it] && !(thick[it] || colorful[it]) && !lightText[it]) {
                 val mid = min(0.5 * (rmin[it] + min(rmax[it], 1f)), inkMid)
                 lum[it] < mid || (core[it].toInt() != 0 && lum[it] < 0.5 * (rmin[it] + 1))
             } else keep[it] && (lum[it] < inkMid || core[it].toInt() != 0) || lightText[it]
+            if (((hair[it] || restored[it]) && !inkText0) || hystAdd[it]) added[it] = true
+            val inkText = inkText0 || hair[it] || restored[it]
             val inkFill = isFill[it] && lumAbs[it] < DARK_FILL
             if (inkText || inkFill) 0 else -1
         }
@@ -871,10 +1011,12 @@ object Enhance {
         val inBin = Pre.scanBinarize(img)
         val ib = MatIO.bytes(inBin)
         var inkInN = 0
-        for (i in 0 until n) if (ib[i].toInt() < 128) inkInN++
+        for (i in 0 until n) if (ib[i].u() < 128) inkInN++   // (34차) u(): 부호 있는 바이트(255 = -1)로 세면 입력·결과 모두 늘 100% 였다
         val ob = MatIO.bytes(binary)
         var inkOutN = 0
-        for (i in 0 until ob.size) if (ob[i].toInt() < 128) inkOutN++
+        val cr = info.crop
+        val cx0 = cr?.get(0) ?: 0; val cy0 = cr?.get(1) ?: 0; val bw = binary.cols()
+        for (i in 0 until ob.size) if (ob[i].u() < 128 && !added[(cy0 + i / bw) * w + cx0 + i % bw]) inkOutN++
         val areaOut = clean.rows().toLong() * clean.cols() / (h.toDouble() * w)
         val areaIn = paperMask?.let { pm -> pm.count { it.toInt() != 0 }.toDouble() / n }
         info.inkIn = inkInN.toDouble() / n
