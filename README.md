@@ -782,7 +782,7 @@ AGP 없이 직접 빌드하는 스크립트도 있다 (`android/plain/build_apk.
 cd android && ./gradlew :core:test
 ```
 
-현재 판: 0.8.15.
+현재 판: 0.8.16 (34차 후처리: 작은·가는 글자 보존, 채택 점검 수정).
 
 ---
 

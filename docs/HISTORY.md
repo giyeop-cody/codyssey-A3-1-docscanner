@@ -3392,3 +3392,4 @@ Level 1 의 `geometry.warp` 는 `BORDER_REPLICATE` 라 같은 자리가 종이 �
     - 14_1 의 0.888 은 종전 규칙끼리도 같은 차이(종전부터 있던 차이)라 따로 보지 않았다.
   - 앱 단위 테스트 26개 통과.
   - Python 의 잡음 시 점 크기 키우기(NOISE_SPECKLE)는 앱에 여전히 없다.
+- 앱 판 0.8.16 (versionCode 25): 위 이식을 담은 APK. GitHub Actions `android-apk` 가 만든다.
