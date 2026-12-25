@@ -3441,3 +3441,4 @@ Level 1 의 `geometry.warp` 는 `BORDER_REPLICATE` 라 같은 자리가 종이 �
   - `Pipeline.kt`: 검출이 유효하면 외곽 곡률 문턱 max(2 px, 폭의 1%).
   - 앱만의 조건 `FLAT_LIN_GAP = 0.45`: 앱의 곡면 오차가 Python 보다 작아(cv19_01 0.50 대 0.77) 비율 기준에서 떨어졌다.
   - `verify` 에 `--l4`(Level 4), `--flat-off`(35차 규칙 끔) 와 판정 칸을 더했다.
+  - APK: GitHub Actions `android-apk` 가 0.8.17 을 만들었다. 첫 실행은 Maven Central 429(요청 과다)로 의존성을 못 받아 실패했고, 다시 돌려 통과했다.
