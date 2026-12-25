@@ -1,0 +1,131 @@
+id,group,glyph_lost_old,glyph_lost_new,ocr_ref_words,ocr_recall_warped,ocr_recall_old,ocr_recall_new,vision_old,vision_new,vision_verdict,vision_note
+10_1,other,0.338,0.29,,,,,,,,
+10_2,other,0.011,0.011,,,,,,,,
+11_1,pass30,0.0,0.0,1489,0.565,0.498,0.498,4,4,same,none (processing skipped in both; identical to input)
+11_2,other,0.134,0.014,,,,,,,,
+12_1,other,0.0,0.0,,,,,,,,
+12_2,pass30,0.179,0.144,627,0.944,0.884,0.893,3,3,better,periods/punctuation restored; black dash fragments along top/bottom page edge
+13_1,other,0.073,0.073,,,,,,,,
+13_2,other,0.619,0.598,,,,,,,,
+14_1,pass30,0.095,0.095,68,0.735,0.809,0.809,4,4,same,none
+14_2,other,0.086,0.086,,,,,,,,
+15_1,pass30,0.03,0.011,584,0.945,0.899,0.943,2,3,better,"none; i-dots, punctuation and diagram labels restored"
+15_2,other,0.118,0.094,,,,,,,,
+16_1,pass30,0.093,0.031,701,0.993,0.979,0.98,3,4,better,slightly more grey speckle in background-texture strip at top edge
+16_2,other,0.0,0.0,,,,,,,,
+17_1,pass30,0.173,0.159,515,0.771,0.75,0.736,2,3,better,none; price decimal points restored
+17_2,other,0.24,0.219,,,,,,,,
+18_1,other,0.164,0.147,,,,,,,,
+18_2,other,0.0,0.0,,,,,,,,
+19_1,pass30,0.051,0.026,428,0.801,0.956,0.96,3,4,better,figure (A) strip shows grey blocky shapes
+19_2,erased13,0.116,0.076,428,0.96,0.921,0.951,2,4,better,"none (old lost letters in right column e.g. 'continuous', 'system', 'perfectly silent' and figure captions; new restores them)"
+1_1,other,0.232,0.2,,,,,,,,
+1_2,other,0.002,0.002,,,,,,,,
+20_1,erased13,0.035,0.004,558,0.916,0.729,0.894,2,3,better,"a few faint stray marks near letters (e.g. 'Tamales'), slight; otherwise none"
+20_2,pass30,0.0,0.0,558,0.715,0.71,0.71,4,4,same,none (processing skipped in both)
+21_1,other,0.022,0.022,,,,,,,,
+21_2,other,0.012,0.012,,,,,,,,
+22_1,pass30,0.037,0.024,465,0.895,0.684,0.718,2,2,better,"none; some italic headings restored, lower-third faint text still broken"
+22_2,other,0.0,0.0,,,,,,,,
+23_1,pass30,0.048,0.008,452,0.978,0.85,0.96,2,3,better,none
+23_2,other,0.025,0.025,,,,,,,,
+24_1,other,0.0,0.0,,,,,,,,
+24_2,other,0.02,0.02,,,,,,,,
+25_1,other,0.0,0.0,,,,,,,,
+25_2,pass30,0.063,0.05,503,0.982,0.968,0.962,3,4,better,a few small grey specks in illustration area
+26_1,erased13,0.104,0.074,445,0.964,0.926,0.951,2,3,better,none; glare-area words partly recovered but some gaps remain
+26_2,other,0.132,0.109,,,,,,,,
+27_1,other,0.023,0.015,,,,,,,,
+27_2,other,0.025,0.011,,,,,,,,
+28_1,other,0.0,0.0,,,,,,,,
+28_2,other,0.0,0.0,,,,,,,,
+29_1,other,0.0,0.0,,,,,,,,
+29_2,other,0.0,0.0,,,,,,,,
+2_1,other,0.0,0.0,,,,,,,,
+2_2,pass30,0.083,0.071,81,0.358,0.889,0.963,3,4,better,one or two tiny stray specks
+30_1,pass30,0.031,0.005,569,0.989,0.937,0.972,2,3,better,none
+30_2,pass30,0.017,0.001,569,0.989,0.975,0.984,3,3,better,none; punctuation restored
+31_1,other,0.086,0.06,,,,,,,,
+31_2,pass30,0.003,0.001,750,0.995,0.951,0.945,3,4,better,none
+32_1,other,0.0,0.0,,,,,,,,
+32_2,other,0.037,0.006,,,,,,,,
+33_1,erased13,0.135,0.097,522,0.033,0.149,0.165,2,2,better,"none; slight recovery of letters, fold-area text in left column still largely gone in both"
+33_2,other,0.018,0.003,,,,,,,,
+34_1,other,0.0,0.0,,,,,,,,
+34_2,erased13,0.169,0.045,599,0.891,0.321,0.775,1,3,better,none
+35_1,pass30,0.0,0.0,402,0.915,0.92,0.92,4,4,same,none (processing skipped in both)
+35_2,pass30,0.0,0.0,402,0.975,0.975,0.975,4,4,same,none (processing skipped in both)
+36_1,other,0.019,0.004,,,,,,,,
+36_2,other,0.119,0.112,,,,,,,,
+37_1,pass30,0.0,0.0,631,0.998,0.998,0.998,4,4,same,none (processing skipped in both)
+37_2,other,0.013,0.008,,,,,,,,
+38_1,pass30,0.022,0.011,538,0.803,0.901,0.928,2,3,better,none
+38_2,erased13,0.041,0.022,538,1.0,0.883,0.914,3,3,better,none; punctuation and footer text restored
+39_1,other,0.01,0.007,,,,,,,,
+39_2,erased13,0.04,0.036,574,0.916,0.913,0.915,3,3,same,"none; nearly identical, heading 'TRUONG' slightly more complete"
+3_1,pass30,0.01,0.007,,,,,4,4,same,none
+3_2,other,0.004,0.004,,,,,,,,
+40_1,pass30,0.032,0.002,645,0.984,0.874,0.967,2,3,better,two small black blobs near top-right where the header banner was
+40_2,other,0.043,0.014,,,,,,,,
+41_1,pass30,0.093,0.075,571,0.968,0.869,0.893,2,2,better,none; punctuation restored but many e/c letter breaks remain
+41_2,other,0.0,0.0,,,,,,,,
+42_1,pass30,0.088,0.031,470,0.998,0.923,0.947,2,3,better,none
+42_2,other,0.048,0.023,,,,,,,,
+43_1,erased13,0.448,0.41,398,0.688,0.387,0.44,2,2,same,none new; both keep dark inverted background with grey blotches (white-on-dark page not handled)
+43_2,other,0.0,0.0,,,,,,,,
+44_1,pass30,0.023,0.021,406,0.948,0.99,1.0,3,4,better,slightly rougher letter edges with tiny specks
+44_2,pass30,0.005,0.002,406,0.995,0.998,0.993,3,4,better,none
+45_1,other,0.262,0.226,,,,,,,,
+45_2,other,0.536,0.5,,,,,,,,
+46_1,other,0.0,0.0,,,,,,,,
+46_2,pass30,0.29,0.288,203,0.867,0.872,0.847,4,4,worse,"crease lines restored as dark tick marks over letters (e.g. 'and', 'when|necessary', 'other', 'pass', 'How')"
+47_1,other,0.288,0.239,,,,,,,,
+47_2,other,0.046,0.04,,,,,,,,
+48_1,other,0.039,0.022,,,,,,,,
+48_2,other,0.099,0.072,,,,,,,,
+49_1,other,0.019,0.019,,,,,,,,
+49_2,pass30,0.0,0.0,946,0.793,0.79,0.79,4,4,same,none (processing skipped in both)
+4_1,other,0.011,0.011,,,,,,,,
+4_2,other,0.0,0.0,,,,,,,,
+50_1,other,0.0,0.0,,,,,,,,
+50_2,other,0.125,0.052,,,,,,,,
+51_1,other,0.0,0.0,,,,,,,,
+51_2,other,0.0,0.0,,,,,,,,
+52_1,other,0.0,0.0,,,,,,,,
+52_2,other,0.017,0.017,,,,,,,,
+53_1,other,0.0,0.0,,,,,,,,
+53_2,erased13,0.001,0.001,161,0.919,0.522,0.714,1,3,better,"none; equations and body text restored, thin serifs still slightly broken"
+54_1,other,0.004,0.004,,,,,,,,
+54_2,other,0.213,0.209,,,,,,,,
+55_1,other,0.016,0.016,,,,,,,,
+55_2,other,0.155,0.087,,,,,,,,
+56_1,erased13,0.109,0.078,129,0.008,0.008,0.008,1,1,better,"none; blurry CJK body text illegible in both, new marginally more strokes"
+56_2,other,0.183,0.106,,,,,,,,
+57_1,other,0.014,0.014,,,,,,,,
+57_2,other,0.269,0.188,,,,,,,,
+58_1,other,0.13,0.13,,,,,,,,
+58_2,other,0.035,0.035,,,,,,,,
+59_1,erased13,0.699,0.457,,,,,1,1,better,new shows fragmentary noisy partial characters in tiny-text table (still illegible); grey rectangles present in both
+59_2,other,0.003,0.003,,,,,,,,
+5_1,other,0.103,0.071,,,,,,,,
+5_2,pass30,0.125,0.096,,,,,3,4,better,stain outline restored as grey blotch above barcode; more stain specks on right
+60_1,other,0.171,0.136,,,,,,,,
+60_2,erased13,0.225,0.099,440,0.052,0.036,0.05,2,3,better,none
+61_1,other,0.521,0.125,,,,,,,,
+61_2,erased13,0.15,0.057,244,0.299,0.115,0.23,2,3,better,occasional restored glyph looks slightly grey/blocky (e.g. one character in zoom)
+62_1,other,0.506,0.496,,,,,,,,
+62_2,other,0.0,0.0,,,,,,,,
+63_1,other,0.328,0.311,,,,,,,,
+63_2,other,0.05,0.044,,,,,,,,
+64_1,other,0.0,0.0,,,,,,,,
+64_2,other,0.71,0.658,,,,,,,,
+65_1,pass30,0.076,0.052,,,,,2,3,better,"none; decimals/minus signs restored, footer line partially back"
+65_2,other,0.0,0.0,,,,,,,,
+6_1,other,0.475,0.455,,,,,,,,
+6_2,other,0.16,0.129,,,,,,,,
+7_1,other,0.107,0.107,,,,,,,,
+7_2,other,0.005,0.005,,,,,,,,
+8_1,other,0.351,0.316,,,,,,,,
+8_2,other,0.0,0.0,,,,,,,,
+9_1,pass30,0.003,0.003,161,0.975,0.95,0.944,4,4,same,a few tiny stray dots inside text
+9_2,other,0.012,0.007,,,,,,,,

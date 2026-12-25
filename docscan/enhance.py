@@ -46,6 +46,13 @@ LARGE_KERNEL = 0.12   # 색 도형 자리의 조명을 주변 종이에서 채�
 PAPER_AB = 22.0      # 조명 추정에서 종이로 볼 색도 거리 (Lab a, b). 그림자의 푸른 기(13)보다 크게
 BG_DIST = 22.0       # 배경 띠: 종이 기준색과의 색 거리 문턱
 BG_BAND = 0.15       # 배경 띠는 가장자리에서 이 비율 안쪽까지만 찾는다
+SEED_SW = 1.6        # 깊이를 재는 닫힘 = 획 두께의 이 배
+RESTORE_KEPT = 0.5  # (34차) 입력 이진화의 글자 성분 중 결과에서 이 비율보다 적게 남은 것을 되살린다. 0 이면 끔
+RESTORE_SPAN = 0.5   # 되살린 성분의 가장 어두운 곳은 국소 종이보다 이만큼 아래를 검정으로 두고 잰다
+RESTORE_CONTRAST = 0.12   # 되살릴 성분은 국소 종이보다 이만큼 어두워야 한다 (종이 결·잡음 제외)
+HYST_REL = 0.12     # (34차) 씨앗 근처에서 국소 종이보다 이만큼 어두우면 히스테리시스 후보 (구김 대비 0.05~0.1 보다 커야)
+HAIRLINE = 0.08     # (34차) 가는 획(헤어라인) 대비 하한. 0 이면 끔
+SEED_HYST = True     # (34차) 씨앗이 닿은 약한 성분은 글자 크기면 통째로 남긴다
 SPECKLE = 0.0015     # 한 변이 이보다 작은(긴 변 비율, 1700px 에서 약 2.5px) 씨앗 덩어리는 점 노이즈로 본다
 SHARPEN = 0.6        # 언샤프 마스크 세기
 NOISE_SPECKLE = 1.5  # 잡음으로 진단되면 점 노이즈 크기 배율
@@ -881,6 +888,44 @@ def _enhance_graphic(img, paper_mask, crop, remove_border, sharpen, info):
     return out, binary, info
 
 
+def _restore_glyphs(img, r, lum, out, keepout, L, speckle=SPECKLE):
+    """(34차) 지운 글자 되살리기. out 을 제자리에서 고치고 되살린 픽셀 마스크를 돌려준다.
+
+    입력 영상의 적응형 이진화(scan_binarize: 국소 평균보다 어두운 픽셀)로 '글자 크기' 성분을 찾고, 그 성분이 결과에서
+    RESTORE_KEPT 보다 적게 남았으면 성분 픽셀을 국소 대비로 다시 그린다 (성분의 가장 어두운 곳 → 검정, 국소 종이 → 흰색).
+    흐리고 작은 글씨(획 깊이가 얕아 씨앗이 없는 글자, 가는 헤어라인)는 씨앗 규칙에서 구김으로 지워지지만
+    적응형 이진화에서는 글자 모양 그대로 남는다. 구김·접힌 선은 길어서 글자 크기를 넘고, 종이 결은 대비가 작아 빠진다.
+    """
+    from .preprocess import scan_binarize
+    h, w = lum.shape
+    g = ((scan_binarize(img) < 128) & ~keepout).astype(np.uint8)
+    n, cc, st, _ = cv2.connectedComponentsWithStats(g, 8)
+    if n <= 1:
+        return np.zeros((h, w), bool)
+    ko = (out.mean(axis=2) < 0.8).ravel()
+    area = st[:, cv2.CC_STAT_AREA].astype(np.float64)
+    kept = np.bincount(cc.ravel(), weights=ko, minlength=n) / np.maximum(area, 1)
+    big = cv2.dilate(lum, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (_odd(0.01 * L), _odd(0.01 * L))))
+    paper = np.minimum(big, 1.0)
+    lsum = np.bincount(cc.ravel(), weights=lum.ravel(), minlength=n) / np.maximum(area, 1)
+    psum = np.bincount(cc.ravel(), weights=paper.ravel(), minlength=n) / np.maximum(area, 1)
+    cmin = np.full(n, 2.0)
+    np.minimum.at(cmin, cc.ravel(), lum.ravel())
+    ext = np.maximum(st[:, cv2.CC_STAT_WIDTH], st[:, cv2.CC_STAT_HEIGHT])
+    # 점 노이즈보다 작은 성분은 되살리지 않는다 (씨앗의 점 노이즈 기준과 같다. 잡음 진단이면 커진다)
+    ok = ((kept < RESTORE_KEPT) & (area >= max(6.0, (speckle * L) ** 2)) & (ext <= 0.04 * L)
+          & (psum - cmin > 2 * RESTORE_CONTRAST) & (psum - lsum > RESTORE_CONTRAST))
+    ok[0] = False
+    if not ok.any():
+        return np.zeros((h, w), bool)
+    m = ok[cc]
+    lo = np.minimum(cmin, psum - RESTORE_SPAN)[cc]   # 대비가 약한 성분을 검정까지 늘이지 않는다 (흐린 글자가 덩어리로)
+    v = np.clip((lum - lo) / np.maximum(paper - lo, 0.05), 0, 1)
+    gentle = r * (v / np.maximum(lum, 1e-3))[..., None]
+    out[m] = np.minimum(out[m], np.clip(gentle[m], 0, 1))
+    return m
+
+
 def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: bool = True,
             remove_border: bool = True, remove_crease: bool = True,
             sharpen: bool = True, keep_fills: bool = True, adaptive: bool = True) -> tuple[np.ndarray, np.ndarray, EnhanceInfo]:
@@ -1028,7 +1073,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     # 0.4% 씨앗 확장(8px)을 획 1~2px 짜리 작은 글씨에 걸면 옆 글자·구멍이 붙어 더 알아보기 어려워진다.
     sw, _gh = _stroke_scale(lum, border)
     sw = max(1.0, sw if sw > 0 else STROKE * L)          # 잉크가 없으면 종전 크기(긴 변 비율)
-    sk = _odd(min(max(1.6 * sw, 3), STROKE * L))          # 깊이를 재는 닫힘
+    sk = _odd(min(max(SEED_SW * sw, 3), STROKE * L))          # 깊이를 재는 닫힘
     reach = _odd(min(max(1.6 * sw, 3), 2 * CORE_REACH * L + 1))   # 씨앗에서 글자 가장자리까지
     lk = _odd(min(max(2.2 * sw, 3), LOCAL_INK * L))       # 획 중심(국소 최솟값)을 찬 범위
     # 작은 글씨는 흐려서 반사율이 0.6~0.8 에 머문다. 대신 '좁고 깊은' 어두운 획이다:
@@ -1071,6 +1116,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         fill_zone = np.zeros((h, w), bool)
     # (9차) 자기 점검: 씨앗 없이 지운 약한 픽셀이 종이의 FAINT_TEXT 를 넘으면 구김이 아니라 흐린 글씨다
     # (구김은 0.01~1%, 흐린 작은 글씨 페이지 DocUNet 11_2 는 15%). 씨앗 기준을 완화해 한 번 더 가른다.
+    hyst_add = np.zeros((h, w), bool)
     for ink_core, deep in ((INK_CORE, DEPTH), (INK_CORE + RELAX_CORE, DEPTH * (0.35 if blurry else RELAX_DEPTH))):
         core = ((lum < ink_core) | ((depth > deep) & (lum < FAINT))).astype(np.uint8)
         # (14차) 면 위 글자는 국소 대비가 작아 전역 DEPTH(0.22)로는 씨앗이 되지 못한다. 면 안에서는
@@ -1101,6 +1147,28 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         # 구김 자국은 가늘고 무채색이다.
         near = near | thick | colorful
         keep = faint & near
+        if SEED_HYST:
+            # (34차) 히스테리시스: 작은 글자의 가는 획(세리프 'a' 의 둥근 부분)은 씨앗에서 reach(1px)보다 멀어 지워졌다.
+            # 씨앗이 닿은 약한 성분이 글자 크기면 통째로 남긴다 (DocUNet 20_1 "matches" → "m tch s").
+            if HYST_REL > 0:
+                # 씨앗 근처(글자 높이 안)에서는 절대 문턱(FAINT) 대신 국소 종이보다 HYST_REL 이상 어두운 것도 후보
+                pl = np.minimum(cv2.dilate(lum, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (lk + 2, lk + 2))), 1.0)
+                gk = _odd(max(3, max(_gh, 4 * sw)))
+                ng = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (gk, gk))) > 0
+                fc = fc | (ng & (lum < pl - HYST_REL) & ~keepout & ~thick)
+            fc = fc.astype(np.uint8)
+            n_f, cc_f, st_f, _ = cv2.connectedComponentsWithStats(fc, 8)
+            hasseed = np.zeros(n_f, bool)
+            hasseed[np.unique(cc_f[core > 0])] = True
+            gh_ = max(_gh, 4 * sw)
+            small_f = (st_f[:, cv2.CC_STAT_WIDTH] <= 3 * gh_) & (st_f[:, cv2.CC_STAT_HEIGHT] <= 2 * gh_)
+            # 굵은 덩어리(사진, 명도 띠)에 붙은 옅은 성분은 글자가 아니라 그 덩어리의 옅은 끝이다 (아래 zone 이 옮겨 적는다)
+            tt = np.zeros(n_f, bool)
+            tt[np.unique(cc_f[cv2.dilate(thick.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0])] = True
+            whole = hasseed & small_f & ~tt
+            whole[0] = False
+            hyst_add = whole[cc_f] & ~keep
+            keep = keep | whole[cc_f]
         info.crease_frac = float((faint & ~near).mean())
         if info.crease_frac <= FAINT_TEXT or not adaptive:
             break
@@ -1177,7 +1245,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
                          np.where(colorful[..., None], _paper_white(r), thick_out))
     stretched = (1 - pat[..., None]) * stretched + pat[..., None] * patterned
     if _DEBUG is not None:
-        _DEBUG.update(is_fill=is_fill, tone=tone, lum=lum, thick=thick, text=text, pat=pat, keep=keep, colorful=colorful, rmin=rmin, rmax=rmax, lk=lk, sw=sw)
+        _DEBUG.update(is_fill=is_fill, tone=tone, lum=lum, thick=thick, text=text, pat=pat, keep=keep, colorful=colorful, rmin=rmin, rmax=rmax, lk=lk, sw=sw, core=core, faint=faint, depth=depth, stretched=stretched, reach=reach, speckle=speckle)
     # (14차) 옅은 글자(연한 인쇄 글자, 가는 색 글씨, 면 위 글자)는 획 중심 밝기가 0.65~0.85 에 머문다.
     # 종이 기준 FAINT(0.86)으로 늘이면 하얗게 클리핑되므로, 획 중심이 옅은 글자에만 '배경을 1에 둔 대비 곡선'을
     # 섞어 건다. 획 중심이 어두운 검은 글자는 지금 그대로라 가장자리가 두꺼워지지 않는다.
@@ -1188,6 +1256,19 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     curved = r * (np.clip((g - lo) / (1 - lo), 0, 1) ** LIGHT_GAMMA) / g
     stretched = np.where((keep & text)[..., None], (1 - light) * stretched + light * curved, stretched)
     light_text = keep & text & (light[..., 0] > 0.5)   # (14차) 이진 스캔본에서도 옅은 글자는 글자다
+    # (34차) 헤어라인: 옆 줄기보다 옅은 가는 획은 국소 최솟값(rmin, 옆 줄기)으로 늘이면 거의 흰색이 된다.
+    # 자기 획 중심(3x3 최솟값)과 국소 종이 사이로 다시 늘인다. 흐림 진단이면 끈다 (번진 막대가 굵어진다, mtf_eval).
+    hair = np.zeros((h, w), bool)
+    if HAIRLINE > 0 and not blurry:
+        k3 = np.ones((3, 3), np.uint8)
+        m3 = cv2.erode(lum, k3)
+        paper_l = np.minimum(cv2.dilate(lum, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (lk + 2, lk + 2))), 1.0)
+        hair = keep & text & (m3 > rmin + 0.1) & (paper_l - m3 > HAIRLINE) & (lum < paper_l - HAIRLINE / 2)
+        h3 = np.clip((lum - m3) / np.maximum(paper_l - m3, 0.05), 0, 1)
+        stretched = np.where(hair[..., None], np.minimum(stretched, h3[..., None] * r / np.maximum(lum, 1e-3)[..., None]), stretched)
+        hair &= lum < 0.5 * (m3 + paper_l)
+        if _DEBUG is not None:
+            _DEBUG['hair'] = hair
     out = np.ones_like(r)
     # (22차) 전사: 글자로 남기지 않은 화소라도 종이에서 벗어난 내용(옅은 색 면, 번진 형광펜, 아주 옅은 회색 칸)은
     # 지우지 않고 그림자를 뺀 반사율을 그대로 옮긴다. 종이로 만드는 것은 종이뿐이다.
@@ -1197,6 +1278,12 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         out = np.where(transfer[..., 3:] > 0, transfer[..., :3], out)
     out[keep] = stretched[keep]
     out = np.where(is_fill[..., None], out * tone, out)   # 면 색을 다시 입힌다
+    # (34차) 지운 글자 되살리기 (_restore_glyphs). 잡음 진단이면 끈다 (잡음 점이 글자 크기 성분으로 되살아난다).
+    restored = np.zeros((h, w), bool)
+    if RESTORE_KEPT > 0 and remove_crease and not noisy:
+        restored = _restore_glyphs(img, r, lum, out, keepout | (border > 0), L, speckle)
+        if restored.any():
+            info.notes.append(f"restored glyphs: {restored.mean():.2%} px")
     out = (out * 255).astype(np.uint8)
 
     # 5. 글자 선명화 (언샤프 마스크) — 종이는 이미 255 라 변하지 않는다
@@ -1210,6 +1297,8 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     # 촘촘한 막대(바코드)는 틈을 메웠다 (mtf_eval). 씨앗(core)도 가운데보다 어두운 쪽만 검정으로 둔다.
     mid = np.minimum(0.5 * (rmin + np.minimum(rmax, 1.0)), ink_mid)
     ink = np.where(keep & text & ~light_text, (lum < mid) | ((core > 0) & (lum < 0.5 * (rmin + 1))), ink)
+    added = ((hair | restored) & ~ink) | hyst_add   # (34차) 이번에 더한 글자 픽셀: 채택 점검에서는 뺀다
+    ink |= hair | restored
     ink |= is_fill & (lum_abs < DARK_FILL)   # 이진 스캔본: 진한 면(빨간 상자 등)은 검게, 옅은 면은 희게
     binary = np.where(ink, 0, 255).astype(np.uint8)
 
@@ -1219,6 +1308,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
     info.types = classify(info.scores)
 
     # 6. 빈 여백 자르기
+    restored_c = added
     content = ink   # 글자 + 남긴 사진·색 내용
     if crop and content.any():
         ys, xs = np.nonzero(content)
@@ -1227,13 +1317,16 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         y0, y1 = max(0, ys.min() - m), min(h, ys.max() + 1 + m)
         if (x1 - x0) * (y1 - y0) < 0.97 * h * w:
             out, binary = out[y0:y1, x0:x1], binary[y0:y1, x0:x1]
+            restored_c = restored_c[y0:y1, x0:x1]
             info.crop = (int(x0), int(y0), int(x1), int(y1))
     # (15차) 채택 전 점검: 후처리는 '더 깨끗한 같은 문서' 를 만들어야 한다. 글자가 절반 이상 사라지거나
     # 종이가 크게 잘려 나가면(7차 6669a91: 900×600 사진 → 52×87 조각) 하지 않은 쪽을 돌려준다.
     # 펴진 영상은 대부분 종이이므로 면적은 종이 마스크 기준으로 재고, 마스크가 없으면 글자만 본다.
     in_bin = scan_binarize(img)
     ink_in = float((in_bin < 128).mean())
-    ink_out = float((binary < 128).mean())
+    # (34차) 되살린 글자·헤어라인·히스테리시스로 더한 픽셀은 빼고 잰다: 남은 글자를 메우는 보조이지,
+    # 대부분을 지운 결과를 채택하게 하는 근거가 아니다 (그런 페이지는 종전대로 후처리하지 않은 쪽을 돌려준다)
+    ink_out = float(((binary < 128) & ~restored_c).mean())
     area_in = float(paper_mask.mean()) if paper_mask is not None else None
     area_out = (out.shape[0] * out.shape[1]) / float(h * w)
     info.ink_in, info.ink_out = round(ink_in, 4), round(ink_out, 4)
