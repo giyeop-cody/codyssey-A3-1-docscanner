@@ -7,6 +7,7 @@
     .venv/bin/python experiments/gallery.py cv19       # 과제 20장만
     .venv/bin/python experiments/gallery.py docunet_all  # DocUNet 130장 전부 (시트는 8장씩)
     --resume 을 붙이면 끊긴 실행을 이어 한다 (이미지마다 CSV 에 기록한다)
+    GALLERY_SHARD=i/n GALLERY_OUT=<폴더 i> 로 작업자 n 개가 나눠 돌린 뒤, 낱장과 CSV 를 한 폴더에 모으고 --resume 으로 시트만 만든다
     docunet(30장) 은 docunet_all 을 먼저 돌렸으면 그 낱장과 기록을 그대로 쓴다 (같은 사진을 두 번 돌리지 않는다)
     --from-eval 을 붙이면 DocUNet 은 experiments/docunet_gt_eval.py run 의 저장본(같은 Level 4, 원본 해상도)을 그대로 쓴다
 
@@ -210,7 +211,11 @@ def main(which="all", resume=False, from_eval=False):
             log = list(csv.DictReader(f))
     done = {(r["set"], r["image"]) for r in log}
     gt, gtf = load_gts()
+    shard = os.environ.get("GALLERY_SHARD")     # "i/n": 작업자 n 개로 나눠 돌릴 때 i 번째 몫만 (시트는 합친 뒤 --resume 으로)
     for set_name, paths in sets(which):
+        if shard:
+            si, sn = map(int, shard.split("/"))
+            paths = paths[si::sn]
         d = os.path.join(OUT, set_name)
         os.makedirs(d, exist_ok=True)
         tiles = []
