@@ -7,6 +7,7 @@
     .venv/bin/python experiments/gallery.py cv19       # 과제 20장만
     .venv/bin/python experiments/gallery.py docunet_all  # DocUNet 130장 전부 (시트는 8장씩)
     --resume 을 붙이면 끊긴 실행을 이어 한다 (이미지마다 CSV 에 기록한다)
+    docunet(30장) 은 docunet_all 을 먼저 돌렸으면 그 낱장과 기록을 그대로 쓴다 (같은 사진을 두 번 돌리지 않는다)
     --from-eval 을 붙이면 DocUNet 은 experiments/docunet_gt_eval.py run 의 저장본(같은 Level 4, 원본 해상도)을 그대로 쓴다
 
 출력: results/gallery/{cv19,docunet}/<id>.jpg (입력|clean|이진 한 장),
@@ -190,6 +191,17 @@ def _from_eval(name):
     return over, [(clean, binar)], [dict(row, quad=None, bow=None)]
 
 
+def _from_all(name):
+    """docunet_all 실행의 낱장과 CSV 줄 (있으면)."""
+    t = os.path.join(OUT, "docunet_all", f"{name}.jpg")
+    c = os.path.join(OUT, "gallery_docunet_all.csv")
+    if not (os.path.exists(t) and os.path.exists(c)):
+        return None
+    with open(c) as f:
+        rws = [r for r in csv.DictReader(f) if r["image"] == name]
+    return (cv2.imread(t), rws) if rws else None
+
+
 def main(which="all", resume=False, from_eval=False):
     path = os.path.join(OUT, "gallery.csv" if which == "all" else f"gallery_{which}.csv")
     log = []
@@ -210,6 +222,14 @@ def main(which="all", resume=False, from_eval=False):
                 name = name[len("docunet_"):]
             if (set_name, name) in done and os.path.exists(os.path.join(d, f"{name}.jpg")):
                 tiles.append(cv2.imread(os.path.join(d, f"{name}.jpg")))
+                continue
+            reuse = _from_all(name) if set_name == "docunet" else None
+            if reuse is not None:
+                t, rws = reuse
+                cv2.imwrite(os.path.join(d, f"{name}.jpg"), t, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                tiles.append(t)
+                log += [dict(r, set=set_name) for r in rws]
+                print(set_name, name, "reused from docunet_all", flush=True)
                 continue
             got = _from_eval(name) if from_eval and set_name.startswith("docunet") else None
             if got is not None:
