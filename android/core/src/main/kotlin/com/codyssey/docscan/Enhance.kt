@@ -92,6 +92,11 @@ object Enhance {
     @JvmField var RULE_KEEP = true      // (36차) 가로·세로로 곧고 가는 옅은 선(표 괘선)은 씨앗이 없어도 남긴다
     const val RULE_LEN = 0.03           // 괘선으로 볼 최소 길이 (긴 변 비율)
     const val RULE_CONTRAST = 0.06      // 괘선 조각의 양쪽 대비 평균 하한. 구김은 넓고 얕아 이보다 작다
+    @JvmField var RULE_CLUTTER = 0.03   // (37차) 괘선 둘레에 씨앗 없는 옅은 잡티가 이 비율을 넘으면 배경 무늬(나뭇결·풀)
+    const val RULE_RING = 6.0           // 둘레 반경 (획 두께 배수)
+    const val RULE_FRINGE = 7           // 잡티를 셀 때 선 자신의 가장자리(이 크기 사각형으로 넓힌 곳)는 뺀다
+    @JvmField var RULE_CROWD = 0.3      // (37차) 선에 수직으로 ±RULE_CROWD_R x t 안의 나란한 괘선 픽셀 비율 상한 (줄무늬)
+    const val RULE_CROWD_R = 2
     @JvmField var HAIRLINE = 0.08       // 가는 획(헤어라인) 대비 하한. 0 이면 끔
     @JvmField var RESTORE_KEPT = 0.5    // 입력 이진화의 글자 성분 중 결과에 이 비율보다 적게 남은 것을 되살린다. 0 이면 끔
     const val RESTORE_SPAN = 0.5        // 되살린 성분: 국소 종이보다 이만큼 아래를 검정으로 두고 잰다
@@ -221,10 +226,47 @@ object Enhance {
                 }
                 cnt[c]++; sum[c] += (min(min(a, b), 1f) - lum[i]).toDouble()
             }
-            for (i in 0 until n) { val c = cc[i]; if (c != 0 && sum[c] / cnt[c] >= RULE_CONTRAST) out[i] = true }
+            val ok = BooleanArray(nc) { it != 0 && sum[it] / max(cnt[it], 1) >= RULE_CONTRAST }
+            if (RULE_CROWD < 1) {
+                // (37차) 줄무늬(천·블라인드·나뭇결)는 나란한 선이 촘촘하다. 표 괘선 사이는 적어도 글줄 하나만큼 떨어진다.
+                val R = RULE_CROWD_R * t
+                val selM = Mat(); MatIO.u8(ByteArray(n) { if (ok[cc[it]]) 1 else 0 }, h, w).convertTo(selM, CvType.CV_32F)
+                val bM = Mat(); Imgproc.blur(selM, bM, if (horiz) Size(1.0, (2 * R + 1).toDouble()) else Size((2 * R + 1).toDouble(), 1.0))
+                val bd = MatIO.floats(bM)
+                val cs = DoubleArray(nc)
+                for (i in 0 until n) { val c = cc[i]; if (c != 0) cs[c] += bd[i].toDouble() }
+                for (c in 1 until nc) if (cs[c] / max(cnt[c], 1) > RULE_CROWD) ok[c] = false
+            }
+            for (i in 0 until n) if (ok[cc[i]]) out[i] = true
         }
         for (i in 0 until n) if (!faint[i]) out[i] = false
         return out
+    }
+
+    /** (37차) 괘선 조각 가운데 둘레(RULE_RING x 획 두께)의 씨앗 없는 옅은 픽셀 비율이 RULE_CLUTTER 이하인 것만 (enhance._rule_uncluttered) */
+    private fun ruleUncluttered(rules: BooleanArray, clutter: ByteArray, sw: Double, h: Int, w: Int): BooleanArray {
+        val n = h * w
+        val r = max(3, (RULE_RING * sw).roundToInt())
+        val lab = Mat()
+        val nc = Imgproc.connectedComponents(MatIO.u8(ByteArray(n) { if (rules[it]) 1 else 0 }, h, w), lab, 8, CvType.CV_32S)
+        if (nc <= 1) return rules
+        val cc = IntArray(n); lab.get(0, 0, cc)
+        val clM = MatIO.u8(clutter, h, w)
+        if (RULE_FRINGE > 1) {
+            // 선 자신의 가장자리(점선의 점 둘레, 번진 테두리)는 잡티로 세지 않는다
+            val rd = Mat()
+            Imgproc.dilate(MatIO.u8(ByteArray(n) { if (rules[it]) 1 else 0 }, h, w), rd,
+                Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(RULE_FRINGE.toDouble(), RULE_FRINGE.toDouble())))
+            val rb = MatIO.bytes(rd)
+            clM.put(0, 0, ByteArray(n) { if (clutter[it].toInt() != 0 && rb[it].toInt() == 0) 1 else 0 })
+        }
+        val cf = Mat(); clM.convertTo(cf, CvType.CV_32F)
+        val dm = Mat(); Imgproc.blur(cf, dm, Size((2 * r + 1).toDouble(), (2 * r + 1).toDouble()))
+        val d = MatIO.floats(dm)
+        val cnt = IntArray(nc); val sum = DoubleArray(nc)
+        for (i in 0 until n) { val c = cc[i]; if (c != 0) { cnt[c]++; sum[c] += d[i].toDouble() } }
+        val ok = BooleanArray(nc) { it != 0 && sum[it] / max(cnt[it], 1) <= RULE_CLUTTER }
+        return BooleanArray(n) { ok[cc[it]] }
     }
 
     private fun ellipse(k: Int) = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(k.toDouble(), k.toDouble()))
@@ -865,7 +907,7 @@ object Enhance {
         } else null
         val ghH = max(gh0, 4 * sw)
         var thickTouch: ByteArray? = null
-        val rules = if (RULE_KEEP) ruleLines(lum, lumM, faint, sw, L, h, w) else BooleanArray(n)
+        var rules = if (RULE_KEEP) ruleLines(lum, lumM, faint, sw, L, h, w) else BooleanArray(n)
         if (zone != null && rules.any { it }) {
             // 글자 씨앗과 같은 규칙: 배경 띠에 닿는 선은 종이 가장자리·접힘 그늘이다 (cv19_04)
             val labR = Mat()
@@ -907,10 +949,16 @@ object Enhance {
             val nearM = Mat(); Imgproc.dilate(MatIO.u8(core, h, w), nearM, ellipse(reach))
             val nb = MatIO.bytes(nearM)
             var crease = 0
+            val nearSeed = BooleanArray(n) { nb[it].toInt() != 0 || thick[it] || colorful[it] }
+            if (RULE_CLUTTER < 1 && rules.any { it }) {
+                // (37차) 배경 무늬 속 선 조각은 둘레가 씨앗 없는 잡티로 가득하다. 표 괘선 둘레는 글자·괘선 자신뿐이다.
+                val cl = ByteArray(n) { if (faint[it] && !nearSeed[it] && !rules[it]) 1 else 0 }
+                rules = ruleUncluttered(rules, cl, sw, h, w)
+            }
             keep = BooleanArray(n) {
-                val near = nb[it].toInt() != 0 || thick[it] || colorful[it] || rules[it]
-                if (faint[it] && !near) crease++
-                faint[it] && near
+                // 흐린 글씨 판정(crease)은 괘선과 무관하게 씨앗으로만 한다 (47_1)
+                if (faint[it] && !nearSeed[it]) crease++
+                faint[it] && (nearSeed[it] || rules[it])
             }
             if (SEED_HYST) {
                 // (34차 이식) 히스테리시스: 작은 글자의 가는 획(세리프 'a' 의 둥근 부분)은 씨앗에서 reach 보다 멀어 지워졌다.

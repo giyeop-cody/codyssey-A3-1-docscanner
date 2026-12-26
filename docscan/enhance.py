@@ -56,6 +56,11 @@ SEED_HYST = True     # (34차) 씨앗이 닿은 약한 성분은 글자 크기�
 RULE_KEEP = True     # (36차) 가로·세로로 곧고 가는 옅은 선(표 괘선)은 씨앗이 없어도 남긴다
 RULE_LEN = 0.03      # 괘선으로 볼 최소 길이 (긴 변 비율)
 RULE_CONTRAST = 0.06 # 괘선 조각의 국소 대비(옆 종이 - 선) 중앙값 하한. 구김은 넓고 얕아 이보다 작다
+RULE_CLUTTER = 0.03  # (37차) 괘선 둘레(RULE_RING x 획 두께)에 씨앗 없는 옅은 잡티가 이 비율을 넘으면 배경 무늬(나뭇결·풀)
+RULE_RING = 6
+RULE_FRINGE = 7      # 잡티를 셀 때 선 자신의 가장자리(이 크기 사각형으로 넓힌 곳)는 뺀다
+RULE_CROWD = 0.3     # (37차) 선에 수직으로 ±RULE_CROWD_R x t 안에 나란한 괘선 픽셀이 이 비율을 넘으면 줄무늬(천·블라인드)
+RULE_CROWD_R = 2
 SPECKLE = 0.0015     # 한 변이 이보다 작은(긴 변 비율, 1700px 에서 약 2.5px) 씨앗 덩어리는 점 노이즈로 본다
 SHARPEN = 0.6        # 언샤프 마스크 세기
 NOISE_SPECKLE = 1.5  # 잡음으로 진단되면 점 노이즈 크기 배율
@@ -970,8 +975,33 @@ def _rule_lines(lum, faint, sw, L):
         mean_c = csum / np.maximum(cnt, 1)        # 중앙값 대신 평균 (조각마다 빠르게)
         ok = mean_c >= RULE_CONTRAST
         ok[0] = False
+        if RULE_CROWD < 1:
+            # (37차) 줄무늬(천·블라인드·나뭇결)는 나란한 선이 촘촘하다. 표 괘선 사이는 적어도 글줄 하나만큼 떨어진다.
+            sel = ok[cc]
+            R = RULE_CROWD_R * t
+            band = cv2.blur(sel.astype(np.float32), (1, 2 * R + 1) if ax == 0 else (2 * R + 1, 1))
+            crowd = np.bincount(idx, weights=band.ravel(), minlength=n) / np.maximum(cnt, 1)
+            ok &= crowd <= RULE_CROWD
         out |= ok[cc]
     return out & faint
+
+
+def _rule_uncluttered(rules, clutter, sw):
+    """(37차) 괘선 조각 가운데 둘레(RULE_RING x 획 두께 안)의 씨앗 없는 옅은 픽셀 비율이 RULE_CLUTTER 이하인 것만 남긴다."""
+    r = int(max(3, round(RULE_RING * sw)))
+    n, cc = cv2.connectedComponents(rules.astype(np.uint8), connectivity=8)
+    if n <= 1:
+        return rules
+    if RULE_FRINGE > 1:
+        # 선 자신의 가장자리(점선의 점 둘레, 번진 테두리)는 잡티로 세지 않는다
+        clutter = clutter & ~(cv2.dilate(rules.astype(np.uint8), np.ones((RULE_FRINGE, RULE_FRINGE), np.uint8)) > 0)
+    dens = cv2.blur(clutter.astype(np.float32), (2 * r + 1, 2 * r + 1))
+    idx = cc.ravel()
+    cnt = np.bincount(idx, minlength=n)
+    dsum = np.bincount(idx, weights=dens.ravel(), minlength=n)
+    ok = dsum / np.maximum(cnt, 1) <= RULE_CLUTTER
+    ok[0] = False
+    return ok[cc]
 
 
 def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: bool = True,
@@ -1204,7 +1234,13 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         near = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (reach, reach))) > 0
         # 씨앗이 없어도 지우면 안 되는 것: 굵은 면(사진, 음영 상자)과 색이 있는 픽셀(색 글씨, 도표).
         # 구김 자국은 가늘고 무채색이다.
-        near = near | thick | colorful | rules
+        near = near | thick | colorful
+        if rules.any() and RULE_CLUTTER < 1:
+            # (37차) 배경 무늬(나뭇결, 풀밭, 천)에도 축에 나란한 가는 선 조각이 많다. 표 괘선 주변의 옅은 픽셀은
+            # 거의 모두 글자(씨앗 근처)나 괘선 자신이지만, 무늬 속 선 조각 주변은 씨앗 없는 잡티로 가득하다.
+            rules = _rule_uncluttered(rules, faint & ~near & ~rules, sw)
+        near_seed = near            # 흐린 글씨 판정(아래 crease_frac)은 괘선과 무관하게 씨앗으로만 한다 (47_1)
+        near = near | rules
         keep = faint & near
         if SEED_HYST:
             # (34차) 히스테리시스: 작은 글자의 가는 획(세리프 'a' 의 둥근 부분)은 씨앗에서 reach(1px)보다 멀어 지워졌다.
@@ -1229,7 +1265,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
             whole[0] = False
             hyst_add = whole[cc_f] & ~keep
             keep = keep | whole[cc_f]
-        info.crease_frac = float((faint & ~near).mean())
+        info.crease_frac = float((faint & ~near_seed).mean())
         if info.crease_frac <= FAINT_TEXT or not adaptive:
             break
         info.notes.append(f"faint text: {info.crease_frac:.1%} faint pixels without seed -> relaxed seeds")
