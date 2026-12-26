@@ -243,7 +243,7 @@ object Enhance {
         return out
     }
 
-    /** (37차) 괘선 조각 가운데 둘레(RULE_RING x 획 두께)의 씨앗 없는 옅은 픽셀 비율이 RULE_CLUTTER 이하인 것만 (enhance._rule_uncluttered) */
+    /** (37차) 괘선 조각 가운데 양옆 띠(RULE_RING x 획 두께) 중 깨끗한 쪽의 씨앗 없는 옅은 픽셀 비율이 RULE_CLUTTER 이하인 것만 (enhance._rule_uncluttered) */
     private fun ruleUncluttered(rules: BooleanArray, clutter: ByteArray, sw: Double, h: Int, w: Int): BooleanArray {
         val n = h * w
         val r = max(3, (RULE_RING * sw).roundToInt())
@@ -261,8 +261,27 @@ object Enhance {
             clM.put(0, 0, ByteArray(n) { if (clutter[it].toInt() != 0 && rb[it].toInt() == 0) 1 else 0 })
         }
         val cf = Mat(); clM.convertTo(cf, CvType.CV_32F)
-        val dm = Mat(); Imgproc.blur(cf, dm, Size((2 * r + 1).toDouble(), (2 * r + 1).toDouble()))
-        val d = MatIO.floats(dm)
+        // 가로선은 위/아래 띠, 세로선은 왼/오른 띠 가운데 깨끗한 쪽만 본다 (만화 칸 테두리는 여백 쪽이 깨끗하다, 57_1)
+        val o = RULE_FRINGE / 2 + 1 + r / 2
+        val bhM = Mat(); Imgproc.blur(cf, bhM, Size((2 * r + 1).toDouble(), r.toDouble()))
+        val bvM = Mat(); Imgproc.blur(cf, bvM, Size(r.toDouble(), (2 * r + 1).toDouble()))
+        val bh = MatIO.floats(bhM); val bv = MatIO.floats(bvM)
+        val rf = Mat(); MatIO.u8(ByteArray(n) { if (rules[it]) 1 else 0 }, h, w).convertTo(rf, CvType.CV_32F)
+        val hlM = Mat(); Imgproc.blur(rf, hlM, Size((2 * r + 1).toDouble(), 1.0))
+        val vlM = Mat(); Imgproc.blur(rf, vlM, Size(1.0, (2 * r + 1).toDouble()))
+        val hl = MatIO.floats(hlM); val vl = MatIO.floats(vlM)
+        val d = FloatArray(n)
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            if (!rules[i]) continue
+            d[i] = if (hl[i] >= vl[i]) {
+                val ya = min(max(y - o, 0), h - 1); val yb = min(max(y + o, 0), h - 1)
+                min(bh[ya * w + x], bh[yb * w + x])
+            } else {
+                val xa = min(max(x - o, 0), w - 1); val xb = min(max(x + o, 0), w - 1)
+                min(bv[y * w + xa], bv[y * w + xb])
+            }
+        }
         val cnt = IntArray(nc); val sum = DoubleArray(nc)
         for (i in 0 until n) { val c = cc[i]; if (c != 0) { cnt[c]++; sum[c] += d[i].toDouble() } }
         val ok = BooleanArray(nc) { it != 0 && sum[it] / max(cnt[it], 1) <= RULE_CLUTTER }

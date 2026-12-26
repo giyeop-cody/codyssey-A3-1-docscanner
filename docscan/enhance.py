@@ -56,7 +56,7 @@ SEED_HYST = True     # (34차) 씨앗이 닿은 약한 성분은 글자 크기�
 RULE_KEEP = True     # (36차) 가로·세로로 곧고 가는 옅은 선(표 괘선)은 씨앗이 없어도 남긴다
 RULE_LEN = 0.03      # 괘선으로 볼 최소 길이 (긴 변 비율)
 RULE_CONTRAST = 0.06 # 괘선 조각의 국소 대비(옆 종이 - 선) 중앙값 하한. 구김은 넓고 얕아 이보다 작다
-RULE_CLUTTER = 0.03  # (37차) 괘선 둘레(RULE_RING x 획 두께)에 씨앗 없는 옅은 잡티가 이 비율을 넘으면 배경 무늬(나뭇결·풀)
+RULE_CLUTTER = 0.03  # (37차) 괘선 양옆 띠(RULE_RING x 획 두께) 중 깨끗한 쪽에도 씨앗 없는 옅은 잡티가 이 비율을 넘으면 배경 무늬(나뭇결·풀)
 RULE_RING = 6
 RULE_FRINGE = 7      # 잡티를 셀 때 선 자신의 가장자리(이 크기 사각형으로 넓힌 곳)는 뺀다
 RULE_CROWD = 0.3     # (37차) 선에 수직으로 ±RULE_CROWD_R x t 안에 나란한 괘선 픽셀이 이 비율을 넘으면 줄무늬(천·블라인드)
@@ -986,16 +986,35 @@ def _rule_lines(lum, faint, sw, L):
     return out & faint
 
 
+def _shift_clamp(a, dy, dx):
+    """a 를 (dy, dx) 만큼 민다. 가장자리는 끝 값으로 채운다 (앱과 같게)."""
+    h, w = a.shape
+    ys = np.clip(np.arange(h) - dy, 0, h - 1)
+    xs = np.clip(np.arange(w) - dx, 0, w - 1)
+    return a[ys][:, xs]
+
+
 def _rule_uncluttered(rules, clutter, sw):
-    """(37차) 괘선 조각 가운데 둘레(RULE_RING x 획 두께 안)의 씨앗 없는 옅은 픽셀 비율이 RULE_CLUTTER 이하인 것만 남긴다."""
+    """(37차) 괘선 조각 가운데 양옆 띠(폭 RULE_RING x 획 두께) 중 깨끗한 쪽의 씨앗 없는 옅은 픽셀 비율이
+    RULE_CLUTTER 이하인 것만 남긴다. 배경 무늬 속 선은 양쪽이 다 지저분하지만, 만화 칸 테두리·그림 상자
+    테두리는 한쪽(여백)이 깨끗하다 (57_1)."""
     r = int(max(3, round(RULE_RING * sw)))
     n, cc = cv2.connectedComponents(rules.astype(np.uint8), connectivity=8)
     if n <= 1:
         return rules
-    if RULE_FRINGE > 1:
+    F = RULE_FRINGE
+    if F > 1:
         # 선 자신의 가장자리(점선의 점 둘레, 번진 테두리)는 잡티로 세지 않는다
-        clutter = clutter & ~(cv2.dilate(rules.astype(np.uint8), np.ones((RULE_FRINGE, RULE_FRINGE), np.uint8)) > 0)
-    dens = cv2.blur(clutter.astype(np.float32), (2 * r + 1, 2 * r + 1))
+        clutter = clutter & ~(cv2.dilate(rules.astype(np.uint8), np.ones((F, F), np.uint8)) > 0)
+    c = clutter.astype(np.float32)
+    ru = rules.astype(np.float32)
+    o = F // 2 + 1 + r // 2
+    bh = cv2.blur(c, (2 * r + 1, r))          # 가로선의 위/아래 띠
+    bv = cv2.blur(c, (r, 2 * r + 1))          # 세로선의 왼/오른 띠
+    side_h = np.minimum(_shift_clamp(bh, o, 0), _shift_clamp(bh, -o, 0))
+    side_v = np.minimum(_shift_clamp(bv, 0, o), _shift_clamp(bv, 0, -o))
+    horiz = cv2.blur(ru, (2 * r + 1, 1)) >= cv2.blur(ru, (1, 2 * r + 1))
+    dens = np.where(horiz, side_h, side_v)
     idx = cc.ravel()
     cnt = np.bincount(idx, minlength=n)
     dsum = np.bincount(idx, weights=dens.ravel(), minlength=n)
