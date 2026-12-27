@@ -63,6 +63,8 @@ RULE_CROWD = 0.3     # (37차) 선에 수직으로 ±RULE_CROWD_R x t 안에 나
 RULE_CROWD_R = 2
 RULE_CROWD_CROSS = True  # (38차) 수직 괘선에 닿은 선은 밀도 기준에서 뺀다 (그래프 눈금선)
 RULE_REGATE = True   # (38차) 잡티 판정을 단계마다 처음 괘선에서 다시 한다 (흐린 글씨 페이지의 표 선)
+RULE_PERP = 0.5        # (39차) 잡티를 셀 때 선에 수직으로 뻗은 긴 옅은 선(그래프 눈금선)은 뺀다. 길이 = 이 값 x 띠 폭
+RULE_PERP_TOUCH = True  # 선에 닿은(이어진) 수직 선만 뺀다
 SPECKLE = 0.0015     # 한 변이 이보다 작은(긴 변 비율, 1700px 에서 약 2.5px) 씨앗 덩어리는 점 노이즈로 본다
 SHARPEN = 0.6        # 언샤프 마스크 세기
 NOISE_SPECKLE = 1.5  # 잡음으로 진단되면 점 노이즈 크기 배율
@@ -1019,14 +1021,37 @@ def _rule_uncluttered(rules, clutter, sw):
     if n <= 1:
         return rules
     F = RULE_FRINGE
+    clut_h = clut_v = clutter
+    if RULE_PERP > 0:
+        # (39차) 그래프 세로축 오른쪽의 눈금선, 왼쪽의 눈금 숫자는 둘 다 씨앗 없는 옅은 픽셀이라 양쪽 띠가 다 '지저분'했다
+        # (48_2). 축에서 수직으로 뻗은 긴 가는 선은 격자이지 무늬가 아니다. 눈금선은 기울어 있을 수 있어
+        # 선 방향으로 넓힌 뒤 길이로 연다. 나뭇결·줄무늬는 괘선과 같은 방향이라 그대로 잡티로 남는다.
+        ln_ = max(5, int(RULE_PERP * r))
+        tol = max(3, r // 3) | 1
+        c8 = clutter.astype(np.uint8)
+        hl = (cv2.morphologyEx(cv2.dilate(c8, np.ones((tol, 1), np.uint8)), cv2.MORPH_OPEN,
+                               np.ones((1, ln_), np.uint8)) > 0) & clutter      # 가로로 긴 잡티 (세로선용)
+        vl = (cv2.morphologyEx(cv2.dilate(c8, np.ones((1, tol), np.uint8)), cv2.MORPH_OPEN,
+                               np.ones((ln_, 1), np.uint8)) > 0) & clutter      # 세로로 긴 잡티 (가로선용)
+        if RULE_PERP_TOUCH:
+            rd = cv2.dilate(rules.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+            for m in (hl, vl):
+                nm, cm = cv2.connectedComponents(m.astype(np.uint8), connectivity=8)
+                tm = np.zeros(nm, bool)
+                tm[np.unique(cm[rd & m])] = True
+                tm[0] = False
+                m &= tm[cm]
+        clut_v = clutter & ~hl
+        clut_h = clutter & ~vl
     if F > 1:
         # 선 자신의 가장자리(점선의 점 둘레, 번진 테두리)는 잡티로 세지 않는다
-        clutter = clutter & ~(cv2.dilate(rules.astype(np.uint8), np.ones((F, F), np.uint8)) > 0)
-    c = clutter.astype(np.float32)
+        fr = ~(cv2.dilate(rules.astype(np.uint8), np.ones((F, F), np.uint8)) > 0)
+        clut_h = clut_h & fr
+        clut_v = clut_v & fr
     ru = rules.astype(np.float32)
     o = F // 2 + 1 + r // 2
-    bh = cv2.blur(c, (2 * r + 1, r))          # 가로선의 위/아래 띠
-    bv = cv2.blur(c, (r, 2 * r + 1))          # 세로선의 왼/오른 띠
+    bh = cv2.blur(clut_h.astype(np.float32), (2 * r + 1, r))          # 가로선의 위/아래 띠
+    bv = cv2.blur(clut_v.astype(np.float32), (r, 2 * r + 1))          # 세로선의 왼/오른 띠
     side_h = np.minimum(_shift_clamp(bh, o, 0), _shift_clamp(bh, -o, 0))
     side_v = np.minimum(_shift_clamp(bv, 0, o), _shift_clamp(bv, 0, -o))
     horiz = cv2.blur(ru, (2 * r + 1, 1)) >= cv2.blur(ru, (1, 2 * r + 1))
@@ -1036,6 +1061,8 @@ def _rule_uncluttered(rules, clutter, sw):
     dsum = np.bincount(idx, weights=dens.ravel(), minlength=n)
     ok = dsum / np.maximum(cnt, 1) <= RULE_CLUTTER
     ok[0] = False
+    if _DEBUG is not None:
+        _DEBUG.setdefault('rule_dens', []).append((cc, dsum / np.maximum(cnt, 1), side_h, side_v, clut_h, clut_v))
     return ok[cc]
 
 

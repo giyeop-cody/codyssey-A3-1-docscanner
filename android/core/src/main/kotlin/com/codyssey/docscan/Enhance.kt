@@ -99,6 +99,8 @@ object Enhance {
     const val RULE_CROWD_R = 2
     @JvmField var RULE_CROWD_CROSS = true  // (38차) 수직 괘선에 닿은 선은 밀도 기준에서 뺀다 (그래프 눈금선)
     @JvmField var RULE_REGATE = true       // (38차) 잡티 판정을 단계마다 처음 괘선에서 다시 한다
+    @JvmField var RULE_PERP = 0.5          // (39차) 잡티를 셀 때 선에 수직으로 뻗은 옅은 선 조각(그래프 눈금선)은 뺀다. 길이 = 이 값 x 띠 폭
+    @JvmField var RULE_PERP_TOUCH = true   // 선에 닿은 수직 조각만 뺀다
     @JvmField var HAIRLINE = 0.08       // 가는 획(헤어라인) 대비 하한. 0 이면 끔
     @JvmField var RESTORE_KEPT = 0.5    // 입력 이진화의 글자 성분 중 결과에 이 비율보다 적게 남은 것을 되살린다. 0 이면 끔
     const val RESTORE_SPAN = 0.5        // 되살린 성분: 국소 종이보다 이만큼 아래를 검정으로 두고 잰다
@@ -269,20 +271,53 @@ object Enhance {
         val nc = Imgproc.connectedComponents(MatIO.u8(ByteArray(n) { if (rules[it]) 1 else 0 }, h, w), lab, 8, CvType.CV_32S)
         if (nc <= 1) return rules
         val cc = IntArray(n); lab.get(0, 0, cc)
-        val clM = MatIO.u8(clutter, h, w)
+        val rulesM = MatIO.u8(ByteArray(n) { if (rules[it]) 1 else 0 }, h, w)
+        var clutH = ByteArray(n) { if (clutter[it].toInt() != 0) 1 else 0 }
+        var clutV = clutH.copyOf()
+        if (RULE_PERP > 0) {
+            // (39차) 그래프 세로축 옆의 눈금선 조각은 씨앗 없는 옅은 픽셀이라 띠를 '지저분'하게 만들었다 (48_2).
+            // 선에 수직으로 뻗은 조각은 격자이지 무늬가 아니다. 기울 수 있어 선 방향으로 넓힌 뒤 길이로 연다.
+            val ln = max(5, (RULE_PERP * r).toInt())
+            val tol = max(3, r / 3) or 1
+            val c8 = MatIO.u8(clutH, h, w)
+            fun lines(dil: Mat, open: Mat): BooleanArray {
+                val a = Mat(); Imgproc.dilate(c8, a, dil)
+                val b = Mat(); Imgproc.morphologyEx(a, b, Imgproc.MORPH_OPEN, open)
+                val bb = MatIO.bytes(b)
+                return BooleanArray(n) { bb[it].toInt() != 0 && clutH[it].toInt() != 0 }
+            }
+            val hz = lines(rectK(1, tol), rectK(ln, 1))      // 가로로 뻗은 조각 (세로선 옆)
+            val vt = lines(rectK(tol, 1), rectK(1, ln))      // 세로로 뻗은 조각 (가로선 옆)
+            if (RULE_PERP_TOUCH) {
+                val rdM = Mat(); Imgproc.dilate(rulesM, rdM, rectK(5, 5))
+                val rd = MatIO.bytes(rdM)
+                for (m in arrayOf(hz, vt)) {
+                    val lb = Mat()
+                    val nm = Imgproc.connectedComponents(MatIO.u8(ByteArray(n) { if (m[it]) 1 else 0 }, h, w), lb, 8, CvType.CV_32S)
+                    val cm = IntArray(n); lb.get(0, 0, cm)
+                    val tm = BooleanArray(nm)
+                    for (i in 0 until n) if (m[i] && rd[i].toInt() != 0) tm[cm[i]] = true
+                    tm[0] = false
+                    for (i in 0 until n) m[i] = m[i] && tm[cm[i]]
+                }
+            }
+            clutV = ByteArray(n) { if (clutH[it].toInt() != 0 && !hz[it]) 1 else 0 }
+            clutH = ByteArray(n) { if (clutH[it].toInt() != 0 && !vt[it]) 1 else 0 }
+        }
         if (RULE_FRINGE > 1) {
             // 선 자신의 가장자리(점선의 점 둘레, 번진 테두리)는 잡티로 세지 않는다
             val rd = Mat()
-            Imgproc.dilate(MatIO.u8(ByteArray(n) { if (rules[it]) 1 else 0 }, h, w), rd,
+            Imgproc.dilate(rulesM, rd,
                 Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(RULE_FRINGE.toDouble(), RULE_FRINGE.toDouble())))
             val rb = MatIO.bytes(rd)
-            clM.put(0, 0, ByteArray(n) { if (clutter[it].toInt() != 0 && rb[it].toInt() == 0) 1 else 0 })
+            for (i in 0 until n) if (rb[i].toInt() != 0) { clutH[i] = 0; clutV[i] = 0 }
         }
-        val cf = Mat(); clM.convertTo(cf, CvType.CV_32F)
         // 가로선은 위/아래 띠, 세로선은 왼/오른 띠 가운데 깨끗한 쪽만 본다 (만화 칸 테두리는 여백 쪽이 깨끗하다, 57_1)
         val o = RULE_FRINGE / 2 + 1 + r / 2
-        val bhM = Mat(); Imgproc.blur(cf, bhM, Size((2 * r + 1).toDouble(), r.toDouble()))
-        val bvM = Mat(); Imgproc.blur(cf, bvM, Size(r.toDouble(), (2 * r + 1).toDouble()))
+        val cfH = Mat(); MatIO.u8(clutH, h, w).convertTo(cfH, CvType.CV_32F)
+        val cfV = Mat(); MatIO.u8(clutV, h, w).convertTo(cfV, CvType.CV_32F)
+        val bhM = Mat(); Imgproc.blur(cfH, bhM, Size((2 * r + 1).toDouble(), r.toDouble()))
+        val bvM = Mat(); Imgproc.blur(cfV, bvM, Size(r.toDouble(), (2 * r + 1).toDouble()))
         val bh = MatIO.floats(bhM); val bv = MatIO.floats(bvM)
         val rf = Mat(); MatIO.u8(ByteArray(n) { if (rules[it]) 1 else 0 }, h, w).convertTo(rf, CvType.CV_32F)
         val hlM = Mat(); Imgproc.blur(rf, hlM, Size((2 * r + 1).toDouble(), 1.0))
@@ -306,6 +341,7 @@ object Enhance {
         return BooleanArray(n) { ok[cc[it]] }
     }
 
+    private fun rectK(a: Int, b: Int) = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(a.toDouble(), b.toDouble()))
     private fun ellipse(k: Int) = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(k.toDouble(), k.toDouble()))
     private fun sz(w: Int, h: Int) = Size(w.toDouble(), h.toDouble())
 
