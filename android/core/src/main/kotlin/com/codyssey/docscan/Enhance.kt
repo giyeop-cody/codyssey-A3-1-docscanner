@@ -97,6 +97,8 @@ object Enhance {
     const val RULE_FRINGE = 7           // 잡티를 셀 때 선 자신의 가장자리(이 크기 사각형으로 넓힌 곳)는 뺀다
     @JvmField var RULE_CROWD = 0.3      // (37차) 선에 수직으로 ±RULE_CROWD_R x t 안의 나란한 괘선 픽셀 비율 상한 (줄무늬)
     const val RULE_CROWD_R = 2
+    @JvmField var RULE_CROWD_CROSS = true  // (38차) 수직 괘선에 닿은 선은 밀도 기준에서 뺀다 (그래프 눈금선)
+    @JvmField var RULE_REGATE = true       // (38차) 잡티 판정을 단계마다 처음 괘선에서 다시 한다
     @JvmField var HAIRLINE = 0.08       // 가는 획(헤어라인) 대비 하한. 0 이면 끔
     @JvmField var RESTORE_KEPT = 0.5    // 입력 이진화의 글자 성분 중 결과에 이 비율보다 적게 남은 것을 되살린다. 0 이면 끔
     const val RESTORE_SPAN = 0.5        // 되살린 성분: 국소 종이보다 이만큼 아래를 검정으로 두고 잰다
@@ -188,6 +190,8 @@ object Enhance {
      * 조각마다 양쪽 대비(두 옆 종이 중 어두운 쪽 - 선) 평균이 RULE_CONTRAST 이상이어야 한다:
      * 종이 가장자리·그림자 경계는 한쪽이 배경이라 걸러진다.
      */
+    private class Found(val horiz: Boolean, val nc: Int, val cc: IntArray, val cnt: IntArray, val ok: BooleanArray)
+
     private fun ruleLines(lum: FloatArray, lumM: Mat, faint: BooleanArray, sw: Double, L: Int, h: Int, w: Int): BooleanArray {
         val n = h * w
         val k = max(15, (RULE_LEN * L).toInt())
@@ -197,6 +201,7 @@ object Enhance {
         val f = ByteArray(n) { if (faint[it] || (lum[it] < 0.93f && min(np[it], 1f) - lum[it] > 0.04f)) 1 else 0 }
         val fM = MatIO.u8(f, h, w)
         val out = BooleanArray(n)
+        val found = ArrayList<Found>()
         fun rect(a: Int, b: Int) = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(a.toDouble(), b.toDouble()))
         for (horiz in listOf(true, false)) {
             val fb = Mat(); Imgproc.dilate(fM, fb, if (horiz) rect(1, 3) else rect(3, 1))
@@ -227,6 +232,10 @@ object Enhance {
                 cnt[c]++; sum[c] += (min(min(a, b), 1f) - lum[i]).toDouble()
             }
             val ok = BooleanArray(nc) { it != 0 && sum[it] / max(cnt[it], 1) >= RULE_CONTRAST }
+            found.add(Found(horiz, nc, cc, cnt, ok))
+        }
+        for (fd in found) {
+            val nc = fd.nc; val cc = fd.cc; val cnt = fd.cnt; val ok = fd.ok; val horiz = fd.horiz
             if (RULE_CROWD < 1) {
                 // (37차) 줄무늬(천·블라인드·나뭇결)는 나란한 선이 촘촘하다. 표 괘선 사이는 적어도 글줄 하나만큼 떨어진다.
                 val R = RULE_CROWD_R * t
@@ -235,7 +244,16 @@ object Enhance {
                 val bd = MatIO.floats(bM)
                 val cs = DoubleArray(nc)
                 for (i in 0 until n) { val c = cc[i]; if (c != 0) cs[c] += bd[i].toDouble() }
-                for (c in 1 until nc) if (cs[c] / max(cnt[c], 1) > RULE_CROWD) ok[c] = false
+                val bad = BooleanArray(nc) { it != 0 && cs[it] / max(cnt[it], 1) > RULE_CROWD }
+                val other = found.firstOrNull { it.horiz != horiz }
+                if (RULE_CROWD_CROSS && other != null && bad.any { it }) {
+                    // (38차) 수직 괘선(축·표 테두리)에 닿은 선은 격자다: 그래프 눈금선은 줄무늬로 버리지 않는다 (48_2)
+                    val pd = Mat()
+                    Imgproc.dilate(MatIO.u8(ByteArray(n) { if (other.ok[other.cc[it]]) 1 else 0 }, h, w), pd, rect(5, 5))
+                    val pb = MatIO.bytes(pd)
+                    for (i in 0 until n) { val c = cc[i]; if (c != 0 && pb[i].toInt() != 0) bad[c] = false }
+                }
+                for (c in 1 until nc) if (bad[c]) ok[c] = false
             }
             for (i in 0 until n) if (ok[cc[i]]) out[i] = true
         }
@@ -937,6 +955,7 @@ object Enhance {
             touch[0] = false
             for (i in 0 until n) if (touch[ccR[i]]) rules[i] = false
         }
+        val rules0 = rules.copyOf()
         if (rules.any { it }) info.notes.add("rules kept: ${"%.2f".format(100.0 * rules.count { it } / n)}% px")
         for ((inkCore, deep) in listOf(INK_CORE to DEPTH, (INK_CORE + RELAX_CORE) to DEPTH * deepRelax)) {
             val fz = fillZone
@@ -969,10 +988,13 @@ object Enhance {
             val nb = MatIO.bytes(nearM)
             var crease = 0
             val nearSeed = BooleanArray(n) { nb[it].toInt() != 0 || thick[it] || colorful[it] }
-            if (RULE_CLUTTER < 1 && rules.any { it }) {
+            if (RULE_CLUTTER < 1 && (if (RULE_REGATE) rules0 else rules).any { it }) {
                 // (37차) 배경 무늬 속 선 조각은 둘레가 씨앗 없는 잡티로 가득하다. 표 괘선 둘레는 글자·괘선 자신뿐이다.
-                val cl = ByteArray(n) { if (faint[it] && !nearSeed[it] && !rules[it]) 1 else 0 }
-                rules = ruleUncluttered(rules, cl, sw, h, w)
+                // (38차) 단계마다 처음 괘선에서 다시 가른다: 엄격한 단계에서 흐린 글자가 잡티로 세져 지워진 표 선이
+                // 완화 단계에서 돌아오게 (48_2)
+                val src = if (RULE_REGATE) rules0 else rules
+                val cl = ByteArray(n) { if (faint[it] && !nearSeed[it] && !src[it]) 1 else 0 }
+                rules = ruleUncluttered(src, cl, sw, h, w)
             }
             keep = BooleanArray(n) {
                 // 흐린 글씨 판정(crease)은 괘선과 무관하게 씨앗으로만 한다 (47_1)

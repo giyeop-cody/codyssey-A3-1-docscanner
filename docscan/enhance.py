@@ -61,6 +61,8 @@ RULE_RING = 6
 RULE_FRINGE = 7      # 잡티를 셀 때 선 자신의 가장자리(이 크기 사각형으로 넓힌 곳)는 뺀다
 RULE_CROWD = 0.3     # (37차) 선에 수직으로 ±RULE_CROWD_R x t 안에 나란한 괘선 픽셀이 이 비율을 넘으면 줄무늬(천·블라인드)
 RULE_CROWD_R = 2
+RULE_CROWD_CROSS = True  # (38차) 수직 괘선에 닿은 선은 밀도 기준에서 뺀다 (그래프 눈금선)
+RULE_REGATE = True   # (38차) 잡티 판정을 단계마다 처음 괘선에서 다시 한다 (흐린 글씨 페이지의 표 선)
 SPECKLE = 0.0015     # 한 변이 이보다 작은(긴 변 비율, 1700px 에서 약 2.5px) 씨앗 덩어리는 점 노이즈로 본다
 SHARPEN = 0.6        # 언샤프 마스크 세기
 NOISE_SPECKLE = 1.5  # 잡음으로 진단되면 점 노이즈 크기 배율
@@ -960,6 +962,7 @@ def _rule_lines(lum, faint, sw, L):
     # 후보는 FAINT 보다 조금 밝은 선 가장자리까지 (괘선 이음이 끊기지 않게). 남기는 것은 아래에서 faint 와 겹친 곳만.
     f = (faint | ((lum < 0.93) & (contrast > 0.04))).astype(np.uint8)
     out = np.zeros(lum.shape, bool)
+    found = []
     for line_k, thick_k, tol, ax in (((k, 1), (1, t), (1, 3), 0), ((1, k), (t, 1), (3, 1), 1)):
         # 펴진 영상에도 1~2 px 기울기가 남는다: 선에 수직으로 3 px 묶은 뒤 길이로 열고, 원래 후보와 겹친 곳만 쓴다
         fb = cv2.dilate(f, cv2.getStructuringElement(cv2.MORPH_RECT, tol))
@@ -975,13 +978,26 @@ def _rule_lines(lum, faint, sw, L):
         mean_c = csum / np.maximum(cnt, 1)        # 중앙값 대신 평균 (조각마다 빠르게)
         ok = mean_c >= RULE_CONTRAST
         ok[0] = False
+        found.append((ax, n, cc, idx, cnt, ok))
+    for ax, n, cc, idx, cnt, ok in found:
         if RULE_CROWD < 1:
             # (37차) 줄무늬(천·블라인드·나뭇결)는 나란한 선이 촘촘하다. 표 괘선 사이는 적어도 글줄 하나만큼 떨어진다.
             sel = ok[cc]
             R = RULE_CROWD_R * t
             band = cv2.blur(sel.astype(np.float32), (1, 2 * R + 1) if ax == 0 else (2 * R + 1, 1))
             crowd = np.bincount(idx, weights=band.ravel(), minlength=n) / np.maximum(cnt, 1)
-            ok &= crowd <= RULE_CROWD
+            bad = crowd > RULE_CROWD
+            if RULE_CROWD_CROSS and bad.any():
+                # (38차) 수직 괘선(축·표 테두리)에 닿은 선은 줄무늬가 아니라 격자다: 그래프 눈금선은 세로축에서 시작하고,
+                # 축·자료선 옆에서 촘촘해 보여도 줄무늬로 버리지 않는다 (48_2). 천 줄무늬는 한 방향뿐이다.
+                other = [o for o in found if o[0] != ax]
+                if other:
+                    _, _, cco, _, _, oko = other[0]
+                    perp = cv2.dilate(oko[cco].astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+                    touch = np.zeros(n, bool)
+                    touch[np.unique(cc[perp & (cc > 0)])] = True
+                    bad &= ~touch
+            ok &= ~bad
         out |= ok[cc]
     return out & faint
 
@@ -1223,6 +1239,7 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         touch_r[cc_r[zone_r]] = True
         touch_r[0] = False
         rules &= ~touch_r[cc_r]
+    rules0 = rules
     if rules.any():
         info.notes.append(f"rules kept: {rules.mean():.2%} px")
     for ink_core, deep in ((INK_CORE, DEPTH), (INK_CORE + RELAX_CORE, DEPTH * (0.35 if blurry else RELAX_DEPTH))):
@@ -1254,10 +1271,13 @@ def enhance(warped_bgr: np.ndarray, paper_mask: np.ndarray | None = None, crop: 
         # 씨앗이 없어도 지우면 안 되는 것: 굵은 면(사진, 음영 상자)과 색이 있는 픽셀(색 글씨, 도표).
         # 구김 자국은 가늘고 무채색이다.
         near = near | thick | colorful
-        if rules.any() and RULE_CLUTTER < 1:
+        if (rules0 if RULE_REGATE else rules).any() and RULE_CLUTTER < 1:
             # (37차) 배경 무늬(나뭇결, 풀밭, 천)에도 축에 나란한 가는 선 조각이 많다. 표 괘선 주변의 옅은 픽셀은
             # 거의 모두 글자(씨앗 근처)나 괘선 자신이지만, 무늬 속 선 조각 주변은 씨앗 없는 잡티로 가득하다.
-            rules = _rule_uncluttered(rules, faint & ~near & ~rules, sw)
+            # (38차) 단계마다 처음 괘선(rules0)에서 다시 가른다. 엄격한 씨앗 단계에서는 흐린 글자(아직 씨앗 없음)가
+            # 잡티로 세져 표 선이 지워지는데, 그 결과를 완화 단계로 넘기면 글자가 씨앗을 얻은 뒤에도 돌아오지 않는다 (48_2).
+            src = rules0 if RULE_REGATE else rules
+            rules = _rule_uncluttered(src, faint & ~near & ~src, sw)
         near_seed = near            # 흐린 글씨 판정(아래 crease_frac)은 괘선과 무관하게 씨앗으로만 한다 (47_1)
         near = near | rules
         keep = faint & near
